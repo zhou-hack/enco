@@ -225,3 +225,11 @@
 - 手机任务回归：打开蓝牙设置、打开 WLAN 设置通过。Gmail 首次搜索卡住，重启 Gmail 并用 `from:openai.com` 明确搜索范围后返回摘要。亮度调节仍由用户操作，本次用 WLAN 导航验证设置操控。
 - 构建：执行 Spotless，工作区 63 项 JVM 测试及 Debug 构建通过。单独导出此次提交内容后，62 项 JVM 测试和 Debug 构建通过。
 - AI 工具：Codex 实现截图入口、聊天附件、无障碍兜底，并使用 ADB 进行真机联调。
+
+### 无障碍截图自动恢复验收
+
+- 问题：在 Android 15 测试机 `f788d315` 上结束 enco 进程后，系统保留了无障碍服务授权，但将服务标为崩溃。只依赖 App 进程和前台服务重启的方案需要手动打开 enco 才能恢复。
+- 解决：让 Shizuku 助手进程常驻并监听 App 的 Binder 断开。App 意外退出约 5 秒后，助手复查包状态与服务授权，再请求系统完成重新绑定。新 App 进程已经连上时，由现有恢复逻辑检查服务状态。参考 [Shizuku UserService 文档](https://github.com/RikkaApps/Shizuku-API/blob/master/api/src/main/java/rikka/shizuku/Shizuku.java)。
+- 真机验证：前台停留在系统设置，结束 enco 进程后约 6 秒恢复无障碍绑定。随后停掉 Shizuku，快捷球通过无障碍成功保存截图，并恢复 Shizuku。另用系统强行停止操作验证授权被系统撤销时服务仍关闭，测试后恢复原授权。
+- 手机任务回归：蓝牙设置和 WLAN 设置各连续完成两次，核对实际打开的页面。格式检查、62 项 JVM 测试和 Debug 构建在独立的提交内容上通过。
+- AI 工具：Codex 诊断真机进程退出行为、实现助手进程回调并执行 ADB 回归。

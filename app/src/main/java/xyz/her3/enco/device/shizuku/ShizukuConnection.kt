@@ -3,6 +3,7 @@ package xyz.her3.enco.device.shizuku
 import android.content.ComponentName
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.os.Binder
 import android.os.IBinder
 import android.os.RemoteException
 import android.util.Log
@@ -38,7 +39,7 @@ internal object ShizukuConnection {
     private const val LOG_TAG = "enco.shizuku"
     private const val PERMISSION_REQUEST = 1
     private const val MIN_SERVER_VERSION = 13
-    private const val USER_SERVICE_VERSION = 17
+    private const val USER_SERVICE_VERSION = 18
     private const val CONNECT_TIMEOUT_MS = 10_000L
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val args =
@@ -46,7 +47,8 @@ internal object ShizukuConnection {
             .UserServiceArgs(ComponentName(BuildConfig.APPLICATION_ID, EncoShellService::class.java.name))
             .processNameSuffix("shell")
             .version(USER_SERVICE_VERSION)
-            .daemon(false)
+            .daemon(true)
+    private val screenshotClient = Binder()
     private val mutableStatus = MutableStateFlow(ShizukuStatus.CHECKING)
     val status = mutableStatus.asStateFlow()
 
@@ -84,6 +86,7 @@ internal object ShizukuConnection {
                             val service = IEncoShellService.Stub.asInterface(binder)
                             val uid =
                                 withContext(Dispatchers.IO) {
+                                    service.watchScreenshotClient(screenshotClient)
                                     service.processUid
                                 }
                             timeoutJob?.cancel()

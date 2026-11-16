@@ -28,5 +28,6 @@ interface IEncoShellService {
     @nullable String observeGmail() = 17;
     boolean actInGmail(long frameId, int target, @nullable String query) = 18;
     boolean reconnectScreenshotAccessibility() = 19;
+    void watchScreenshotClient(IBinder client) = 20;
     void destroy() = 16777114;
 }

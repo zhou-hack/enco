@@ -1,17 +1,22 @@
 package xyz.her3.enco.device.shell
 
+import android.content.Context
 import android.os.Binder
+import android.os.IBinder
 import android.os.Process
 import android.view.KeyEvent
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import kotlin.system.exitProcess
 
-class EncoShellService : IEncoShellService.Stub() {
+class EncoShellService(
+    private val context: Context,
+) : IEncoShellService.Stub() {
     init {
         check(HiddenApiBypass.addHiddenApiExemptions("")) { "无法初始化助手进程的隐藏 API 访问" }
     }
 
     private val screen = MainScreenAutomation()
+    private val screenshotRecovery = ScreenshotClientRecovery(context, ::reconnectScreenshotAccessibility)
 
     override fun getProcessUid(): Int = Process.myUid()
 
@@ -63,6 +68,13 @@ class EncoShellService : IEncoShellService.Stub() {
     override fun grantSelfPermissions(): Int = runAsService { ShellPermissionGranter.grant() }
 
     override fun reconnectScreenshotAccessibility(): Boolean = runAsService { ShellPermissionGranter.reconnectScreenshotAccessibility() }
+
+    override fun watchScreenshotClient(client: IBinder) {
+        if (Binder.getCallingUid() != context.applicationInfo.uid) {
+            throw SecurityException("只能监视 enco 自己的进程")
+        }
+        screenshotRecovery.watch(client)
+    }
 
     override fun observeMainScreen(): ShellFrame = runAsService { screen.observe() }
 

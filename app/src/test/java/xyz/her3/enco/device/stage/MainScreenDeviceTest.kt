@@ -190,6 +190,8 @@ class MainScreenDeviceTest {
 
         override fun reconnectScreenshotAccessibility(): Boolean = false
 
+        override fun watchScreenshotClient(client: android.os.IBinder) = Unit
+
         override fun longPress(
             frameId: Long,
             x: Int,
