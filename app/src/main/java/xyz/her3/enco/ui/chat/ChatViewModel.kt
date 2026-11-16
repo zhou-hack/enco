@@ -1,6 +1,7 @@
 package xyz.her3.enco.ui.chat
 
 import android.app.Application
+import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -23,6 +24,7 @@ import xyz.her3.enco.core.agent.PhoneTaskKind
 import xyz.her3.enco.core.agent.PhoneTaskRequest
 import xyz.her3.enco.core.agent.PhoneTaskTool
 import xyz.her3.enco.core.protocol.encoJson
+import xyz.her3.enco.device.ScreenCapture
 import xyz.her3.enco.device.service.PhoneTaskService
 import xyz.her3.enco.device.service.PhoneTaskStatus
 import xyz.her3.enco.llm.ChatClient
@@ -42,6 +44,7 @@ internal data class ChatState(
     val hasSavedKey: Boolean = false,
     val messages: List<ChatMessage> = emptyList(),
     val draft: String = "",
+    val screenshot: Bitmap? = null,
     val reply: String = "",
     val pending: String = "",
     val loading: Boolean = true,
@@ -84,11 +87,27 @@ internal class ChatViewModel(
         mutableState.update { it.copy(draft = text) }
     }
 
+    fun attachScreenshot(image: Bitmap): Boolean {
+        val current = state.value
+        if (current.generating || current.phoneTurn) return false
+        mutableState.value = current.copy(screenshot = image, chatNotice = null)
+        return true
+    }
+
+    fun removeScreenshot() {
+        if (!state.value.generating) mutableState.update { it.copy(screenshot = null) }
+    }
+
     fun send() {
         val model = config ?: return
         val current = state.value
         val text = current.draft.trim()
         if (current.generating || current.phoneTurn || text.isEmpty()) return
+
+        current.screenshot?.let { image ->
+            sendScreenshot(model, text, image)
+            return
+        }
 
         val prompt = ChatMessage("user", text)
         val history = listOf(ChatMessage("system", PhoneTaskTool.prompt)) + conversation + prompt
@@ -117,6 +136,41 @@ internal class ChatViewModel(
                 } finally {
                     phoneApproval = null
                     mutableState.update { it.copy(generating = false, phoneTurn = false, phoneRequest = null) }
+                }
+            }
+    }
+
+    private fun sendScreenshot(
+        model: ModelConfig,
+        text: String,
+        image: Bitmap,
+    ) {
+        mutableState.update { it.copy(draft = "", pending = text, reply = "", generating = true, chatNotice = null) }
+        responseJob =
+            viewModelScope.launch {
+                try {
+                    val imageUrl = ScreenCapture.imageDataUrl(image)
+                    val prompt = getApplication<Application>().getString(R.string.chat_screenshot_system)
+                    client.streamImage(model, prompt, text, imageUrl).collect(::appendReply)
+                    val answer = state.value.reply
+                    if (answer.isBlank()) throw ChatException(ChatFailure.EMPTY_RESPONSE)
+                    val label = getApplication<Application>().getString(R.string.chat_screenshot_message, text)
+                    finishTurn(ChatMessage("user", label), answer)
+                    mutableState.update { it.copy(screenshot = null) }
+                } catch (error: CancellationException) {
+                    recoverDraft(text, R.string.chat_stopped)
+                    throw error
+                } catch (error: Exception) {
+                    Log.w("enco.chat", "截图问答中断：${error.javaClass.simpleName}")
+                    val notice =
+                        if ((error as? ChatException)?.reason == ChatFailure.HTTP) {
+                            R.string.phone_task_vision_error
+                        } else {
+                            error.messageResource(R.string.chat_error)
+                        }
+                    recoverDraft(text, notice)
+                } finally {
+                    mutableState.update { it.copy(generating = false) }
                 }
             }
     }

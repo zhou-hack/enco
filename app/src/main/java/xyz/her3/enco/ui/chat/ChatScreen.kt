@@ -1,5 +1,6 @@
 package xyz.her3.enco.ui.chat
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -54,6 +56,7 @@ internal fun ChatScreen(
     state: ChatState,
     onEditDraft: (String) -> Unit,
     onSend: () -> Unit,
+    onRemoveScreenshot: () -> Unit,
     onStop: () -> Unit,
     onModelSettings: () -> Unit,
     onPhoneControl: () -> Unit,
@@ -149,6 +152,31 @@ internal fun ChatScreen(
         state.chatNotice?.let { notice ->
             EncoText(stringResource(notice), Modifier.padding(bottom = 8.dp), size = 13.sp, color = colors.error)
         }
+        state.screenshot?.let { image ->
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Image(
+                    bitmap = image.asImageBitmap(),
+                    contentDescription = stringResource(R.string.chat_screenshot_attachment),
+                    modifier = Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)).background(colors.panel),
+                )
+                EncoText(
+                    stringResource(R.string.chat_screenshot_send_notice),
+                    Modifier.weight(1f),
+                    size = 13.sp,
+                    color = colors.muted,
+                )
+                ChatIconButton(
+                    ControlSymbol.CLOSE,
+                    R.string.chat_screenshot_remove,
+                    enabled = !state.generating,
+                    onClick = onRemoveScreenshot,
+                )
+            }
+        }
         val shape = RoundedCornerShape(25.dp)
         Row(
             modifier =
@@ -160,7 +188,7 @@ internal fun ChatScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val hint = stringResource(R.string.chat_placeholder)
+            val hint = stringResource(if (state.screenshot == null) R.string.chat_placeholder else R.string.chat_screenshot_question)
             BasicTextField(
                 value = state.draft,
                 onValueChange = onEditDraft,

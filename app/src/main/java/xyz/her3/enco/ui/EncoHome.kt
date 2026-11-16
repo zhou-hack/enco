@@ -50,6 +50,7 @@ internal fun EncoHome(
     status: ShizukuStatus,
     overlayAllowed: Boolean,
     notificationsAllowed: Boolean,
+    accessibilityReady: Boolean,
     permissionsGranting: Boolean,
     onOpenChat: () -> Unit,
     onOpenShizuku: () -> Unit,
@@ -57,6 +58,7 @@ internal fun EncoHome(
     onGrantPermissions: () -> Unit,
     onOverlaySettings: () -> Unit,
     onNotificationSettings: () -> Unit,
+    onAccessibilitySettings: () -> Unit,
     onOpenScreenControl: () -> Unit,
     task: PhoneTaskStatus,
     modelReady: Boolean,
@@ -65,7 +67,7 @@ internal fun EncoHome(
 ) {
     val colors = LocalEncoColors.current
     val connected = status == ShizukuStatus.CONNECTED
-    val ready = connected && overlayAllowed
+    val ready = overlayAllowed && (connected || accessibilityReady)
     val groupShape = RoundedCornerShape(22.dp)
 
     Box(
@@ -185,8 +187,21 @@ internal fun EncoHome(
                         if (notificationsAllowed) null else R.string.screen_control_notification_settings,
                         if (notificationsAllowed) null else onNotificationSettings,
                     )
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
+                    PermissionRow(
+                        ControlSymbol.CAPTURE,
+                        R.string.screen_capture_accessibility_title,
+                        if (accessibilityReady) {
+                            R.string.screen_control_accessibility_ready
+                        } else {
+                            R.string.screen_control_accessibility_permission
+                        },
+                        accessibilityReady,
+                        if (accessibilityReady) null else R.string.screen_control_accessibility_settings,
+                        if (accessibilityReady) null else onAccessibilitySettings,
+                    )
                 }
-                if (connected && (!overlayAllowed || !notificationsAllowed)) {
+                if (connected && (!overlayAllowed || !notificationsAllowed || !accessibilityReady)) {
                     Box(
                         modifier =
                             Modifier

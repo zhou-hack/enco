@@ -188,6 +188,8 @@ class MainScreenDeviceTest {
 
         override fun grantSelfPermissions(): Int = 0
 
+        override fun reconnectScreenshotAccessibility(): Boolean = false
+
         override fun longPress(
             frameId: Long,
             x: Int,

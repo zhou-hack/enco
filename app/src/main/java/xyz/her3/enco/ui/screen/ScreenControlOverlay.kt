@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.PixelFormat
 import android.util.Log
 import android.view.Gravity
+import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.Toast
@@ -16,12 +17,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import xyz.her3.enco.R
+import xyz.her3.enco.device.ScreenCapture
 import xyz.her3.enco.device.overlay.OverlayContentOwner
-import xyz.her3.enco.device.overlay.PhoneTaskOverlayService
-import xyz.her3.enco.device.shizuku.ShizukuConnection
 import xyz.her3.enco.ui.theme.EncoTheme
 
 internal class ScreenControlOverlay(
@@ -60,6 +59,7 @@ internal class ScreenControlOverlay(
             }
         }
         windowManager.addView(view, params)
+        active = this
     }
 
     private fun captureScreen() {
@@ -67,26 +67,29 @@ internal class ScreenControlOverlay(
         busy = true
         scope.launch {
             try {
-                setHidden(true)
-                delay(150)
-                PhoneTaskOverlayService.withoutOverlay {
-                    val frame = ShizukuConnection.withScreenService { it.captureScreen() }
-                    check(frame.image != null) { "截图未返回图像" }
+                val bitmap = ScreenCapture.capture(context)
+                try {
+                    ScreenCapture.saveToGallery(context, bitmap)
+                    Toast.makeText(context, R.string.screen_capture_saved, Toast.LENGTH_SHORT).show()
+                } finally {
+                    bitmap.recycle()
                 }
-                Toast.makeText(context, R.string.screen_control_capture_ai_pending, Toast.LENGTH_SHORT).show()
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 Log.w("enco.device", "主屏截图失败", error)
                 Toast.makeText(context, R.string.screen_control_failed, Toast.LENGTH_LONG).show()
             } finally {
-                if (view.isAttachedToWindow) setHidden(false)
                 busy = false
             }
         }
     }
 
-    private fun setHidden(hidden: Boolean) {
+    val isVisible: Boolean get() = view.isAttachedToWindow && view.visibility == View.VISIBLE
+
+    fun setHidden(hidden: Boolean) {
+        if (!view.isAttachedToWindow) return
+        view.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
         params.alpha = if (hidden) 0f else 1f
         params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         if (hidden) params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
@@ -95,7 +98,13 @@ internal class ScreenControlOverlay(
 
     fun close() {
         scope.cancel()
+        if (active === this) active = null
         if (view.isAttachedToWindow) windowManager.removeViewImmediate(view)
         contentOwner.close()
+    }
+
+    companion object {
+        var active: ScreenControlOverlay? = null
+            private set
     }
 }

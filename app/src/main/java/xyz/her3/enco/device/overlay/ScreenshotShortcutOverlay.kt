@@ -23,7 +23,7 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -45,9 +45,11 @@ import xyz.her3.enco.ui.theme.EncoTheme
 import xyz.her3.enco.ui.theme.LocalEncoColors
 import kotlin.math.roundToInt
 
-internal class ScheduleShortcutOverlay(
+internal class ScreenshotShortcutOverlay(
     private val context: Context,
-    private val onScheduleClick: () -> Unit,
+    private val accessibilityWindow: Boolean,
+    private val onCapture: () -> Unit,
+    private val onAsk: () -> Unit,
     private val onPermissionRevoked: () -> Unit,
 ) {
     private val windowManager = context.getSystemService(WindowManager::class.java)
@@ -60,7 +62,7 @@ internal class ScheduleShortcutOverlay(
     private val container = DragContainer(context)
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val edgeMargin = (8 * context.resources.displayMetrics.density).roundToInt()
-    private var dock = OverlayDock(OverlayDockSide.RIGHT, 0.33f)
+    var dock = OverlayDock(OverlayDockSide.RIGHT, 0.33f)
     private var safeArea = initialSafeArea()
     private var snapAnimator: ValueAnimator? = null
     private var capturing = false
@@ -74,12 +76,7 @@ internal class ScheduleShortcutOverlay(
     private var startWindowY = 0
     private var receiverRegistered = false
     private var watchingPermission = false
-    private val permissionChanged =
-        AppOpsManager.OnOpChangedListener { _, _ ->
-            main.post {
-                if (Settings.canDrawOverlays(context)) refreshVisibility() else onPermissionRevoked()
-            }
-        }
+    private val permissionChanged = AppOpsManager.OnOpChangedListener { _, _ -> main.post(onPermissionRevoked) }
     private val screenEvents =
         object : BroadcastReceiver() {
             override fun onReceive(
@@ -92,13 +89,17 @@ internal class ScheduleShortcutOverlay(
             .LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                if (accessibilityWindow) {
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+                } else {
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                },
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                 PixelFormat.TRANSLUCENT,
             ).apply {
                 gravity = Gravity.TOP or Gravity.LEFT
                 setFitInsetsTypes(0)
-                title = context.getString(R.string.schedule_shortcut_overlay_title)
+                title = context.getString(R.string.screen_capture_shortcut_title)
             }
 
     fun attach() {
@@ -113,13 +114,14 @@ internal class ScheduleShortcutOverlay(
         }
         view.setContent {
             EncoTheme {
-                ScheduleShortcutBall(onScheduleClick)
+                ScreenshotShortcutBall(onCapture, onAsk)
             }
         }
         windowManager.addView(container, params)
         container.post {
             refreshSafeArea()
             placeDock(animated = false)
+            refreshVisibility()
         }
         ContextCompat.registerReceiver(
             context,
@@ -153,7 +155,7 @@ internal class ScheduleShortcutOverlay(
     private fun refreshVisibility() {
         if (!container.isAttachedToWindow) return
         val unlocked = power.isInteractive && !keyguard.isKeyguardLocked
-        val show = !capturing && unlocked && Settings.canDrawOverlays(context)
+        val show = !capturing && unlocked && (accessibilityWindow || Settings.canDrawOverlays(context))
         if (!show) cancelGesture()
         container.visibility = if (show) View.VISIBLE else View.INVISIBLE
         val alpha = if (show) 1f else 0f
@@ -292,7 +294,7 @@ internal class ScheduleShortcutOverlay(
             try {
                 windowManager.removeViewImmediate(container)
             } catch (error: IllegalArgumentException) {
-                Log.w("enco.device", "日程快捷球窗口已被系统移除", error)
+                Log.w("enco.device", "截图快捷球窗口已被系统移除", error)
             }
         }
         contentOwner.close()
@@ -360,16 +362,19 @@ internal class ScheduleShortcutOverlay(
 }
 
 @Composable
-private fun ScheduleShortcutBall(onClick: () -> Unit) {
+private fun ScreenshotShortcutBall(
+    onClick: () -> Unit,
+    onDoubleClick: () -> Unit,
+) {
     val colors = LocalEncoColors.current
-    val description = stringResource(R.string.schedule_shortcut_capture)
+    val description = stringResource(R.string.screen_capture_shortcut_gestures)
     Box(
         Modifier
             .size(48.dp)
             .clip(CircleShape)
             .background(colors.accentTint)
             .border(1.dp, colors.accent.copy(alpha = 0.45f), CircleShape)
-            .clickable(role = Role.Button, onClickLabel = description, onClick = onClick)
+            .combinedClickable(role = Role.Button, onClickLabel = description, onClick = onClick, onDoubleClick = onDoubleClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {

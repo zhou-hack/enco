@@ -27,5 +27,6 @@ interface IEncoShellService {
     boolean setText(long frameId, in int[] path, String text) = 16;
     @nullable String observeGmail() = 17;
     boolean actInGmail(long frameId, int target, @nullable String query) = 18;
+    boolean reconnectScreenshotAccessibility() = 19;
     void destroy() = 16777114;
 }

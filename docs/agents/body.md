@@ -62,7 +62,7 @@ Agent、模型、记忆、校园逻辑见 [brain.md](brain.md)。
 - 界面数据只来自 `AgentEvent` 事件流和 `MemoryStore`，不直接调用 Agent 的内部实现。
 - Agent 还没做好时，用 `debug` 源集里的 `FakeAgentEvents` 按脚本发出假事件，先把时间线、步骤卡片、确认流程做出来。
 - 快捷悬浮球与手机任务状态条是两个独立窗口：快捷球在打开 App 或授权返回后默认显示，任务状态条只在非 idle 状态出现。悬浮球类型按后端选择 `TYPE_ACCESSIBILITY_OVERLAY` 或 `TYPE_APPLICATION_OVERLAY`；预览小窗只在 Shizuku 下出现，用 `TYPE_APPLICATION_OVERLAY`。
-- 截图或注入触摸前同时隐藏快捷球和任务状态条，避免截进图里或遮挡目标，结束后恢复。快捷球单击是日程截图问 AI 的预留入口，当前不截图、不上传。
+- 截图或注入触摸前隐藏 enco 悬浮窗，结束后恢复。快捷球单击保存到相册，双击把图片放入聊天输入区。用户确认画面并点击发送后，聊天才将图片交给模型。
 - Android 14 的前台服务必须声明类型（执行任务用 `specialUse`，语音用 `microphone`），并在清单里声明对应权限。
 
 ### 2.5 和大脑的对接点

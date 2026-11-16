@@ -1,11 +1,17 @@
 package xyz.her3.enco.ui
 
+import android.app.Notification
+import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
@@ -31,6 +37,8 @@ import xyz.her3.enco.R
 import xyz.her3.enco.core.agent.PhoneTaskKind
 import xyz.her3.enco.core.agent.PhoneTaskPermission
 import xyz.her3.enco.core.agent.PhoneTaskRequest
+import xyz.her3.enco.device.a11y.ScreenCaptureAccessibilityService
+import xyz.her3.enco.device.a11y.ScreenshotAccessibilityRecovery
 import xyz.her3.enco.device.overlay.PhoneTaskOverlayService
 import xyz.her3.enco.device.service.PhoneTaskReview
 import xyz.her3.enco.device.service.PhoneTaskService
@@ -43,6 +51,7 @@ import xyz.her3.enco.ui.confirm.PhoneTaskPermissionDialog
 import xyz.her3.enco.ui.screen.ScreenControlService
 import xyz.her3.enco.ui.settings.model.ModelSettingsScreen
 import xyz.her3.enco.ui.theme.EncoTheme
+import java.util.UUID
 
 class MainActivity : ComponentActivity() {
     private var overlayAllowed by mutableStateOf(false)
@@ -50,11 +59,13 @@ class MainActivity : ComponentActivity() {
     private var permissionsGranting by mutableStateOf(false)
     private var activityResumed by mutableStateOf(false)
     private var openedResult by mutableStateOf<String?>(null)
+    private var openedScreenshot by mutableStateOf(false)
     private val chat by viewModels<ChatViewModel>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        readResultIntent(intent)
+        readLaunchIntent(intent)
+        ScreenshotAccessibilityRecovery.start(this)
         enableEdgeToEdge()
         setContent {
             EncoTheme {
@@ -62,6 +73,12 @@ class MainActivity : ComponentActivity() {
                 var waitingForShizuku by rememberSaveable { mutableStateOf<ApprovedTask?>(null) }
                 val state by chat.state.collectAsState()
                 val task by PhoneTaskService.status.collectAsState()
+                LaunchedEffect(openedScreenshot) {
+                    if (openedScreenshot) {
+                        page = Page.CHAT
+                        openedScreenshot = false
+                    }
+                }
                 LaunchedEffect(openedResult) {
                     openedResult?.let { taskId ->
                         page = Page.CHAT
@@ -85,6 +102,7 @@ class MainActivity : ComponentActivity() {
                             state = state,
                             onEditDraft = chat::editDraft,
                             onSend = chat::send,
+                            onRemoveScreenshot = chat::removeScreenshot,
                             onStop = chat::stop,
                             onModelSettings = {
                                 chat.clearSettingsNotice()
@@ -116,6 +134,7 @@ class MainActivity : ComponentActivity() {
                             onDispose { lifecycle.removeObserver(observer) }
                         }
                         val status by ShizukuConnection.status.collectAsState()
+                        val accessibility by ScreenCaptureAccessibilityService.service.collectAsState()
                         LaunchedEffect(status, waitingForShizuku, activityResumed) {
                             if (status == ShizukuStatus.CONNECTED && activityResumed) {
                                 waitingForShizuku?.let { approved ->
@@ -129,11 +148,13 @@ class MainActivity : ComponentActivity() {
                             status = status,
                             overlayAllowed = overlayAllowed,
                             notificationsAllowed = notificationsAllowed,
+                            accessibilityReady = accessibility != null,
                             permissionsGranting = permissionsGranting,
                             onOpenChat = back,
                             onGrantPermissions = ::grantPermissions,
                             onOverlaySettings = ::openOverlaySettings,
                             onNotificationSettings = ::openNotificationSettings,
+                            onAccessibilitySettings = ::openAccessibilitySettings,
                             onOpenShizuku = ::openShizuku,
                             onRetry = { ShizukuConnection.refresh(requestPermission = true) },
                             onOpenScreenControl = ::openScreenControl,
@@ -261,19 +282,33 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         activityResumed = true
+        acceptScreenshot()
         refreshPermissionState()
         PhoneTaskOverlayService.startIfAllowed(this)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        readResultIntent(intent)
+        readLaunchIntent(intent)
     }
 
-    private fun readResultIntent(intent: Intent) {
+    private fun readLaunchIntent(intent: Intent) {
+        if (activityResumed && intent.action == ACTION_SCREENSHOT) acceptScreenshot()
         val taskId = intent.getStringExtra(RESULT_TASK_ID) ?: return
         val current = PhoneTaskService.status.value
         if (current.taskId == taskId && current.canViewResult) openedResult = taskId
+    }
+
+    private fun acceptScreenshot() {
+        val image = pendingScreenshot?.second ?: return
+        pendingScreenshot = null
+        getSystemService(NotificationManager::class.java).cancel(SCREENSHOT_NOTIFICATION)
+        if (chat.attachScreenshot(image)) {
+            openedScreenshot = true
+        } else {
+            image.recycle()
+            Toast.makeText(this, R.string.chat_screenshot_busy, Toast.LENGTH_SHORT).show()
+        }
     }
 
     override fun onPause() {
@@ -303,9 +338,18 @@ class MainActivity : ComponentActivity() {
                 permissionsGranting = false
             }
             PhoneTaskOverlayService.startIfAllowed(this@MainActivity)
-            if (failed || !overlayAllowed || !notificationsAllowed) {
+            if (failed || !overlayAllowed || !notificationsAllowed || !ScreenshotAccessibilityRecovery.isEnabled(this@MainActivity)) {
                 Toast.makeText(this@MainActivity, R.string.screen_control_grant_incomplete, Toast.LENGTH_LONG).show()
             }
+        }
+    }
+
+    private fun openAccessibilitySettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        } catch (error: ActivityNotFoundException) {
+            Log.w("enco.device", "无法打开无障碍设置", error)
+            Toast.makeText(this, R.string.screen_control_accessibility_permission, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -351,6 +395,74 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val RESULT_TASK_ID = "result_task_id"
+        private const val ACTION_SCREENSHOT = "xyz.her3.enco.action.SCREENSHOT_CHAT"
+        private const val SCREENSHOT_CHANNEL = "screenshot_chat"
+        private const val SCREENSHOT_NOTIFICATION = 4
+        private var pendingScreenshot: Pair<String, Bitmap>? = null
+
+        internal fun showScreenshot(
+            context: Context,
+            image: Bitmap,
+        ) {
+            val app = context.applicationContext
+            val notifications = app.getSystemService(NotificationManager::class.java)
+            val main = Handler(Looper.getMainLooper())
+            val key = UUID.randomUUID().toString()
+            notifications.cancel(SCREENSHOT_NOTIFICATION)
+            pendingScreenshot?.second?.recycle()
+            pendingScreenshot = key to image
+            val intent =
+                Intent(app, MainActivity::class.java)
+                    .setAction(ACTION_SCREENSHOT)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            try {
+                app.startActivity(intent)
+            } catch (error: RuntimeException) {
+                Log.w("enco.ui", "无法直接打开截图问答", error)
+            }
+            main.postDelayed({
+                if (pendingScreenshot?.first == key) showScreenshotNotification(app, notifications, intent)
+            }, 1_500)
+            main.postDelayed({
+                pendingScreenshot?.takeIf { it.first == key }?.second?.let {
+                    pendingScreenshot = null
+                    it.recycle()
+                    notifications.cancel(SCREENSHOT_NOTIFICATION)
+                }
+            }, 60_000)
+        }
+
+        private fun showScreenshotNotification(
+            app: Context,
+            manager: NotificationManager,
+            intent: Intent,
+        ) {
+            Toast.makeText(app, R.string.chat_screenshot_open, Toast.LENGTH_LONG).show()
+            if (!manager.areNotificationsEnabled()) return
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    SCREENSHOT_CHANNEL,
+                    app.getString(R.string.chat_screenshot_title),
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ),
+            )
+            val open = PendingIntent.getActivity(app, SCREENSHOT_NOTIFICATION, intent, PendingIntent.FLAG_IMMUTABLE)
+            val notification =
+                Notification
+                    .Builder(app, SCREENSHOT_CHANNEL)
+                    .setSmallIcon(android.R.drawable.ic_menu_camera)
+                    .setContentTitle(app.getString(R.string.chat_screenshot_title))
+                    .setContentText(app.getString(R.string.chat_screenshot_open))
+                    .setContentIntent(open)
+                    .setTimeoutAfter(58_000)
+                    .setAutoCancel(true)
+                    .build()
+            try {
+                manager.notify(SCREENSHOT_NOTIFICATION, notification)
+            } catch (error: SecurityException) {
+                Log.w("enco.ui", "无法显示截图问答通知", error)
+            }
+        }
 
         internal fun showTaskResult(
             context: Context,

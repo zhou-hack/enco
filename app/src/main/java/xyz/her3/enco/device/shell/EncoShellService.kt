@@ -62,6 +62,8 @@ class EncoShellService : IEncoShellService.Stub() {
 
     override fun grantSelfPermissions(): Int = runAsService { ShellPermissionGranter.grant() }
 
+    override fun reconnectScreenshotAccessibility(): Boolean = runAsService { ShellPermissionGranter.reconnectScreenshotAccessibility() }
+
     override fun observeMainScreen(): ShellFrame = runAsService { screen.observe() }
 
     override fun longPress(
