@@ -82,7 +82,7 @@ internal class GmailScreenReader(
                 return
             }
             when {
-                id == "open_search_view_edit_text" && node.isEditable && node.isFocused -> {
+                (id == "open_search_view_edit_text" || id == "open_search") && node.isEditable && node.isFocused -> {
                     add(node, path, "搜索邮件（当前查询：${redact(value)}）", GmailAction.SEARCH)
                 }
 
