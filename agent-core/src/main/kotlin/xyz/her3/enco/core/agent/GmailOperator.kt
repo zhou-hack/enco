@@ -109,6 +109,23 @@ class GmailOperator {
                     }
                 }
             }
+            if (titleScan != null && searched && !screen.inConversation &&
+                screen.controls.none { it.action == GmailAction.SEARCH }
+            ) {
+                val rows = screen.controls.filter { it.action == GmailAction.OPEN_MESSAGE && it.subject != null }
+                if (rows.isNotEmpty()) {
+                    titleScan.record(rows)
+                    val nextPage = screen.controls.firstOrNull { it.action == GmailAction.SCROLL_FORWARD }
+                    if (nextPage == null) return titleScan.complete()
+                    if (!titleScan.tryScroll()) return titleScan.partial() ?: TaskResult.Stalled
+                    execute(screen.id, nextPage.id, null)
+                    settle()
+                    continue
+                }
+                if (screen.screenText.any { it.substringAfter('：').trim() in emptySearchLabels }) {
+                    return titleScan.complete()
+                }
+            }
             unchanged =
                 if (previous?.copy(id = screen.id) == screen) unchanged + 1 else 0
             val newScreen = visitedScreens.add(screen.copy(id = 0).hashCode())
@@ -123,22 +140,6 @@ class GmailOperator {
                     if (execute(screen.id, back.id, null)) feedback = "已请求返回列表，请从本次任务重新选择邮件。"
                     settle()
                     continue
-                }
-            }
-            if (titleScan != null && searched && !screen.inConversation &&
-                screen.controls.none { it.action == GmailAction.SEARCH }
-            ) {
-                val rows = screen.controls.filter { it.action == GmailAction.OPEN_MESSAGE && it.subject != null }
-                if (rows.isNotEmpty()) {
-                    titleScan.record(rows)
-                    val nextPage = screen.controls.firstOrNull { it.action == GmailAction.SCROLL_FORWARD }
-                    if (nextPage == null) return titleScan.complete()
-                    execute(screen.id, nextPage.id, null)
-                    settle()
-                    continue
-                }
-                if (screen.screenText.any { it.substringAfter('：').trim() in emptySearchLabels }) {
-                    return titleScan.complete()
                 }
             }
             val screenForModel =
@@ -291,8 +292,12 @@ private class GmailTitleScan(
     private val answer: suspend (String, String) -> String,
 ) {
     private val occurrences = linkedMapOf<GmailTitleRow, Int>()
+    private var scrollAttempts = 0
 
-    fun clear() = occurrences.clear()
+    fun clear() {
+        occurrences.clear()
+        scrollAttempts = 0
+    }
 
     fun record(controls: List<GmailControl>) {
         val page =
@@ -303,8 +308,17 @@ private class GmailTitleScan(
             }
         for ((row, count) in page.groupingBy { it }.eachCount()) {
             // 相邻画面可能只露出半行。取同时可见的最大次数，避免把翻页重叠计入总数。
-            occurrences[row] = maxOf(count, occurrences[row] ?: 0)
+            if (count > (occurrences[row] ?: 0)) {
+                occurrences[row] = count
+                scrollAttempts = 0
+            }
         }
+    }
+
+    fun tryScroll(): Boolean {
+        if (scrollAttempts > SCROLL_RETRY_LIMIT) return false
+        scrollAttempts++
+        return true
     }
 
     suspend fun partial(): TaskResult? = if (occurrences.isEmpty()) null else summarize(complete = false)
@@ -336,6 +350,7 @@ private class GmailTitleScan(
     )
 
     private companion object {
+        const val SCROLL_RETRY_LIMIT = 3
         val numericTitle = Regex("[\\d\\s-]{4,12}")
         val titleAnswerPrompt = checkNotNull(GmailTitleScan::class.java.getResource("/prompts/gmail-title-answer.md")).readText()
     }

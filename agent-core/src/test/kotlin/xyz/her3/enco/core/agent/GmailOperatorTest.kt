@@ -9,6 +9,43 @@ import xyz.her3.enco.core.protocol.encoJson
 
 class GmailOperatorTest {
     @Test
+    fun retriesStalledResultScrollThreeTimesAfterGoingOverBudget() =
+        runBlocking {
+            val search = GmailControl(1, "搜索", GmailAction.SEARCH)
+            val scroll = GmailControl(2, "向下滚动", GmailAction.SCROLL_FORWARD)
+            val screens = ArrayDeque(listOf(GmailScreen(1, listOf(search), emptyList())))
+            repeat(21) { index ->
+                val row = GmailControl(1, "结果 $index", GmailAction.OPEN_MESSAGE, "收据 $index")
+                screens += GmailScreen(index + 2L, listOf(row, scroll), emptyList(), hasMailResults = true)
+            }
+            val stalledPage = screens.last()
+            repeat(4) { index ->
+                screens += stalledPage.copy(id = 23L + index)
+            }
+
+            var scrolls = 0
+            val result =
+                GmailOperator().run(
+                    goal = "搜索订单，只看邮件标题",
+                    observe = { encoJson.encodeToString(screens.removeFirst()) },
+                    execute = { _, target, _ ->
+                        if (target == scroll.id) scrolls++
+                        true
+                    },
+                    decide = { _, _ -> """{"action":"type","target":1,"text":"from:example.org"}""" },
+                    answer = { _, input ->
+                        assertTrue(input.contains("\"complete\":false"))
+                        assertTrue(input.contains("\"row_count\":21"))
+                        "核对了 21 封"
+                    },
+                    settle = {},
+                )
+            assertEquals(21 + 3, scrolls)
+            assertTrue(screens.isEmpty())
+            assertEquals(TaskResult.Finished(false, "核对了 21 封"), result)
+        }
+
+    @Test
     fun collectsTitleOnlyResultsPastTheSoftBudgetWithoutOpeningMail() =
         runBlocking {
             val search = GmailScreen(1, listOf(GmailControl(1, "搜索", GmailAction.SEARCH)), emptyList())
