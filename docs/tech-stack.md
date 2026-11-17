@@ -88,7 +88,7 @@ AGP 9 起默认开启内置 Kotlin，AI 很容易按旧教程写错，务必注�
 | `androidx.lifecycle:lifecycle-runtime-compose` | 2.11.0 | `collectAsStateWithLifecycle` | Apache-2.0 |
 | `androidx.lifecycle:lifecycle-viewmodel-compose` | 2.11.0 | 各页面的 ViewModel | Apache-2.0 |
 | `androidx.lifecycle:lifecycle-viewmodel` | 2.11.0 | 聊天状态与请求的生命周期 | Apache-2.0 |
-| `androidx.lifecycle:lifecycle-service` | 2.11.0 | `LifecycleService`：悬浮球、预览小窗所在的前台服务里使用 Compose | Apache-2.0 |
+| `androidx.lifecycle:lifecycle-service` | 2.11.0 | `LifecycleService`：悬浮球和主屏任务状态条所在的前台服务里使用 Compose | Apache-2.0 |
 | `androidx.navigation:navigation-compose` | 2.10.2 | 页面导航，用 `@Serializable` 的类型安全路由 | Apache-2.0 |
 | `com.mikepenz:multiplatform-markdown-renderer-m3` | 0.46.0 | 对话消息里的 Markdown 渲染 | Apache-2.0 |
 | `io.coil-kt.coil3:coil-compose` | 3.6.3 | 显示时间线和任务详情里存成文件的截图 | Apache-2.0 |

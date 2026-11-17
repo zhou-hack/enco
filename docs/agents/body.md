@@ -11,7 +11,7 @@
 | shell 助手进程 | `app/src/main/java/xyz/her3/enco/device/shell/`、`app/src/main/aidl/xyz/her3/enco/device/shell/` | 7.2 |
 | 无障碍备用后端 | `app/src/main/java/xyz/her3/enco/device/a11y/` | 7.1、7.2 |
 | `DeviceController` 实现与舞台 | `app/src/main/java/xyz/her3/enco/device/stage/` | 7.1、7.3 |
-| 预览小窗、悬浮球 | `app/src/main/java/xyz/her3/enco/device/overlay/` | 7.3、7.4 |
+| 任务状态条、悬浮球 | `app/src/main/java/xyz/her3/enco/device/overlay/` | 7.3、7.4 |
 | 语音 | `app/src/main/java/xyz/her3/enco/device/voice/` | 7.5 |
 | 通知监听、前台服务 | `app/src/main/java/xyz/her3/enco/device/service/` | 10 |
 | 界面 | `app/src/main/java/xyz/her3/enco/ui/`（`settings/model/` 和 `confirm/` 见 [brain.md](brain.md)） | 4.1 |
@@ -61,8 +61,9 @@ Agent、模型、记忆、校园逻辑见 [brain.md](brain.md)。
 - 界面用 Jetpack Compose Foundation 的自定义组件，界面文字全部放进 `strings.xml`。
 - 界面数据只来自 `AgentEvent` 事件流和 `MemoryStore`，不直接调用 Agent 的内部实现。
 - Agent 还没做好时，用 `debug` 源集里的 `FakeAgentEvents` 按脚本发出假事件，先把时间线、步骤卡片、确认流程做出来。
-- 快捷悬浮球与手机任务状态条是两个独立窗口：快捷球在打开 App 或授权返回后默认显示，任务状态条只在非 idle 状态出现。悬浮球类型按后端选择 `TYPE_ACCESSIBILITY_OVERLAY` 或 `TYPE_APPLICATION_OVERLAY`；预览小窗只在 Shizuku 下出现，用 `TYPE_APPLICATION_OVERLAY`。
+- 主屏的快捷悬浮球与手机任务状态条是两个独立窗口：快捷球在打开 App 或授权返回后默认显示，任务状态条只在非 idle 状态出现。悬浮球类型按后端选择 `TYPE_ACCESSIBILITY_OVERLAY` 或 `TYPE_APPLICATION_OVERLAY`。
 - 截图或注入触摸前隐藏 enco 悬浮窗，结束后恢复。快捷球单击保存到相册，双击把图片放入聊天输入区。用户确认画面并点击发送后，聊天才将图片交给模型。
+- 虚拟屏任务的状态、预览、确认、停止和结果在聊天任务卡片内显示，执行期间隐藏 enco 的截图球及任务悬浮窗。
 - Android 14 的前台服务必须声明类型（执行任务用 `specialUse`，语音用 `microphone`），并在清单里声明对应权限。
 
 ### 2.5 和大脑的对接点
