@@ -28,6 +28,9 @@ internal fun List<AccessibilityWindowInfo>.containsEncoWindow(): Boolean =
 internal fun AccessibilityNodeInfo.readMainScreenNodes(): Array<ShellNode> =
     buildList { appendNode(this@readMainScreenNodes, emptyList(), this) }.toTypedArray()
 
+internal fun AccessibilityNodeInfo.exposesTextEditor(): Boolean =
+    isEditable || AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT in actionList
+
 @Suppress("DEPRECATION")
 private fun appendNode(
     node: AccessibilityNodeInfo,
@@ -55,7 +58,7 @@ private fun appendNode(
             canTap = node.isClickable
             canLongPress = node.isLongClickable
             password = node.isPassword
-            canEdit = node.isEditable
+            canEdit = node.exposesTextEditor()
             focused = node.isFocused
             canScrollForward = node.isScrollable && actions.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
             canScrollBackward = node.isScrollable && actions.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)

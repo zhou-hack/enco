@@ -4,7 +4,6 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.UiAutomation
 import android.graphics.Bitmap
 import android.graphics.Point
-import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
@@ -18,6 +17,7 @@ import xyz.her3.enco.core.agent.GmailAction
 import xyz.her3.enco.core.protocol.encoJson
 import xyz.her3.enco.device.MAX_MAIN_SCREEN_NODE_DEPTH
 import xyz.her3.enco.device.containsEncoWindow
+import xyz.her3.enco.device.exposesTextEditor
 import xyz.her3.enco.device.readMainScreenNodes
 import xyz.her3.enco.device.toMainScreenPreview
 import java.lang.reflect.InvocationTargetException
@@ -210,7 +210,8 @@ internal class MainScreenAutomation(
     ): Snapshot? {
         val info = automation.serviceInfo
         info.flags =
-            info.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+            info.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+            AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
         automation.serviceInfo = info
         val current = awaitTarget(automation)
         if (current.windowPackage == null || current.windowPackage == BuildConfig.APPLICATION_ID ||
@@ -418,23 +419,18 @@ internal class MainScreenAutomation(
                     return@useAutomation false
                 }
                 withNode(root, path.toList()) { node ->
-                    if (!node.isVisibleToUser || !node.isEnabled || !node.isEditable || node.isPassword || !node.isFocused) {
+                    if (!node.isVisibleToUser || !node.isEnabled || !node.exposesTextEditor() || node.isPassword) {
                         return@withNode false
                     }
-                    val entered =
-                        if (AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT in node.actionList) {
-                            val args =
-                                Bundle().apply {
-                                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
-                                }
-                            node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-                            awaitText(node, text)
-                        } else {
-                            pasteFromClipboard(automation, text, node, replaceExisting = true, displayId = displayId) {
-                                awaitTarget(automation) == expected
-                            }
+                    if (!node.isFocused) {
+                        node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                        if (!node.refresh() || !node.isFocused) return@withNode false
+                    }
+                    val pasted =
+                        pasteFromClipboard(automation, text, node, replaceExisting = true, displayId = displayId) {
+                            awaitTarget(automation) == expected
                         }
-                    entered && (
+                    pasted && (
                         !submit || (
                             awaitTarget(automation) == expected && node.refresh() && node.isFocused &&
                                 !node.isPassword && node.text?.toString() == text && injectKey(automation, KeyEvent.KEYCODE_ENTER)
@@ -445,19 +441,6 @@ internal class MainScreenAutomation(
                 root.recycle()
             }
         }
-    }
-
-    private fun awaitText(
-        node: AccessibilityNodeInfo,
-        expected: String,
-    ): Boolean {
-        val deadline = SystemClock.uptimeMillis() + 600
-        do {
-            if (!node.refresh() || !node.isFocused || node.isPassword) return false
-            if (node.text?.toString() == expected && !node.isShowingHintText) return true
-            SystemClock.sleep(50)
-        } while (SystemClock.uptimeMillis() < deadline)
-        return false
     }
 
     @Suppress("DEPRECATION")
