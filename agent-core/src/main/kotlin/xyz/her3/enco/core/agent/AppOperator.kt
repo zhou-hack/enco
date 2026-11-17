@@ -28,8 +28,7 @@ class AppOperator(
         apps: Map<String, String>,
         launch: suspend (String) -> Boolean,
         observe: suspend () -> Observation?,
-        perform: suspend (Observation, Action, Boolean) -> Boolean,
-        confirm: suspend (Observation, Action) -> Boolean,
+        perform: suspend (Observation, Action) -> Boolean,
         onStep: (Int) -> Unit = {},
         settle: suspend () -> Unit = { delay(650) },
         onReplan: (Int) -> Unit = {},
@@ -45,7 +44,8 @@ class AppOperator(
         var previousAction: Action? = null
         var lastTargetLabel: String? = null
         var feedback = ""
-        repeat(40) { index ->
+        var workingNotes = ""
+        repeat(120) { index ->
             currentCoroutineContext().ensureActive()
             onStep(index + 1)
             val screen = observe()
@@ -62,17 +62,29 @@ class AppOperator(
             if (!sameScreen) beforeChange = previous
             previous = elements
             if (unchanged >= 3) {
-                val result = choose(goal, apps, screen, elements, feedback, finalizing = true, beforeChange = beforeChange)
+                val result =
+                    choose(
+                        goal,
+                        apps,
+                        screen,
+                        elements,
+                        feedback,
+                        workingNotes,
+                        finalizing = true,
+                        beforeChange = beforeChange,
+                    )?.action
                 return if (result is Action.Finish) TaskResult.Finished(result.success, result.summary) else TaskResult.Stalled
             }
             val reconsider = unchanged == 2
-            val action =
+            val choice =
                 if (reconsider) {
                     onReplan(index + 1)
-                    choose(goal, apps, screen, elements, feedback, replanning = true, lastTargetLabel = lastTargetLabel)
+                    choose(goal, apps, screen, elements, feedback, workingNotes, replanning = true, lastTargetLabel = lastTargetLabel)
                 } else {
-                    choose(goal, apps, screen, elements, feedback)
+                    choose(goal, apps, screen, elements, feedback, workingNotes)
                 } ?: return TaskResult.InvalidReply
+            val action = choice.action
+            choice.note?.let { workingNotes = it }
             val repeatedAction = sameScreen && action == previousAction
             previousAction = action
             if (
@@ -117,8 +129,7 @@ class AppOperator(
                 }
 
                 else -> {
-                    val decision = AppActionGuard.decide(screen, action)
-                    when (decision) {
+                    when (AppActionGuard.decide(screen, action)) {
                         AppActionDecision.TAKE_OVER -> {
                             return TaskResult.TakeOver
                         }
@@ -128,14 +139,10 @@ class AppOperator(
                             return@repeat
                         }
 
-                        AppActionDecision.REVIEW -> {
-                            if (!confirm(screen, action)) return TaskResult.Finished(false, "已取消此操作。")
-                        }
-
                         AppActionDecision.ALLOW -> {}
                     }
                     currentCoroutineContext().ensureActive()
-                    val applied = perform(screen, action, decision == AppActionDecision.REVIEW)
+                    val applied = perform(screen, action)
                     lastTargetLabel = AppActionGuard.target(screen, action)?.label
                     feedback = if (applied) "上一步已执行，核对新画面。" else "上一步未执行或画面已变化，请重新观察。"
                 }
@@ -151,17 +158,19 @@ class AppOperator(
         screen: Observation,
         elements: List<AppElement>,
         feedback: String,
+        workingNotes: String,
         finalizing: Boolean = false,
         beforeChange: List<AppElement>? = null,
         replanning: Boolean = false,
         lastTargetLabel: String? = null,
-    ): Action? {
+    ): Choice? {
         val input =
             buildJsonObject {
                 put("goal", goal)
                 put("package", screen.packageName)
                 put("approved_apps", encoJson.encodeToJsonElement(apps))
                 put("screen_data", JsonArray(elements.map { encoJson.encodeToJsonElement(it) }))
+                if (workingNotes.isNotEmpty()) put("working_notes", workingNotes)
                 if (finalizing && beforeChange != null) {
                     put("screen_before_change", encoJson.encodeToJsonElement(beforeChange))
                 }
@@ -191,8 +200,9 @@ class AppOperator(
             }
             val value = reply.toString()
             val action = parseAction(value)
-            if (action != null && (!finalizing || action is Action.Finish)) return action
-            if (!showImage && screen.screenshot != null && decodeAgentReply<Inspection>(value)?.action == "inspect_image") {
+            val fields = decodeAgentReply<ReplyFields>(value)
+            if (action != null && (!finalizing || action is Action.Finish)) return Choice(action, fields?.note?.take(3000))
+            if (!showImage && screen.screenshot != null && fields?.action == "inspect_image") {
                 showImage = true
             } else {
                 correction =
@@ -206,10 +216,25 @@ class AppOperator(
         return null
     }
 
-    private fun elements(screen: Observation): List<AppElement> =
-        screen.elements.map {
-            AppElement(it.id, it.label, it.canTap, it.canEdit, it.canScrollForward, it.canScrollBackward, it.canLongPress)
+    private fun elements(screen: Observation): List<AppElement> {
+        val focused =
+            screen.rawNodes
+                .filter { it.focused && it.canEdit }
+                .map { it.editPath ?: it.nodePath }
+                .toSet()
+        return screen.elements.map {
+            AppElement(
+                it.id,
+                it.label,
+                it.canTap,
+                it.canEdit,
+                it.canScrollForward,
+                it.canScrollBackward,
+                it.canLongPress,
+                it.editPath in focused,
+            )
         }
+    }
 
     @Serializable
     private data class AppElement(
@@ -220,11 +245,18 @@ class AppOperator(
         val scrollForward: Boolean,
         val scrollBackward: Boolean,
         val longPress: Boolean,
+        val focused: Boolean,
+    )
+
+    private data class Choice(
+        val action: Action,
+        val note: String?,
     )
 
     @Serializable
-    private data class Inspection(
+    private data class ReplyFields(
         val action: String,
+        val note: String? = null,
     )
 
     private companion object {

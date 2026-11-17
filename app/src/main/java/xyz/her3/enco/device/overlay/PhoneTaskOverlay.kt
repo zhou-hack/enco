@@ -295,28 +295,18 @@ private fun PhoneTaskIsland(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalEncoColors.current
-    val waiting = status.review != null
     val accent by animateColorAsState(targetValue = taskAccent(status), animationSpec = tween(180), label = "taskAccent")
-    val pulse by
-        rememberInfiniteTransition(label = "reviewIndicator").animateFloat(
-            initialValue = 0.35f,
-            targetValue = 0.85f,
-            animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
-            label = "reviewPulse",
-        )
     val action = stringResource(if (status.running) R.string.phone_task_stop else R.string.phone_task_overlay_dismiss)
     val mainAction =
         when {
             !status.running && status.canViewResult -> onOpen
             !status.running -> onDismiss
-            waiting -> onOpen
             else -> null
         }
     val clickLabel =
         when {
             !status.running && status.canViewResult -> stringResource(R.string.phone_task_open_result)
             !status.running -> stringResource(R.string.phone_task_overlay_dismiss)
-            waiting -> stringResource(R.string.phone_task_overlay_review)
             else -> null
         }
     val statusWidth = (LocalConfiguration.current.screenWidthDp - 24).coerceIn(200, 320)
@@ -327,7 +317,7 @@ private fun PhoneTaskIsland(
                 .height(48.dp)
                 .clip(CircleShape)
                 .background(colors.panel)
-                .border(1.dp, accent.copy(alpha = if (waiting) pulse else 0.48f), CircleShape),
+                .border(1.dp, accent.copy(alpha = 0.48f), CircleShape),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
@@ -372,7 +362,6 @@ private fun PhoneTaskIsland(
 private fun taskAccent(status: PhoneTaskStatus): Color {
     val colors = LocalEncoColors.current
     return when {
-        status.review != null -> colors.warning
         !status.running && status.message == R.string.phone_task_stopped -> colors.muted
         !status.running -> colors.error
         else -> colors.accent

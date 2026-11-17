@@ -4,7 +4,7 @@ import xyz.her3.enco.core.api.Action
 import xyz.her3.enco.core.api.Observation
 import xyz.her3.enco.core.api.ScreenElement
 
-enum class AppActionDecision { ALLOW, REVIEW, TAKE_OVER, INVALID }
+enum class AppActionDecision { ALLOW, TAKE_OVER, INVALID }
 
 object AppActionGuard {
     private val protectedAction =
@@ -13,6 +13,11 @@ object AppActionGuard {
             RegexOption.IGNORE_CASE,
         )
     private val protectedField = Regex("""密码|密碼|验证码|驗證碼|password|passcode|verification code|\botp\b|\bpin\b""", RegexOption.IGNORE_CASE)
+    private val standaloneCredentialLabel =
+        Regex(
+            """(?:(?:请(?:输入|填写)|請(?:輸入|填寫)|输入|輸入|确认|確認|(?:enter|confirm)(?: your)?\s+))?(?:密码|密碼|验证码|驗證碼|password|passcode|verification code|otp|pin)""",
+            RegexOption.IGNORE_CASE,
+        )
     private val forbiddenGoal = Regex("抢课|搶課|刷课|刷課|代签[到名]|代簽到|批量刷量|抢购|搶購")
     private val transactionGoal =
         Regex(
@@ -21,47 +26,6 @@ object AppActionGuard {
         )
     private val credentialGoal =
         Regex("""(?:输入|輸入|填写|填寫|粘贴|貼上|提交).{0,10}(?:密码|密碼|验证码|驗證碼|password|passcode|otp)""", RegexOption.IGNORE_CASE)
-    private val navigation =
-        setOf(
-            "首页",
-            "首頁",
-            "主頁",
-            "主页",
-            "首页标签",
-            "home",
-            "返回",
-            "上一页",
-            "上一頁",
-            "back",
-            "navigate up",
-            "搜索",
-            "搜尋",
-            "搜尋和探索",
-            "搜索和探索",
-            "搜尋與探索",
-            "search",
-            "search and explore",
-            "explore",
-            "探索",
-            "收件箱",
-            "收件匣",
-            "inbox",
-            "messages",
-            "私信",
-            "訊息",
-            "消息",
-            "通知",
-            "notifications",
-            "个人主页",
-            "個人檔案",
-            "profile",
-            "reels",
-            "accounts",
-            "帳號",
-            "帐号",
-            "people",
-        )
-    private val inputHint = Regex("搜索|搜尋|search|輸入訊息|输入消息|撰寫訊息|撰写消息|write a message|message…", RegexOption.IGNORE_CASE)
 
     fun prohibited(goal: String): Boolean =
         forbiddenGoal.containsMatchIn(goal) || transactionGoal.containsMatchIn(goal) || credentialGoal.containsMatchIn(goal)
@@ -74,7 +38,18 @@ object AppActionGuard {
                         node.canEdit && listOfNotNull(node.hintText, node.contentDescription).any(protectedField::containsMatchIn)
                     )
                 )
-            } || (screen.elements.any { it.canEdit } && screen.elements.any { protectedField.containsMatchIn(it.label) })
+            } || (
+                screen.elements.any { it.canEdit } &&
+                    screen.elements.any {
+                        (it.canEdit || !it.canTap) &&
+                            standaloneCredentialLabel.matches(
+                                it.label
+                                    .trim()
+                                    .trimEnd(':', '：')
+                                    .trimEnd(),
+                            )
+                    }
+            )
 
     fun decide(
         screen: Observation,
@@ -87,23 +62,11 @@ object AppActionGuard {
         }
         return when (action) {
             is Action.Tap -> {
-                if (target?.canTap != true) {
-                    AppActionDecision.INVALID
-                } else if (target.label.trim().lowercase() in navigation) {
-                    AppActionDecision.ALLOW
-                } else {
-                    AppActionDecision.REVIEW
-                }
+                if (target?.canTap == true) AppActionDecision.ALLOW else AppActionDecision.INVALID
             }
 
             is Action.Type -> {
-                if (target?.canEdit != true) {
-                    AppActionDecision.INVALID
-                } else if (!action.submit && inputHint.containsMatchIn(target.label)) {
-                    AppActionDecision.ALLOW
-                } else {
-                    AppActionDecision.REVIEW
-                }
+                if (target?.canEdit == true) AppActionDecision.ALLOW else AppActionDecision.INVALID
             }
 
             is Action.Scroll -> {
@@ -112,15 +75,15 @@ object AppActionGuard {
             }
 
             is Action.Swipe -> {
-                if (action.target != null && target == null) AppActionDecision.INVALID else AppActionDecision.REVIEW
+                if (action.target != null && target == null) AppActionDecision.INVALID else AppActionDecision.ALLOW
             }
 
             is Action.LongPress -> {
-                if (target?.canLongPress == true) AppActionDecision.REVIEW else AppActionDecision.INVALID
+                if (target?.canLongPress == true) AppActionDecision.ALLOW else AppActionDecision.INVALID
             }
 
             is Action.TapAt, is Action.LongPressAt -> {
-                if (screen.screenshot == null) AppActionDecision.INVALID else AppActionDecision.REVIEW
+                if (screen.screenshot == null) AppActionDecision.INVALID else AppActionDecision.ALLOW
             }
 
             Action.Back, is Action.Wait -> {

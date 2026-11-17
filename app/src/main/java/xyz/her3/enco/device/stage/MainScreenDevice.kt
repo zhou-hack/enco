@@ -297,6 +297,7 @@ private fun ShellNode.toRawNode(): RawNode =
         canScrollForward = canScrollForward,
         canScrollBackward = canScrollBackward,
         canEdit = canEdit,
+        focused = focused,
     )
 
 private fun Bitmap.toScreenshot(): Screenshot {

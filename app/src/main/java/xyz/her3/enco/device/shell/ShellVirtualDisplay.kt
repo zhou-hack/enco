@@ -24,6 +24,7 @@ internal class ShellVirtualDisplay private constructor(
     private val frames = HandlerThread("enco-virtual-frames")
     private val frameLock = Any()
     private var latest: Image? = null
+    private var launchTimestampNanos = 0L
     private var closed = false
 
     init {
@@ -40,8 +41,10 @@ internal class ShellVirtualDisplay private constructor(
         }, Handler(frames.looper))
     }
 
-    fun clearFrame() =
+    fun prepareForLaunch() =
         synchronized(frameLock) {
+            // 合成器可能在清空队列后才送来旧帧，按渲染时间拦住它。
+            launchTimestampNanos = System.nanoTime()
             latest?.close()
             latest = null
             reader.acquireLatestImage()?.close()
@@ -50,6 +53,7 @@ internal class ShellVirtualDisplay private constructor(
     fun screenshot(): Bitmap? =
         synchronized(frameLock) {
             val image = latest ?: return@synchronized null
+            if (image.timestamp <= launchTimestampNanos) return@synchronized null
             val plane = image.planes.single()
             if (plane.pixelStride != 4) return@synchronized null
             val rowBytes = image.width * 4

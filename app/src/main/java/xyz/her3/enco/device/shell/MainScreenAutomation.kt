@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.UiAutomation
 import android.graphics.Bitmap
 import android.graphics.Point
+import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
@@ -390,7 +391,7 @@ internal class MainScreenAutomation(
 
     fun launchPackage(packageName: String): Boolean {
         target = null
-        virtualScreen?.clearFrame()
+        virtualScreen?.prepareForLaunch()
         val launched = ShellAppLauncher.launchPackage(packageName, virtualScreen?.display?.displayId)
         launchedPackage = packageName.takeIf { launched }
         return launched
@@ -420,11 +421,20 @@ internal class MainScreenAutomation(
                     if (!node.isVisibleToUser || !node.isEnabled || !node.isEditable || node.isPassword || !node.isFocused) {
                         return@withNode false
                     }
-                    val pasted =
-                        pasteFromClipboard(automation, text, node, replaceExisting = true, displayId = displayId) {
-                            awaitTarget(automation) == expected
+                    val entered =
+                        if (AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT in node.actionList) {
+                            val args =
+                                Bundle().apply {
+                                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+                                }
+                            node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                            awaitText(node, text)
+                        } else {
+                            pasteFromClipboard(automation, text, node, replaceExisting = true, displayId = displayId) {
+                                awaitTarget(automation) == expected
+                            }
                         }
-                    pasted && (
+                    entered && (
                         !submit || (
                             awaitTarget(automation) == expected && node.refresh() && node.isFocused &&
                                 !node.isPassword && node.text?.toString() == text && injectKey(automation, KeyEvent.KEYCODE_ENTER)
@@ -435,6 +445,19 @@ internal class MainScreenAutomation(
                 root.recycle()
             }
         }
+    }
+
+    private fun awaitText(
+        node: AccessibilityNodeInfo,
+        expected: String,
+    ): Boolean {
+        val deadline = SystemClock.uptimeMillis() + 600
+        do {
+            if (!node.refresh() || !node.isFocused || node.isPassword) return false
+            if (node.text?.toString() == expected && !node.isShowingHintText) return true
+            SystemClock.sleep(50)
+        } while (SystemClock.uptimeMillis() < deadline)
+        return false
     }
 
     @Suppress("DEPRECATION")

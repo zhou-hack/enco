@@ -9,22 +9,9 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import xyz.her3.enco.core.protocol.encoJson
 
-enum class PhoneTaskKind(
-    internal val toolValue: String,
-) {
-    SETTINGS("settings"),
-    WECHAT_NAVIGATION("wechat_navigation"),
-    WECHAT_MESSAGE("wechat_message"),
-    GMAIL_INBOX("gmail_inbox"),
-    APP_CONTROL("app_control"),
-}
-
-enum class PhoneTaskPermission { FULL, IMPORTANT_ONLY }
-
 data class PhoneTaskRequest(
-    val kind: PhoneTaskKind,
     val goal: String,
-    val apps: List<String> = emptyList(),
+    val apps: List<String>,
 ) : java.io.Serializable
 
 object PhoneTaskTool {
@@ -39,20 +26,13 @@ object PhoneTaskTool {
             put(
                 "properties",
                 buildJsonObject {
-                    put(
-                        "kind",
-                        buildJsonObject {
-                            put("type", "string")
-                            put("enum", buildJsonArray { PhoneTaskKind.entries.forEach { add(JsonPrimitive(it.toolValue)) } })
-                        },
-                    )
                     put("goal", buildJsonObject { put("type", "string") })
                     put(
                         "apps",
                         buildJsonObject {
                             put("type", "array")
                             put("items", buildJsonObject { put("type", "string") })
-                            put("description", "app_control 要操作的 App 名称或包名，按打开顺序列出。其他类型省略。")
+                            put("description", "本次要操作的已安装应用名称或包名，按打开顺序列出。")
                         },
                     )
                 },
@@ -60,7 +40,7 @@ object PhoneTaskTool {
             put(
                 "required",
                 buildJsonArray {
-                    add(JsonPrimitive("kind"))
+                    add(JsonPrimitive("apps"))
                     add(JsonPrimitive("goal"))
                 },
             )
@@ -70,7 +50,6 @@ object PhoneTaskTool {
     fun parse(
         name: String,
         arguments: String,
-        userText: String = "",
     ): PhoneTaskRequest? {
         if (name != NAME) return null
         val input =
@@ -79,44 +58,16 @@ object PhoneTaskTool {
             } catch (_: SerializationException) {
                 return null
             }
-        if (input.keys.any { it !in setOf("kind", "goal", "apps") }) return null
-        val value = (input["kind"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-        val kind = PhoneTaskKind.entries.firstOrNull { it.toolValue == value } ?: return null
+        if (input.keys != setOf("goal", "apps")) return null
         val goal = (input["goal"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim() ?: return null
-        if (!validGoal(goal)) return null
-        val apps =
-            if (kind == PhoneTaskKind.APP_CONTROL) {
-                val values = input["apps"] as? JsonArray ?: return null
-                if (values.size !in 1..6) return null
-                values
-                    .map { value ->
-                        (value as? JsonPrimitive)
-                            ?.takeIf { it.isString }
-                            ?.content
-                            ?.trim()
-                            ?.takeIf { it.length in 1..120 && it.none(Char::isISOControl) } ?: return null
-                    }.distinct()
-            } else {
-                if ("apps" in input && (input["apps"] as? JsonArray)?.isEmpty() != true) return null
-                emptyList()
-            }
-        val explicitGoal = userText.trim()
-        val taskGoal =
-            when {
-                kind == PhoneTaskKind.SETTINGS && validGoal(explicitGoal) && SettingsPage.fromGoal(explicitGoal) != null -> {
-                    explicitGoal
-                }
-
-                kind == PhoneTaskKind.GMAIL_INBOX && gmailTitlesOnly(explicitGoal) && !gmailTitlesOnly(goal) -> {
-                    "$goal\n只看邮件标题。".takeIf(::validGoal) ?: goal
-                }
-
-                else -> {
-                    goal
-                }
-            }
-        return PhoneTaskRequest(kind, taskGoal, apps)
+        val values = input["apps"] as? JsonArray ?: return null
+        val apps = values.map { (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content?.trim() ?: return null }
+        if (!validGoal(goal) || !validApps(apps)) return null
+        return PhoneTaskRequest(goal, apps.distinct())
     }
+
+    fun validApps(apps: List<String>): Boolean =
+        apps.size in 1..6 && apps.all { it.isNotBlank() && it.length <= 120 && it.none(Char::isISOControl) }
 
     fun validGoal(goal: String): Boolean =
         goal.isNotBlank() && goal.length <= MAX_GOAL_LENGTH && goal.none { it.isISOControl() && it != '\n' }

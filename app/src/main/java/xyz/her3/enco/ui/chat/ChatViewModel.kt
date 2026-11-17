@@ -20,7 +20,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import xyz.her3.enco.R
-import xyz.her3.enco.core.agent.PhoneTaskKind
 import xyz.her3.enco.core.agent.PhoneTaskRequest
 import xyz.her3.enco.core.agent.PhoneTaskTool
 import xyz.her3.enco.core.protocol.encoJson
@@ -180,7 +179,7 @@ internal class ChatViewModel(
                     val call = response.toolCalls?.single()
                     if (call != null) {
                         val request =
-                            PhoneTaskTool.parse(call.function.name, call.function.arguments, text)
+                            PhoneTaskTool.parse(call.function.name, call.function.arguments)
                                 ?: throw ChatException(ChatFailure.INVALID_RESPONSE)
                         runPhoneTool(model, history + response, prompt, request, call.id)
                         return@launch
@@ -285,25 +284,22 @@ internal class ChatViewModel(
                 }
             }
         val statusText = getApplication<Application>().getString(status.message)
-        val localDetail = status.detail.takeIf { request.kind == PhoneTaskKind.GMAIL_INBOX }.orEmpty()
-        val hasGmailAnswer = localDetail.isNotBlank()
-        val canOpenResult =
-            status.taskId != null && status.detail.isNotBlank() &&
-                (status.completed || localDetail.isNotBlank()) && request.kind != PhoneTaskKind.WECHAT_MESSAGE
-        val fallback = if (hasGmailAnswer) localDetail else localResult(statusText, status.detail)
+        val canOpenResult = status.taskId != null && status.completed && status.detail.isNotBlank()
+        val fallback = localResult(statusText, status.detail)
         val result =
             buildJsonObject {
                 put("status", statusText)
-                if (localDetail.isNotBlank()) {
-                    put("answer_generated_from_live_gmail", true)
-                } else if (status.completed && status.detail.isNotBlank()) {
-                    put("detail", status.detail)
-                }
+                if (status.detail.isNotBlank()) put("detail", status.detail)
                 if (canOpenResult) put("result_available_in_chat", true)
             }.toString()
         val toolMessage = ChatMessage("tool", result, toolCallId = callId)
         val completedHistory = history + toolMessage
         conversation = completedHistory.drop(1)
+        if (!status.completed) {
+            conversation += ChatMessage("assistant", fallback)
+            finishTurn(prompt, fallback, status)
+            return
+        }
         mutableState.update { it.copy(generating = true) }
         try {
             val answer =
@@ -311,7 +307,7 @@ internal class ChatViewModel(
                     model,
                     completedHistory,
                     tool = ChatTool.OPEN_TASK_RESULT.takeIf { canOpenResult },
-                    onText = { if (!hasGmailAnswer) appendReply(it) },
+                    onText = ::appendReply,
                 )
             val openResult = answer.toolCalls?.single()
             if (openResult != null && openResult.function.arguments.isNotBlank()) {
@@ -327,13 +323,13 @@ internal class ChatViewModel(
             }
             conversation += answer
             if (openResult != null) {
-                finishTurn(prompt, if (hasGmailAnswer) localDetail else answer.content ?: fallback, status)
+                finishTurn(prompt, answer.content ?: fallback, status)
                 val taskId = checkNotNull(status.taskId)
                 PhoneTaskService.offerResult(taskId)
                 MainActivity.showTaskResult(getApplication(), taskId)
                 conversation += ChatMessage("tool", """{"status":"result_available_in_enco"}""", toolCallId = openResult.id)
             } else {
-                finishTurn(prompt, if (hasGmailAnswer) localDetail else checkNotNull(answer.content), status)
+                finishTurn(prompt, answer.content ?: fallback, status)
             }
         } catch (error: CancellationException) {
             finishTurn(prompt, fallback, status)

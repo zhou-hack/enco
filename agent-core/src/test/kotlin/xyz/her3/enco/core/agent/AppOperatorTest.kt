@@ -18,23 +18,24 @@ import xyz.her3.enco.core.guard.AppActionGuard
 
 class AppOperatorTest {
     @Test
-    fun staysInApprovedAppsAndAsksBeforeSending() =
+    fun staysInApprovedAppsAndSendsUnderTheTaskAuthorization() =
         runBlocking {
             val replies =
                 ArrayDeque(
                     listOf(
                         """{"action":"launch","app":"another.app"}""",
-                        """{"action":"tap","target":1}""",
+                        """{"action":"tap","target":1,"note":"已核对联系人"}""",
                         """{"action":"tap","target":2}""",
+                        """{"action":"finish","success":true,"summary":"已发送"}""",
                     ),
                 )
+            val requests = mutableListOf<List<LlmMessage>>()
             val model =
                 object : LlmClient {
-                    override fun stream(messages: List<LlmMessage>) = flowOf(replies.removeFirst())
+                    override fun stream(messages: List<LlmMessage>) = flowOf(replies.removeFirst()).also { requests.add(messages) }
                 }
             val launched = mutableListOf<String>()
             val performed = mutableListOf<Action>()
-            val reviewed = mutableListOf<Action>()
             val app = "com.instagram.android"
             val search = ScreenElement(1, "搜尋和探索", true, false, false)
             val send = ScreenElement(2, "傳送", true, false, false)
@@ -45,17 +46,20 @@ class AppOperatorTest {
                     apps = mapOf(app to "Instagram"),
                     launch = { launched.add(it) },
                     observe = { screen },
-                    perform = { _, action, _ -> performed.add(action) },
-                    confirm = { _, action ->
-                        reviewed.add(action)
-                        false
-                    },
+                    perform = { _, action -> performed.add(action) },
                     settle = {},
                 )
             assertEquals(listOf(app), launched)
-            assertEquals(listOf(Action.Tap(1)), performed)
-            assertEquals(listOf(Action.Tap(2)), reviewed)
-            assertEquals(TaskResult.Finished(false, "已取消此操作。"), result)
+            assertEquals(listOf(Action.Tap(1), Action.Tap(2)), performed)
+            assertEquals(TaskResult.Finished(true, "已发送"), result)
+            val nextInput =
+                requests[2]
+                    .last()
+                    .parts
+                    .filterIsInstance<LlmPart.Text>()
+                    .single()
+                    .text
+            assertTrue(nextInput.contains(""""working_notes":"已核对联系人""""))
         }
 
     @Test
@@ -89,8 +93,7 @@ class AppOperatorTest {
                     apps = mapOf(app to "Instagram"),
                     launch = { true },
                     observe = { screen },
-                    perform = { _, action, _ -> performed.add(action) },
-                    confirm = { _, _ -> true },
+                    perform = { _, action -> performed.add(action) },
                     settle = {},
                 )
 
@@ -138,8 +141,7 @@ class AppOperatorTest {
                     apps = mapOf(app to "测试应用"),
                     launch = { true },
                     observe = { frames.removeFirst() },
-                    perform = { _, action, _ -> performed.add(action) },
-                    confirm = { _, _ -> true },
+                    perform = { _, action -> performed.add(action) },
                     settle = {},
                     onReplan = { replans.add(it) },
                 )
@@ -184,8 +186,7 @@ class AppOperatorTest {
                     apps = mapOf(app to "Instagram"),
                     launch = { true },
                     observe = { if (performed.isEmpty()) draftScreen else sentScreen },
-                    perform = { _, action, _ -> performed.add(action) },
-                    confirm = { _, _ -> true },
+                    perform = { _, action -> performed.add(action) },
                     settle = {},
                 )
 
@@ -231,8 +232,7 @@ class AppOperatorTest {
                     apps = mapOf(app to "Instagram"),
                     launch = { true },
                     observe = { Observation(1, listOf(draft), packageName = app) },
-                    perform = { _, _, _ -> error("核验时不应执行动作") },
-                    confirm = { _, _ -> error("核验时不应请求确认动作") },
+                    perform = { _, _ -> error("核验时不应执行动作") },
                     settle = {},
                 )
 
@@ -249,10 +249,40 @@ class AppOperatorTest {
     }
 
     @Test
+    fun mailboxWithSearchAndVerificationMessageDoesNotBlockOpeningComposer() {
+        val screen =
+            Observation(
+                1,
+                listOf(
+                    ScreenElement(1, "搜尋郵件", true, false, false, canEdit = true),
+                    ScreenElement(2, "你的登入驗證碼", true, false, false),
+                    ScreenElement(3, "驗證碼", true, false, false),
+                    ScreenElement(4, "撰寫", true, false, false),
+                ),
+            )
+
+        assertEquals(AppActionDecision.ALLOW, AppActionGuard.decide(screen, Action.Tap(4)))
+    }
+
+    @Test
+    fun standaloneCredentialFieldLabelStillRequiresTakeover() {
+        val screen =
+            Observation(
+                1,
+                listOf(
+                    ScreenElement(1, "請輸入驗證碼：", false, false, false),
+                    ScreenElement(2, "EditText", true, false, false, canEdit = true),
+                ),
+            )
+
+        assertTrue(AppActionGuard.protectedScreen(screen))
+    }
+
+    @Test
     fun toolRequiresExplicitAppScope() {
-        val raw = """{"kind":"app_control","apps":["IG"],"goal":"打开搜索页"}"""
+        val raw = """{"apps":["IG"],"goal":"打开搜索页"}"""
         assertEquals(listOf("IG"), PhoneTaskTool.parse(PhoneTaskTool.NAME, raw)?.apps)
-        val missingApps = """{"kind":"app_control","goal":"打开搜索页"}"""
+        val missingApps = """{"goal":"打开搜索页"}"""
         assertNull(PhoneTaskTool.parse(PhoneTaskTool.NAME, missingApps))
     }
 }

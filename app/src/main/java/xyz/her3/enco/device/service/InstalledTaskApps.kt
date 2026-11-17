@@ -42,6 +42,10 @@ internal fun matchInstalledTaskApp(
 
 private val appAliases =
     mapOf(
+        "设置" to "com.android.settings",
+        "設定" to "com.android.settings",
+        "系统设置" to "com.android.settings",
+        "settings" to "com.android.settings",
         "ig" to "com.instagram.android",
         "instagram" to "com.instagram.android",
         "微信" to "com.tencent.mm",

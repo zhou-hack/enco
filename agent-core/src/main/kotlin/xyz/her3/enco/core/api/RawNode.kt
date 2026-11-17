@@ -28,6 +28,7 @@ data class RawNode(
     val canScrollBackward: Boolean = false,
     val canEdit: Boolean = false,
     val editPath: List<Int>? = null,
+    val focused: Boolean = false,
 )
 
 @Serializable

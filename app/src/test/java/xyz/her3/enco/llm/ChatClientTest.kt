@@ -12,7 +12,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
-import xyz.her3.enco.core.agent.PhoneTaskKind
 import xyz.her3.enco.core.agent.PhoneTaskRequest
 import xyz.her3.enco.core.agent.PhoneTaskTool
 import xyz.her3.enco.core.protocol.encoJson
@@ -72,7 +71,7 @@ class ChatClientTest {
                 val callMessage = client.chat(config(server), messages, ChatTool.PHONE_CONTROL) { error("工具参数不应显示为正文") }
                 val call = checkNotNull(callMessage.toolCalls).single()
                 assertEquals(
-                    PhoneTaskRequest(PhoneTaskKind.SETTINGS, "打开蓝牙设置"),
+                    PhoneTaskRequest("打开蓝牙设置", listOf("设置")),
                     PhoneTaskTool.parse(call.function.name, call.function.arguments),
                 )
                 val toolResult = ChatMessage("tool", """{"status":"已完成"}""", toolCallId = call.id)
@@ -260,7 +259,7 @@ class ChatClientTest {
         """
         data: {"choices":[{"index":0,"delta":{"reasoning_content":"检查请求"}}]}
 
-        data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_phone","type":"function","function":{"name":"phone_control","arguments":"{\"kind\":\"settings\","}}]}}]}
+        data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_phone","type":"function","function":{"name":"phone_control","arguments":"{\"apps\":[\"设置\"],"}}]}}]}
 
         data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"goal\":\"打开蓝牙设置\"}"}}]}}]}
         """.trimIndent() + "\n\n"

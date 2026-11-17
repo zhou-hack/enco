@@ -101,9 +101,10 @@ class ActionParserTest {
     @Test
     fun parsesStrictFinishResult() {
         assertEquals(Action.Finish(true, "完成"), parse("""{"action":"finish","success":true,"summary":"完成"}"""))
+        assertEquals(Action.Finish(true, "第一项\n第二项"), parse("""{"action":"finish","success":true,"summary":"第一项\n第二项"}"""))
         assertNull(parse("""{"action":"finish","success":"true","summary":"完成"}"""))
         assertNull(parse("""{"action":"finish","success":true,"summary":" "}"""))
-        assertNull(parse("""{"action":"finish","success":true,"summary":"${"a".repeat(241)}"}"""))
+        assertNull(parse("""{"action":"finish","success":true,"summary":"${"a".repeat(2001)}"}"""))
     }
 
     @Test

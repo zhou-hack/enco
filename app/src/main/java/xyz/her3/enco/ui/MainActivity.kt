@@ -35,20 +35,16 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import xyz.her3.enco.R
-import xyz.her3.enco.core.agent.PhoneTaskKind
-import xyz.her3.enco.core.agent.PhoneTaskPermission
 import xyz.her3.enco.core.agent.PhoneTaskRequest
 import xyz.her3.enco.core.api.StageKind
 import xyz.her3.enco.device.a11y.ScreenCaptureAccessibilityService
 import xyz.her3.enco.device.a11y.ScreenshotAccessibilityRecovery
 import xyz.her3.enco.device.overlay.PhoneTaskOverlayService
-import xyz.her3.enco.device.service.PhoneTaskReview
 import xyz.her3.enco.device.service.PhoneTaskService
 import xyz.her3.enco.device.shizuku.ShizukuConnection
 import xyz.her3.enco.device.shizuku.ShizukuStatus
 import xyz.her3.enco.ui.chat.ChatScreen
 import xyz.her3.enco.ui.chat.ChatViewModel
-import xyz.her3.enco.ui.confirm.PhoneTaskDialog
 import xyz.her3.enco.ui.confirm.PhoneTaskPermissionDialog
 import xyz.her3.enco.ui.screen.ScreenControlService
 import xyz.her3.enco.ui.settings.model.ModelSettingsScreen
@@ -116,7 +112,6 @@ class MainActivity : ComponentActivity() {
                             onPhoneControl = { page = Page.PHONE },
                             task = task,
                             onStopPhoneTask = ::stopPhoneTask,
-                            onConfirmPhoneAction = PhoneTaskService::answerTap,
                         )
                     }
 
@@ -183,26 +178,11 @@ class MainActivity : ComponentActivity() {
                         }
                     } else {
                         PhoneTaskPermissionDialog(
-                            body =
-                                if (request.kind == PhoneTaskKind.APP_CONTROL) {
-                                    stringResource(R.string.phone_task_allow_app, request.goal, request.apps.joinToString("、"))
-                                } else {
-                                    stringResource(
-                                        when (request.kind) {
-                                            PhoneTaskKind.WECHAT_NAVIGATION -> R.string.phone_task_allow_vision
-                                            PhoneTaskKind.WECHAT_MESSAGE -> R.string.phone_task_allow_wechat_send
-                                            PhoneTaskKind.GMAIL_INBOX -> R.string.phone_task_allow_gmail
-                                            PhoneTaskKind.SETTINGS -> R.string.phone_task_allow_body
-                                            PhoneTaskKind.APP_CONTROL -> R.string.phone_task_allow_app
-                                        },
-                                        request.goal,
-                                    )
-                                },
-                            canSelectVirtual = request.kind == PhoneTaskKind.APP_CONTROL && Build.VERSION.SDK_INT >= 34,
-                            onEnableOverlay = if (overlayAllowed) null else ::openOverlaySettings,
+                            body = stringResource(R.string.phone_task_allow_app, request.goal, request.apps.joinToString("、")),
+                            canSelectVirtual = Build.VERSION.SDK_INT >= 34,
                             onCancel = { chat.declinePhoneRequest() },
-                            onAllow = { permission, stage ->
-                                val approved = ApprovedTask(request, permission, stage)
+                            onAllow = { stage ->
+                                val approved = ApprovedTask(request, stage)
                                 if (ShizukuConnection.status.value == ShizukuStatus.CONNECTED) {
                                     runTask(approved)
                                 } else {
@@ -215,52 +195,6 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
-                when (val review = task.review.takeUnless { task.inChat }) {
-                    is PhoneTaskReview.Send -> {
-                        PhoneTaskDialog(
-                            title = stringResource(R.string.phone_task_confirm_send),
-                            body = stringResource(R.string.phone_task_send_body, review.message.recipient, review.message.message),
-                            confirmLabel = R.string.phone_task_send,
-                            onCancel = { PhoneTaskService.answerTap(false) },
-                            onConfirm = {
-                                moveTaskToBack(true)
-                                PhoneTaskService.answerTap(true)
-                            },
-                        )
-                    }
-
-                    is PhoneTaskReview.Tap -> {
-                        PhoneTaskDialog(
-                            title = stringResource(R.string.phone_task_review_tap),
-                            body = stringResource(R.string.phone_task_review_tap_body, review.action.label),
-                            confirmLabel = R.string.phone_task_allow_tap,
-                            onCancel = { PhoneTaskService.answerTap(false) },
-                            onConfirm = {
-                                moveTaskToBack(true)
-                                PhoneTaskService.answerTap(true)
-                            },
-                            preview = review.preview,
-                            tap = review.action,
-                        )
-                    }
-
-                    is PhoneTaskReview.AppAction -> {
-                        PhoneTaskDialog(
-                            title = stringResource(R.string.phone_task_app_review),
-                            body = review.body,
-                            confirmLabel = R.string.phone_task_app_allow_action,
-                            onCancel = { PhoneTaskService.answerTap(false) },
-                            onConfirm = {
-                                moveTaskToBack(true)
-                                PhoneTaskService.answerTap(true)
-                            },
-                            preview = review.preview,
-                            tap = review.point,
-                        )
-                    }
-
-                    null -> {}
-                }
             }
         }
     }
@@ -269,7 +203,7 @@ class MainActivity : ComponentActivity() {
         approved: ApprovedTask,
         taskId: String,
     ): Boolean {
-        val (kind, goal) = approved.request
+        val goal = approved.request.goal
         try {
             stopService(Intent(this, ScreenControlService::class.java))
             if (approved.stage == StageKind.MAIN) PhoneTaskOverlayService.startIfAllowed(this)
@@ -277,9 +211,7 @@ class MainActivity : ComponentActivity() {
                 Intent(this, PhoneTaskService::class.java)
                     .putExtra(PhoneTaskService.TASK_ID, taskId)
                     .putExtra(PhoneTaskService.GOAL, goal)
-                    .putExtra(PhoneTaskService.KIND, kind.name)
                     .putStringArrayListExtra(PhoneTaskService.APPS, ArrayList(approved.request.apps))
-                    .putExtra(PhoneTaskService.PERMISSION, approved.permission.name)
                     .putExtra(PhoneTaskService.STAGE, approved.stage.name),
             )
             return true
@@ -431,7 +363,6 @@ class MainActivity : ComponentActivity() {
 
     private data class ApprovedTask(
         val request: PhoneTaskRequest,
-        val permission: PhoneTaskPermission,
         val stage: StageKind,
     ) : java.io.Serializable
 

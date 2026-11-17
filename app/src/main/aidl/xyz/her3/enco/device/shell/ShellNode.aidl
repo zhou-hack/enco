@@ -19,4 +19,5 @@ parcelable ShellNode {
     boolean canEdit;
     boolean canScrollForward;
     boolean canScrollBackward;
+    boolean focused;
 }

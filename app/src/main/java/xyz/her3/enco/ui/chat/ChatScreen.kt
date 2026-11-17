@@ -55,11 +55,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import xyz.her3.enco.R
 import xyz.her3.enco.core.agent.TaskPhase
-import xyz.her3.enco.device.service.PhoneTaskReview
 import xyz.her3.enco.device.service.PhoneTaskStatus
 import xyz.her3.enco.ui.ControlIcon
 import xyz.her3.enco.ui.ControlSymbol
-import xyz.her3.enco.ui.confirm.InlinePhoneTaskReview
 import xyz.her3.enco.ui.confirm.PhoneTaskPreview
 import xyz.her3.enco.ui.phaseText
 import xyz.her3.enco.ui.statusText
@@ -81,7 +79,6 @@ internal fun ChatScreen(
     onPhoneControl: () -> Unit,
     task: PhoneTaskStatus,
     onStopPhoneTask: () -> Unit,
-    onConfirmPhoneAction: (Boolean) -> Unit,
 ) {
     val colors = LocalEncoColors.current
     val list = rememberLazyListState()
@@ -187,7 +184,6 @@ internal fun ChatScreen(
                                             process = ChatTaskProcess(active.taskId, active.message, active.history),
                                             live = active,
                                             onStop = onStopPhoneTask,
-                                            onConfirm = onConfirmPhoneAction,
                                         )
                                     }
                                     if (state.reply.isNotEmpty()) {
@@ -381,7 +377,6 @@ private fun TaskProcess(
     process: ChatTaskProcess,
     live: PhoneTaskStatus? = null,
     onStop: () -> Unit = {},
-    onConfirm: (Boolean) -> Unit = {},
 ) {
     val colors = LocalEncoColors.current
     var overrideExpanded by rememberSaveable { mutableStateOf<Boolean?>(null) }
@@ -422,7 +417,7 @@ private fun TaskProcess(
                 ChatIconButton(ControlSymbol.STOP, R.string.phone_task_stop, floating = false, onClick = onStop)
             }
         }
-        if (live?.inChat == true && live.running) VirtualTaskContents(live, onConfirm)
+        if (live?.inChat == true && live.running) VirtualTaskContents(live)
         if (expanded) {
             val phases = if (live?.running == true) process.phases.takeLast(6) else process.phases
             for (phase in phases) {
@@ -451,15 +446,7 @@ private fun TaskProcess(
 }
 
 @Composable
-private fun VirtualTaskContents(
-    task: PhoneTaskStatus,
-    onConfirm: (Boolean) -> Unit,
-) {
-    val review = task.review as? PhoneTaskReview.AppAction
-    if (review != null) {
-        InlinePhoneTaskReview(review, onConfirm)
-        return
-    }
+private fun VirtualTaskContents(task: PhoneTaskStatus) {
     val screenshot = task.preview ?: return
     val colors = LocalEncoColors.current
     var showPreview by rememberSaveable(task.taskId) { mutableStateOf(false) }
@@ -473,7 +460,7 @@ private fun VirtualTaskContents(
         val bitmap by produceState<Bitmap?>(null, screenshot) {
             value = withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(screenshot.bytes, 0, screenshot.bytes.size) }
         }
-        bitmap?.let { PhoneTaskPreview(it, tap = null) }
+        bitmap?.let { PhoneTaskPreview(it) }
     }
 }
 

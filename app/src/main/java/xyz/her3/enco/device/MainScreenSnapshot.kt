@@ -56,6 +56,7 @@ private fun appendNode(
             canLongPress = node.isLongClickable
             password = node.isPassword
             canEdit = node.isEditable
+            focused = node.isFocused
             canScrollForward = node.isScrollable && actions.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
             canScrollBackward = node.isScrollable && actions.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
         },

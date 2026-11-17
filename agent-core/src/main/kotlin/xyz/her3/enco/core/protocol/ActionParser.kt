@@ -149,7 +149,7 @@ internal fun parseAction(reply: String): Action? {
 
         "finish" -> {
             val success = field("success")?.takeUnless { it.isString }?.booleanOrNull ?: return null
-            val summary = textField("summary", 240) ?: return null
+            val summary = textField("summary", 2000, allowNewline = true) ?: return null
             Action.Finish(success, summary)
         }
 
