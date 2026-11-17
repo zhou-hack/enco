@@ -47,7 +47,7 @@ internal class MainScreenAutomation {
             if (GmailScreenReader(root, id).entry(control) != entry) return@useGmail false
             withNode(root, entry.path) { node ->
                 when (entry.action) {
-                    GmailAction.TAP, GmailAction.OPEN_MESSAGE -> {
+                    GmailAction.TAP, GmailAction.BACK, GmailAction.OPEN_MESSAGE -> {
                         node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                     }
 

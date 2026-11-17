@@ -60,7 +60,9 @@ internal fun pasteFromClipboard(
         ) {
             return false
         }
-        if (replaceExisting && field != null && !field.text.isNullOrEmpty() && !field.isShowingHintText) {
+        if (replaceExisting && field != null && !field.text.isNullOrEmpty() && !field.isShowingHintText &&
+            field.text?.toString() != field.hintText?.toString()
+        ) {
             val selection =
                 android.os.Bundle().apply {
                     putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)

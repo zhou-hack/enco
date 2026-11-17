@@ -296,7 +296,7 @@ internal class ChatViewModel(
                 put("status", statusText)
                 if (localDetail.isNotBlank()) {
                     put("answer_generated_from_live_gmail", true)
-                } else if (status.detail.isNotBlank()) {
+                } else if (status.completed && status.detail.isNotBlank()) {
                     put("detail", status.detail)
                 }
                 if (canOpenResult) put("result_available_in_chat", true)

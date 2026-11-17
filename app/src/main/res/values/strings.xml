@@ -25,7 +25,7 @@
     <string name="phone_task_stopped">任务已停止。</string>
     <string name="phone_task_allow_title">允许 enco 操控手机？</string>
     <string name="phone_task_allow_body">%1$s\n\n任务文本与所需的设置控件名称会发送给你配置的模型。</string>
-    <string name="phone_task_allow_gmail">%1$s\n\nenco 会搜索和打开与任务相关的 Gmail 邮件，并将本次任务读取的界面文字发送给你配置的模型处理。</string>
+    <string name="phone_task_allow_gmail">%1$s\n\n操作时会将导航所需的界面信息发给你配置的模型。核验目标邮件后，才提交该邮件的正文以回答你的问题。</string>
     <string name="phone_task_allow_wechat_send">%1$s\n\n任务文本和微信截图会发给你配置的视觉模型。enco 会在微信聊天界面核对收件人、输入并发送。</string>
     <string name="phone_task_allow_vision">%1$s\n\n微信截图会发给你配置的视觉模型。付款、转账、密码和验证码由你接管。</string>
     <string name="phone_task_deny">取消</string>
