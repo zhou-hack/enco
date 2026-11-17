@@ -4,6 +4,7 @@
 
 ### 2026-11-17
 
+- `docs(test): 记录全量检查与 Gmail 真机回归`
 - `fix(agent): 到达 WLAN 页面后立即核验并完成`
 - `feat(ui): 按 DSH Go 的布局重做聊天与手机操控界面`
 - `feat(agent): 接入系统设置任务的规划与核验`
