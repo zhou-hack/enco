@@ -32,5 +32,18 @@ class PhoneTaskToolTest {
         assertNull(parse("直接打开微信"))
     }
 
+    @Test
+    fun keepsTheUsersExplicitReadOnlySettingsDestination() {
+        val arguments = """{"kind":"settings","goal":"打开系统设置中的 WLAN 设置页面并查看连接状态"}"""
+        assertEquals(
+            PhoneTaskRequest(PhoneTaskKind.SETTINGS, "打开 WLAN 设置页面"),
+            PhoneTaskTool.parse(PhoneTaskTool.NAME, arguments, "打开 WLAN 设置页面"),
+        )
+        assertEquals(
+            "打开系统设置中的 WLAN 设置页面并查看连接状态",
+            PhoneTaskTool.parse(PhoneTaskTool.NAME, arguments, "帮我看看连接状态")?.goal,
+        )
+    }
+
     private fun parse(arguments: String) = PhoneTaskTool.parse(PhoneTaskTool.NAME, arguments)
 }

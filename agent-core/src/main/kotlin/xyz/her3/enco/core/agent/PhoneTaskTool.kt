@@ -59,6 +59,7 @@ object PhoneTaskTool {
     fun parse(
         name: String,
         arguments: String,
+        userText: String = "",
     ): PhoneTaskRequest? {
         if (name != NAME) return null
         val input =
@@ -72,7 +73,12 @@ object PhoneTaskTool {
         val kind = PhoneTaskKind.entries.firstOrNull { it.toolValue == value } ?: return null
         val goal = (input["goal"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim() ?: return null
         if (!validGoal(goal)) return null
-        return PhoneTaskRequest(kind, goal)
+        val explicitGoal = userText.trim()
+        return if (kind == PhoneTaskKind.SETTINGS && validGoal(explicitGoal) && SettingsPage.fromGoal(explicitGoal) != null) {
+            PhoneTaskRequest(kind, explicitGoal)
+        } else {
+            PhoneTaskRequest(kind, goal)
+        }
     }
 
     fun validGoal(goal: String): Boolean =

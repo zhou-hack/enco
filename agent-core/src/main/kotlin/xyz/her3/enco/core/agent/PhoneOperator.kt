@@ -59,7 +59,7 @@ class PhoneOperator(
                             screen.elements.map { element ->
                                 buildJsonObject {
                                     put("id", element.id)
-                                    put("label", JsonPrimitive(element.label.takeIf(SettingsGuard::canShare).orEmpty()))
+                                    put("label", JsonPrimitive(element.label.takeIf(::isSettingsEvidence).orEmpty()))
                                     put("tap", element.canTap && SettingsGuard.canTap(element.label))
                                     put("scroll_forward", element.canScrollForward)
                                     put("scroll_backward", element.canScrollBackward)

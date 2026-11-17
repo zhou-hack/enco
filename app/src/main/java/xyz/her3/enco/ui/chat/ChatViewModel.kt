@@ -180,7 +180,7 @@ internal class ChatViewModel(
                     val call = response.toolCalls?.single()
                     if (call != null) {
                         val request =
-                            PhoneTaskTool.parse(call.function.name, call.function.arguments)
+                            PhoneTaskTool.parse(call.function.name, call.function.arguments, text)
                                 ?: throw ChatException(ChatFailure.INVALID_RESPONSE)
                         runPhoneTool(model, history + response, prompt, request, call.id)
                         return@launch

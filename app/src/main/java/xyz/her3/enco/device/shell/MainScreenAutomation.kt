@@ -148,6 +148,9 @@ internal class MainScreenAutomation {
     @Suppress("DEPRECATION")
     private fun <T> useSettingsRoot(action: (AccessibilityNodeInfo) -> T): T? =
         useAutomation { automation ->
+            val info = automation.serviceInfo
+            info.flags = info.flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+            automation.serviceInfo = info
             val root = awaitRoot(automation) ?: return@useAutomation null
             try {
                 if (root.packageName?.toString() == SETTINGS_PACKAGE) action(root) else null

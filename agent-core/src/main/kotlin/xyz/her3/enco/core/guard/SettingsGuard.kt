@@ -1,6 +1,8 @@
 package xyz.her3.enco.core.guard
 
 object SettingsGuard {
+    private const val PAGE_TITLE_PREFIX = "当前设置页标题："
+
     private val navigationLabels =
         setOf(
             "蓝牙",
@@ -56,6 +58,10 @@ object SettingsGuard {
         )
 
     fun canTap(label: String): Boolean = label.trim() in navigationLabels
+
+    fun pageTitle(label: String): String? = label.takeIf(::canTap)?.let { PAGE_TITLE_PREFIX + it }
+
+    fun isPageTitle(label: String): Boolean = label.startsWith(PAGE_TITLE_PREFIX) && canTap(label.removePrefix(PAGE_TITLE_PREFIX))
 
     fun canShare(label: String): Boolean =
         canTap(label) || label in

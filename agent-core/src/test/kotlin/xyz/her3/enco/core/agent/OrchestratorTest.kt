@@ -3,6 +3,8 @@ package xyz.her3.enco.core.agent
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import xyz.her3.enco.core.api.Action
@@ -12,6 +14,7 @@ import xyz.her3.enco.core.api.LlmMessage
 import xyz.her3.enco.core.api.LlmPart
 import xyz.her3.enco.core.api.Observation
 import xyz.her3.enco.core.api.ScreenElement
+import xyz.her3.enco.core.guard.SettingsGuard
 
 class OrchestratorTest {
     private val home = Observation(1, listOf(ScreenElement(1, "蓝牙", true, false, false)))
@@ -61,6 +64,35 @@ class OrchestratorTest {
             assertEquals(listOf(Action.Tap(1)), device.actions)
             assertTrue(reflector.inputs.first().contains("\"final\":false"))
             assertTrue(reflector.inputs.last().contains("\"final\":true"))
+        }
+
+    @Test
+    fun verifiesWlanFromTrustedPageTitleWithoutCallingTheModelAgain() =
+        runBlocking {
+            val menu = Observation(1, listOf(ScreenElement(1, "WLAN", true, false, false)))
+            val title = checkNotNull(SettingsGuard.pageTitle("WLAN"))
+            val wlan = Observation(2, listOf(ScreenElement(1, title, false, false, false)))
+            val reflector = Reflector(Replies())
+            assertFalse(SettingsGuard.canShare(title))
+            assertNull(reflector.verifiedNavigation("打开 WLAN 设置页面", menu))
+            assertEquals("WLAN", reflector.verifiedNavigation("打开系统设置中的 WLAN 设置页面", wlan))
+            assertNull(reflector.verifiedNavigation("打开 WLAN 设置并连接网络", wlan))
+            assertNull(reflector.verifiedNavigation("打开 WLAN", wlan))
+
+            val device = FakeDevice(listOf(menu, wlan))
+            val planner = Replies("""[{"goal":"打开 WLAN 设置","evidence":"当前设置页标题为 WLAN"}]""")
+            var decisions = 0
+            val result =
+                Orchestrator(device, Planner(planner), reflector).run(
+                    "打开 WLAN 设置页面",
+                    decide = { _, _ ->
+                        decisions++
+                        """{"action":"tap","target":1}"""
+                    },
+                )
+            assertEquals(TaskResult.Finished(true, "已打开「WLAN」设置页面。"), result)
+            assertEquals(1, decisions)
+            assertEquals(listOf(Action.Tap(1)), device.actions)
         }
 
     @Test

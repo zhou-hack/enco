@@ -42,6 +42,12 @@ class Orchestrator(
             if (screen.elements.isEmpty()) return TaskResult.ScreenUnavailable
 
             val step = attempt + 1
+            if (planner != null) {
+                reflector.verifiedNavigation(goal, screen)?.let { title ->
+                    onPhase(TaskPhase.REFLECTING, step)
+                    return TaskResult.Finished(true, "已打开「$title」设置页面。")
+                }
+            }
             previousAction?.let { performed ->
                 onPhase(TaskPhase.REFLECTING, step - 1)
                 when (reflector.afterAction(performed, screen.elements, recent)) {

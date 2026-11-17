@@ -55,9 +55,10 @@ internal class SettingsTree(
                 ?.trim()
                 ?.take(100)
                 .orEmpty()
-        val safeLabel = label.takeIf { !node.isEditable && SettingsGuard.canShare(it) }.orEmpty()
+        val title = if (node.viewIdResourceName in pageTitleIds) SettingsGuard.pageTitle(label) else null
+        val safeLabel = title ?: label.takeIf { !node.isEditable && SettingsGuard.canShare(it) }.orEmpty()
         if (items.size < 72 && (forward || backward || safeLabel.isNotEmpty())) {
-            val tap = ownClick != null && SettingsGuard.canTap(label)
+            val tap = title == null && ownClick != null && SettingsGuard.canTap(label)
             items.add(Entry(if (tap) checkNotNull(ownClick) else path, safeLabel, tap && !forward && !backward, forward, backward))
         }
         repeat(node.childCount) { index ->
@@ -112,5 +113,15 @@ internal class SettingsTree(
             }
         }
         return false
+    }
+
+    private companion object {
+        val pageTitleIds =
+            setOf(
+                "android:id/action_bar_title",
+                "com.android.settings:id/action_bar_title",
+                "com.android.settings:id/action_bar_title_expand",
+                "com.android.settings:id/action_bar_title_collapse",
+            )
     }
 }

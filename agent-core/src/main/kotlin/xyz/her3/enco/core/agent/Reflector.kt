@@ -6,10 +6,21 @@ import kotlinx.serialization.json.put
 import xyz.her3.enco.core.api.LlmClient
 import xyz.her3.enco.core.api.Observation
 import xyz.her3.enco.core.api.ScreenElement
+import xyz.her3.enco.core.guard.SettingsGuard
 
 class Reflector(
     private val model: LlmClient? = null,
 ) {
+    internal fun verifiedNavigation(
+        goal: String,
+        screen: Observation,
+    ): String? {
+        val page = SettingsPage.fromGoal(goal) ?: return null
+        return page.titles.firstOrNull { title ->
+            screen.elements.any { !it.canTap && it.label == SettingsGuard.pageTitle(title) }
+        }
+    }
+
     internal fun afterAction(
         performed: Boolean,
         current: List<ScreenElement>,

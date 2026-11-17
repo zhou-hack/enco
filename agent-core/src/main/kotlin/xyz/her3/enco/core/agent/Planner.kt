@@ -54,7 +54,9 @@ class Planner(
 }
 
 internal fun Observation.visibleSettings(): JsonArray =
-    JsonArray(elements.mapNotNull { it.label.takeIf(SettingsGuard::canShare) }.distinct().map(::JsonPrimitive))
+    JsonArray(elements.mapNotNull { it.label.takeIf(::isSettingsEvidence) }.distinct().map(::JsonPrimitive))
+
+internal fun isSettingsEvidence(label: String): Boolean = SettingsGuard.isPageTitle(label) || SettingsGuard.canShare(label)
 
 internal suspend fun LlmClient.agentReply(
     system: String,
