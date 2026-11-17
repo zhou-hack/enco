@@ -58,7 +58,7 @@ Agent、模型、记忆、校园逻辑见 [brain.md](brain.md)。
 
 ### 2.4 界面
 
-- Jetpack Compose + Material 3，界面文字全部放进 `strings.xml`。
+- 界面用 Jetpack Compose Foundation 的自定义组件，界面文字全部放进 `strings.xml`。
 - 界面数据只来自 `AgentEvent` 事件流和 `MemoryStore`，不直接调用 Agent 的内部实现。
 - Agent 还没做好时，用 `debug` 源集里的 `FakeAgentEvents` 按脚本发出假事件，先把时间线、步骤卡片、确认流程做出来。
 - 快捷悬浮球与手机任务状态条是两个独立窗口：快捷球在打开 App 或授权返回后默认显示，任务状态条只在非 idle 状态出现。悬浮球类型按后端选择 `TYPE_ACCESSIBILITY_OVERLAY` 或 `TYPE_APPLICATION_OVERLAY`；预览小窗只在 Shizuku 下出现，用 `TYPE_APPLICATION_OVERLAY`。

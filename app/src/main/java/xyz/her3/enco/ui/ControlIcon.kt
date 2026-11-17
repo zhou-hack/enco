@@ -24,6 +24,12 @@ internal enum class ControlSymbol {
     CHECK,
     NEXT,
     CHAT,
+    MENU,
+    EDIT,
+    PLUS,
+    DOWN,
+    UP,
+    PLAN,
     SEND,
     STOP,
 }
@@ -132,6 +138,46 @@ internal fun ControlIcon(
                 line(7, 17, 7, 21)
                 line(7, 21, 12, 17)
                 line(8, 10, 16, 10)
+            }
+
+            ControlSymbol.MENU -> {
+                line(4, 6, 20, 6)
+                line(4, 12, 20, 12)
+                line(4, 18, 20, 18)
+            }
+
+            ControlSymbol.EDIT -> {
+                line(11, 4, 4, 4)
+                line(4, 4, 4, 20)
+                line(4, 20, 20, 20)
+                line(20, 20, 20, 13)
+                line(10, 15, 14, 14)
+                line(14, 14, 21, 7)
+                line(21, 7, 18, 4)
+                line(18, 4, 11, 11)
+                line(11, 11, 10, 15)
+            }
+
+            ControlSymbol.PLUS -> {
+                line(5, 12, 19, 12)
+                line(12, 5, 12, 19)
+            }
+
+            ControlSymbol.DOWN -> {
+                line(6, 9, 12, 15)
+                line(12, 15, 18, 9)
+            }
+
+            ControlSymbol.UP -> {
+                line(6, 15, 12, 9)
+                line(12, 9, 18, 15)
+            }
+
+            ControlSymbol.PLAN -> {
+                rectangle(5, 3, 14, 18, 2)
+                line(9, 8, 15, 8)
+                line(9, 12, 15, 12)
+                line(9, 16, 13, 16)
             }
 
             ControlSymbol.SEND -> {

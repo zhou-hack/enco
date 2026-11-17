@@ -1,13 +1,11 @@
 package xyz.her3.enco.ui.settings.model
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -58,17 +56,12 @@ internal fun ModelSettingsScreen(
     val enabled = !state.loading && !state.settingsBusy
 
     ChatPage {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            ChatIconButton(ControlSymbol.BACK, R.string.screen_control_back, onClick = onBack)
-            EncoText(stringResource(R.string.model_settings), size = 22.sp, weight = FontWeight.Bold)
-        }
+        ChatIconButton(ControlSymbol.BACK, R.string.screen_control_back, onClick = onBack)
         Column(
-            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 20.dp),
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            EncoText(stringResource(R.string.model_settings), size = 27.sp, weight = FontWeight.Bold)
             Column(
                 modifier = Modifier.fillMaxWidth().background(colors.panel, RoundedCornerShape(20.dp)).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -132,7 +125,6 @@ private fun ModelField(
                 Modifier
                     .fillMaxWidth()
                     .background(colors.inset, shape)
-                    .border(1.dp, colors.line, shape)
                     .semantics { contentDescription = fieldLabel }
                     .padding(horizontal = 12.dp, vertical = 13.dp),
         )
@@ -147,7 +139,7 @@ private fun SettingsButton(
     onClick: () -> Unit,
 ) {
     val colors = LocalEncoColors.current
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(24.dp)
     Box(
         modifier =
             Modifier

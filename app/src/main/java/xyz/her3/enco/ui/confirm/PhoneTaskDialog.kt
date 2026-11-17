@@ -11,9 +11,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,6 +40,8 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import xyz.her3.enco.R
 import xyz.her3.enco.core.agent.PhoneTaskPermission
 import xyz.her3.enco.core.agent.VisionAction
+import xyz.her3.enco.ui.ControlSymbol
+import xyz.her3.enco.ui.chat.ChatIconButton
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.LocalEncoColors
 
@@ -127,19 +132,37 @@ private fun PhoneDialogFrame(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalEncoColors.current
-    Dialog(onDismissRequest = onCancel, properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .background(colors.panel, RoundedCornerShape(22.dp))
-                    .verticalScroll(rememberScrollState())
-                    .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            EncoText(title, size = 19.sp, weight = FontWeight.Bold)
-            EncoText(body, color = colors.muted)
-            content()
+    Dialog(
+        onDismissRequest = onCancel,
+        properties =
+            DialogProperties(
+                securePolicy = SecureFlagPolicy.SecureOn,
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+            Box(Modifier.matchParentSize().clickable(interactionSource = null, indication = null, onClick = onCancel))
+            Column(
+                modifier =
+                    Modifier
+                        .widthIn(max = 560.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(topStart = 27.dp, topEnd = 27.dp))
+                        .background(colors.panel)
+                        .safeDrawingPadding()
+                        .verticalScroll(rememberScrollState())
+                        .padding(start = 17.dp, end = 17.dp, top = 9.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(Modifier.align(Alignment.CenterHorizontally).size(32.dp, 4.dp).background(colors.line, RoundedCornerShape(2.dp)))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    EncoText(title, Modifier.weight(1f), size = 19.sp, weight = FontWeight.Bold)
+                    ChatIconButton(ControlSymbol.CLOSE, R.string.screen_control_close, floating = false, onClick = onCancel)
+                }
+                EncoText(body, color = colors.muted)
+                content()
+            }
         }
     }
 }

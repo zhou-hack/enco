@@ -89,9 +89,16 @@
     <string name="phone_task_phase_tap">正在核对并点按</string>
     <string name="phone_task_phase_scroll">正在滚动查找</string>
     <string name="chat_title">聊天</string>
+    <string name="chat_sessions">对话</string>
+    <string name="chat_new">新对话</string>
+    <string name="chat_empty_title">今天想做什么？</string>
+    <string name="chat_session_ready">就绪</string>
+    <string name="chat_session_unconfigured">待配置模型</string>
+    <string name="chat_working">处理中</string>
+    <string name="chat_task_running">手机任务进行中</string>
+    <string name="chat_task_complete">已完成</string>
+    <string name="chat_task_process">%1$s · %2$d 条任务记录</string>
     <string name="chat_placeholder">给 enco 发消息…</string>
-    <string name="chat_setup_hint">先在右上角配置模型。</string>
-    <string name="chat_ready_hint">输入一条消息，开始对话。</string>
     <string name="chat_send">发送</string>
     <string name="chat_stop">停止生成</string>
     <string name="chat_waiting">等待模型回复…</string>
@@ -135,7 +142,7 @@
     <string name="shizuku_grant">请求授权</string>
     <string name="shizuku_retry">重新连接</string>
     <string name="screen_control_open">打开悬浮截图按钮</string>
-    <string name="screen_control_title">主屏截图</string>
+    <string name="screen_control_title">手机操控</string>
     <string name="screen_control_description">单击快捷悬浮球保存截图，双击带截图问 AI。</string>
     <string name="screen_control_setup">连接与权限</string>
     <string name="screen_control_ready">可开始</string>

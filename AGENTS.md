@@ -27,7 +27,7 @@
 
 | 领域 | 选型 |
 |---|---|
-| 语言 / UI | Kotlin 2.4.21、Jetpack Compose（BOM 2026.09.00，Material 3）、Navigation Compose |
+| 语言 / UI | Kotlin 2.4.21、Jetpack Compose（BOM 2026.09.00，Foundation 自定义组件）、Navigation Compose |
 | 包名 | `xyz.her3.enco`（`applicationId` 与 Kotlin 包名一致；`agent-core` 用 `xyz.her3.enco.core`） |
 | 构建 | Gradle 9.9.1、AGP 9.5.1（**内置 Kotlin：不要应用 `kotlin-android` 插件，不能用 kapt**）、KSP 2.3.12、JDK 17、Version Catalog |
 | 系统版本 | compileSdk 37、targetSdk 36、minSdk 30（Android 11）；**两台测试机都是 Android 14** |

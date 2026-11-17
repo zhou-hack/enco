@@ -25,6 +25,7 @@ import xyz.her3.enco.core.agent.PhoneTaskRequest
 import xyz.her3.enco.core.agent.PhoneTaskTool
 import xyz.her3.enco.core.protocol.encoJson
 import xyz.her3.enco.device.ScreenCapture
+import xyz.her3.enco.device.service.PhoneTaskProgress
 import xyz.her3.enco.device.service.PhoneTaskService
 import xyz.her3.enco.device.service.PhoneTaskStatus
 import xyz.her3.enco.llm.ChatClient
@@ -43,6 +44,10 @@ internal data class ChatState(
     val endpoint: String = "",
     val hasSavedKey: Boolean = false,
     val messages: List<ChatMessage> = emptyList(),
+    val chatId: Long = 0L,
+    val otherChats: List<ChatSession> = emptyList(),
+    val taskProcesses: Map<Int, ChatTaskProcess> = emptyMap(),
+    val activeTaskId: String? = null,
     val draft: String = "",
     val screenshot: Bitmap? = null,
     val reply: String = "",
@@ -54,6 +59,19 @@ internal data class ChatState(
     val chatNotice: Int? = null,
     val settingsBusy: Boolean = false,
     val settingsNotice: Int? = null,
+) {
+    val title: String? get() = (messages.firstOrNull()?.content ?: pending).lineSequence().firstOrNull()?.take(60)
+}
+
+internal data class ChatSession(
+    val id: Long,
+    val title: String,
+)
+
+internal data class ChatTaskProcess(
+    val taskId: String?,
+    val message: Int,
+    val phases: List<PhoneTaskProgress>,
 )
 
 internal class ChatViewModel(
@@ -65,6 +83,8 @@ internal class ChatViewModel(
     private var responseJob: Job? = null
     private var settingsJob: Job? = null
     private var conversation = emptyList<ChatMessage>()
+    private val savedChats = linkedMapOf<Long, SavedChat>()
+    private var nextChatId = 1L
     private var phoneApproval: CompletableDeferred<PhoneApproval>? = null
     private val mutableState = MutableStateFlow(ChatState())
     val state = mutableState.asStateFlow()
@@ -85,6 +105,46 @@ internal class ChatViewModel(
 
     fun editDraft(text: String) {
         mutableState.update { it.copy(draft = text) }
+    }
+
+    fun newChat() = openChat(nextChatId++)
+
+    fun openTaskResult(taskId: String) {
+        val chat = savedChats.entries.firstOrNull { (_, saved) -> saved.taskProcesses.values.any { it.taskId == taskId } }
+        chat?.key?.let(::openChat)
+    }
+
+    fun openChat(id: Long) {
+        val current = state.value
+        if (current.generating || current.phoneTurn || id == current.chatId) return
+        val next = savedChats.remove(id)
+        if (current.messages.isNotEmpty() || current.draft.isNotBlank() || current.screenshot != null) {
+            savedChats[current.chatId] =
+                SavedChat(
+                    current.title.orEmpty().ifBlank {
+                        current.draft
+                            .lineSequence()
+                            .first()
+                            .take(60)
+                    },
+                    conversation,
+                    current.messages,
+                    current.taskProcesses,
+                    current.draft,
+                    current.screenshot,
+                )
+        }
+        conversation = next?.conversation.orEmpty()
+        mutableState.value =
+            current.copy(
+                chatId = id,
+                otherChats = savedChats.entries.reversed().map { (chatId, saved) -> ChatSession(chatId, saved.title) },
+                messages = next?.messages.orEmpty(),
+                taskProcesses = next?.taskProcesses.orEmpty(),
+                draft = next?.draft.orEmpty(),
+                screenshot = next?.screenshot,
+                chatNotice = null,
+            )
     }
 
     fun attachScreenshot(image: Bitmap): Boolean {
@@ -135,7 +195,7 @@ internal class ChatViewModel(
                     recoverDraft(text, error.messageResource(R.string.chat_error))
                 } finally {
                     phoneApproval = null
-                    mutableState.update { it.copy(generating = false, phoneTurn = false, phoneRequest = null) }
+                    mutableState.update { it.copy(generating = false, phoneTurn = false, phoneRequest = null, activeTaskId = null) }
                 }
             }
     }
@@ -214,6 +274,7 @@ internal class ChatViewModel(
         val status =
             when (val decision = approval.await()) {
                 is PhoneApproval.Started -> {
+                    mutableState.update { it.copy(activeTaskId = decision.taskId) }
                     withTimeoutOrNull(610_000) {
                         PhoneTaskService.status.first { it.taskId == decision.taskId && !it.running }
                     } ?: PhoneTaskStatus(R.string.phone_task_result_timeout)
@@ -266,23 +327,23 @@ internal class ChatViewModel(
             }
             conversation += answer
             if (openResult != null) {
-                finishTurn(prompt, if (hasGmailAnswer) localDetail else answer.content ?: fallback)
+                finishTurn(prompt, if (hasGmailAnswer) localDetail else answer.content ?: fallback, status)
                 val taskId = checkNotNull(status.taskId)
                 PhoneTaskService.offerResult(taskId)
                 MainActivity.showTaskResult(getApplication(), taskId)
                 conversation += ChatMessage("tool", """{"status":"result_available_in_enco"}""", toolCallId = openResult.id)
             } else {
-                finishTurn(prompt, if (hasGmailAnswer) localDetail else checkNotNull(answer.content))
+                finishTurn(prompt, if (hasGmailAnswer) localDetail else checkNotNull(answer.content), status)
             }
         } catch (error: CancellationException) {
-            finishTurn(prompt, fallback)
+            finishTurn(prompt, fallback, status)
             throw error
         } catch (error: ChatException) {
             mutableState.update { it.copy(chatNotice = error.messageResource(R.string.chat_error)) }
-            finishTurn(prompt, fallback)
+            finishTurn(prompt, fallback, status)
         } catch (error: Exception) {
             Log.w("enco.chat", "手机结果回复中断：${error.javaClass.simpleName}，${error.stackTrace.firstOrNull()}")
-            finishTurn(prompt, fallback)
+            finishTurn(prompt, fallback, status)
         }
     }
 
@@ -298,9 +359,22 @@ internal class ChatViewModel(
     private fun finishTurn(
         prompt: ChatMessage,
         reply: String,
+        task: PhoneTaskStatus? = null,
     ) {
         mutableState.update {
-            it.copy(messages = it.messages + listOf(prompt, ChatMessage("assistant", reply)), pending = "", reply = "")
+            val processes =
+                if (task == null) {
+                    it.taskProcesses
+                } else {
+                    it.taskProcesses + (it.messages.size + 1 to ChatTaskProcess(task.taskId, task.message, task.history))
+                }
+            it.copy(
+                messages = it.messages + listOf(prompt, ChatMessage("assistant", reply)),
+                pending = "",
+                reply = "",
+                activeTaskId = null,
+                taskProcesses = processes,
+            )
         }
     }
 
@@ -361,10 +435,18 @@ internal class ChatViewModel(
 
     private fun setConfig(next: ModelConfig) {
         val endpointChanged = config?.let { it.endpoint != next.endpoint } == true
-        if (endpointChanged) conversation = emptyList()
+        if (endpointChanged) {
+            conversation = emptyList()
+            savedChats.clear()
+        }
         config = next
         mutableState.update {
-            val chat = if (endpointChanged) it.copy(messages = emptyList(), pending = "", reply = "", chatNotice = null) else it
+            val chat =
+                if (endpointChanged) {
+                    it.copy(messages = emptyList(), otherChats = emptyList(), taskProcesses = emptyMap(), chatNotice = null)
+                } else {
+                    it
+                }
             chat.copy(
                 model = next.model,
                 endpoint = next.endpoint.toString(),
@@ -392,6 +474,15 @@ internal class ChatViewModel(
             val notice: Int,
         ) : PhoneApproval
     }
+
+    private data class SavedChat(
+        val title: String,
+        val conversation: List<ChatMessage>,
+        val messages: List<ChatMessage>,
+        val taskProcesses: Map<Int, ChatTaskProcess>,
+        val draft: String,
+        val screenshot: Bitmap?,
+    )
 }
 
 private fun Exception.messageResource(fallback: Int): Int =

@@ -82,6 +82,7 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(openedResult) {
                     openedResult?.let { taskId ->
                         page = Page.CHAT
+                        chat.openTaskResult(taskId)
                         PhoneTaskOverlayService.dismissResult(taskId)
                         openedResult = null
                     }
@@ -103,6 +104,8 @@ class MainActivity : ComponentActivity() {
                             onEditDraft = chat::editDraft,
                             onSend = chat::send,
                             onRemoveScreenshot = chat::removeScreenshot,
+                            onNewChat = chat::newChat,
+                            onOpenChat = chat::openChat,
                             onStop = chat::stop,
                             onModelSettings = {
                                 chat.clearSettingsNotice()

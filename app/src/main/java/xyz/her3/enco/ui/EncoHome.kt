@@ -1,13 +1,11 @@
 package xyz.her3.enco.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -28,7 +26,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -42,6 +39,7 @@ import xyz.her3.enco.R
 import xyz.her3.enco.device.service.PhoneTaskStatus
 import xyz.her3.enco.device.shizuku.ShizukuStatus
 import xyz.her3.enco.ui.chat.ChatIconButton
+import xyz.her3.enco.ui.theme.EncoBackdrop
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.LocalEncoColors
 
@@ -70,22 +68,17 @@ internal fun EncoHome(
     val ready = overlayAllowed && (connected || accessibilityReady)
     val groupShape = RoundedCornerShape(22.dp)
 
-    Box(
-        modifier =
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(colorStops = arrayOf(0f to colors.backdrop, .64f to colors.background)),
-            ),
-        contentAlignment = Alignment.TopCenter,
-    ) {
+    EncoBackdrop {
         Column(
             modifier =
                 Modifier
+                    .align(Alignment.TopCenter)
                     .safeDrawingPadding()
                     .widthIn(max = 560.dp)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -99,28 +92,26 @@ internal fun EncoHome(
                 )
             }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                EncoText(stringResource(R.string.screen_control_title), size = 30.sp, weight = FontWeight.Bold)
+                EncoText(stringResource(R.string.screen_control_title), size = 27.sp, weight = FontWeight.Bold)
                 EncoText(stringResource(R.string.screen_control_description), color = colors.muted)
             }
-            PhoneTaskCard(task, connected && modelReady, onStartTask, onStopTask)
             Row(
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         .clip(groupShape)
                         .background(colors.panel)
-                        .border(1.dp, colors.line, groupShape)
                         .clickable(enabled = ready && !task.running, role = Role.Button, onClick = onOpenScreenControl)
-                        .heightIn(min = 76.dp)
+                        .heightIn(min = 62.dp)
                         .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Box(
-                    modifier = Modifier.size(44.dp).background(colors.accentTint, RoundedCornerShape(13.dp)),
+                    modifier = Modifier.size(31.dp).background(colors.accentTint, RoundedCornerShape(9.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    ControlIcon(ControlSymbol.PHONE, color = colors.accent)
+                    ControlIcon(ControlSymbol.CAPTURE, Modifier.size(17.dp), colors.accent)
                 }
                 EncoText(
                     stringResource(R.string.screen_control_open),
@@ -143,7 +134,6 @@ internal fun EncoHome(
                         Modifier
                             .fillMaxWidth()
                             .background(colors.panel, groupShape)
-                            .border(1.dp, colors.line, groupShape)
                             .padding(horizontal = 14.dp, vertical = 2.dp),
                 ) {
                     val (actionLabel, action) =
@@ -223,6 +213,7 @@ internal fun EncoHome(
                     }
                 }
             }
+            PhoneTaskCard(task, connected && modelReady, onStartTask, onStopTask)
         }
     }
 }
@@ -243,7 +234,6 @@ private fun PhoneTaskCard(
             Modifier
                 .fillMaxWidth()
                 .background(colors.panel, shape)
-                .border(1.dp, colors.line, shape)
                 .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -305,8 +295,7 @@ private fun StatusLabel(
     Row(
         modifier =
             Modifier
-                .background(if (ready) colors.positiveTint else colors.panel, CircleShape)
-                .padding(horizontal = 11.dp, vertical = 6.dp),
+                .padding(horizontal = 5.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
