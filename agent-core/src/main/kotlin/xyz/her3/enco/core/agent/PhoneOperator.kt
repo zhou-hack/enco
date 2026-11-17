@@ -1,7 +1,5 @@
 package xyz.her3.enco.core.agent
 
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -38,57 +36,12 @@ class PhoneOperator(
         onStep: (Int) -> Unit = {},
         afterAction: suspend () -> Unit = {},
         onAction: (targetLabel: String?) -> Unit = {},
-    ): TaskResult {
-        var previous: Observation? = null
-        var unchanged = 0
-        var feedback = ""
-        repeat(40) { step ->
-            currentCoroutineContext().ensureActive()
-            val screen = device.observe() ?: return TaskResult.ScreenUnavailable
-            if (screen.requiresTakeover) return TaskResult.TakeOver
-            if (screen.elements.isEmpty()) return TaskResult.ScreenUnavailable
-            unchanged = if (previous?.elements == screen.elements) unchanged + 1 else 0
-            if (unchanged >= 3) return TaskResult.Stalled
-            onStep(step + 1)
-            val action = choose(screen, goal, feedback, decide) ?: return TaskResult.InvalidReply
-            when (action) {
-                is Action.Finish -> {
-                    return TaskResult.Finished(action.success, action.summary)
-                }
+    ): TaskResult = Orchestrator(device).run(goal, decide, onStep, afterAction, onAction)
 
-                Action.TakeOver -> {
-                    return TaskResult.TakeOver
-                }
-
-                else -> {
-                    if (!allows(screen, action)) return TaskResult.TakeOver
-                    currentCoroutineContext().ensureActive()
-                    val targetLabel =
-                        (action as? Action.Tap)?.let { tap ->
-                            screen.elements.first { it.id == tap.target }.label
-                        }
-                    onAction(targetLabel)
-                    feedback =
-                        if (device.perform(screen, action)) {
-                            if (targetLabel == null) {
-                                "上一步已滚动。根据新界面检查结果。"
-                            } else {
-                                "上一步已点击「$targetLabel」。根据新界面检查结果。"
-                            }
-                        } else {
-                            "上一步未执行，目标可能已变化。请根据当前界面选择。"
-                        }
-                    afterAction()
-                }
-            }
-            previous = screen
-        }
-        return TaskResult.StepLimit
-    }
-
-    private suspend fun choose(
+    internal suspend fun choose(
         screen: Observation,
         goal: String,
+        subgoal: Subgoal,
         feedback: String,
         decide: suspend (String, String) -> String,
     ): Action? {
@@ -96,7 +49,9 @@ class PhoneOperator(
         repeat(3) {
             val input =
                 buildJsonObject {
-                    put("goal", goal)
+                    put("task_goal", goal)
+                    put("goal", subgoal.goal)
+                    put("evidence_expected", subgoal.evidence)
                     put("previous_step", note)
                     put(
                         "screen_data",
@@ -104,7 +59,7 @@ class PhoneOperator(
                             screen.elements.map { element ->
                                 buildJsonObject {
                                     put("id", element.id)
-                                    put("label", JsonPrimitive(element.label))
+                                    put("label", JsonPrimitive(element.label.takeIf(SettingsGuard::canShare).orEmpty()))
                                     put("tap", element.canTap && SettingsGuard.canTap(element.label))
                                     put("scroll_forward", element.canScrollForward)
                                     put("scroll_backward", element.canScrollBackward)
@@ -119,7 +74,7 @@ class PhoneOperator(
         return null
     }
 
-    private fun allows(
+    internal fun allows(
         screen: Observation,
         action: Action,
     ): Boolean =

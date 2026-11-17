@@ -33,10 +33,13 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import xyz.her3.enco.R
 import xyz.her3.enco.core.agent.GmailOperator
-import xyz.her3.enco.core.agent.PhoneOperator
+import xyz.her3.enco.core.agent.Orchestrator
 import xyz.her3.enco.core.agent.PhoneTaskKind
 import xyz.her3.enco.core.agent.PhoneTaskPermission
 import xyz.her3.enco.core.agent.PhoneTaskTool
+import xyz.her3.enco.core.agent.Planner
+import xyz.her3.enco.core.agent.Reflector
+import xyz.her3.enco.core.agent.TaskPhase
 import xyz.her3.enco.core.agent.TaskResult
 import xyz.her3.enco.core.agent.VisionAction
 import xyz.her3.enco.core.agent.WeChatDraft
@@ -49,6 +52,7 @@ import xyz.her3.enco.device.shell.IEncoShellService
 import xyz.her3.enco.device.shizuku.ShizukuConnection
 import xyz.her3.enco.llm.ChatClient
 import xyz.her3.enco.llm.ChatException
+import xyz.her3.enco.llm.ChatLlmClient
 import xyz.her3.enco.llm.ChatMessage
 import xyz.her3.enco.llm.ModelConfig
 import xyz.her3.enco.llm.ModelSettingsStore
@@ -64,6 +68,7 @@ internal data class PhoneTaskStatus(
     val progress: PhoneTaskProgress? = null,
     val taskId: String? = null,
     val canViewResult: Boolean = false,
+    val history: List<PhoneTaskProgress> = emptyList(),
 ) {
     val completed: Boolean get() = !running && message == R.string.phone_task_finished
 }
@@ -73,6 +78,7 @@ internal data class PhoneTaskProgress(
     val message: Int,
     val target: String,
     val waiting: Boolean,
+    val phase: TaskPhase = TaskPhase.OPERATING,
 )
 
 internal sealed interface PhoneTaskReview {
@@ -178,10 +184,11 @@ class PhoneTaskService : Service() {
                                             bluetoothGoal.containsMatchIn(goal) -> R.string.phone_task_phase_find_bluetooth
                                             else -> R.string.phone_task_phase_find_setting
                                         }
+                                    val model = ChatLlmClient(config, client)
                                     var step = 0
                                     ShizukuConnection
                                         .withSettingsDevice { device ->
-                                            PhoneOperator(device).run(
+                                            Orchestrator(device, Planner(model), Reflector(model)).run(
                                                 goal,
                                                 decide = { system, input ->
                                                     collectReply(
@@ -194,9 +201,16 @@ class PhoneTaskService : Service() {
                                                         ),
                                                     )
                                                 },
-                                                onStep = {
-                                                    step = it
-                                                    showStep(step, phase)
+                                                onPhase = { role, currentStep ->
+                                                    val message =
+                                                        when (role) {
+                                                            TaskPhase.PLANNING -> R.string.phone_task_phase_planning
+                                                            TaskPhase.REFLECTING -> R.string.phone_task_phase_reflecting
+                                                            TaskPhase.REPLANNING -> R.string.phone_task_phase_replanning
+                                                            TaskPhase.OPERATING -> phase
+                                                        }
+                                                    if (role == TaskPhase.OPERATING) step = currentStep
+                                                    showStep(currentStep, message, phase = role)
                                                 },
                                                 afterAction = { delay(650) },
                                                 onAction = { label ->
@@ -561,13 +575,15 @@ class PhoneTaskService : Service() {
         message: Int,
         target: String = "",
         waiting: Boolean = false,
-    ) = PhoneTaskProgress(appLabel, message, target, waiting)
+        phase: TaskPhase = TaskPhase.OPERATING,
+    ) = PhoneTaskProgress(appLabel, message, target, waiting, phase)
 
     private fun showStep(
         step: Int,
         message: Int,
         target: String = "",
-    ) = show(PhoneTaskStatus(R.string.phone_task_step, step, running = true, progress = progress(message, target)))
+        phase: TaskPhase = TaskPhase.OPERATING,
+    ) = show(PhoneTaskStatus(R.string.phone_task_step, step, running = true, progress = progress(message, target, phase = phase)))
 
     private fun show(state: PhoneTaskStatus) {
         update(state)
@@ -748,7 +764,14 @@ class PhoneTaskService : Service() {
     }
 
     private fun update(state: PhoneTaskStatus) {
-        mutableStatus.value = state.copy(taskId = taskId)
+        val history =
+            mutableStatus.value
+                .takeIf { it.taskId == taskId }
+                ?.history
+                .orEmpty()
+        val entry = state.progress
+        val updated = if (entry == null || entry == history.lastOrNull()) history else (history + entry).takeLast(120)
+        mutableStatus.value = state.copy(taskId = taskId, history = updated)
     }
 }
 
