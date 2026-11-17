@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.IBinder
 import android.provider.Settings
@@ -32,6 +33,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import xyz.her3.enco.R
+import xyz.her3.enco.core.agent.AppOperator
 import xyz.her3.enco.core.agent.GmailOperator
 import xyz.her3.enco.core.agent.Orchestrator
 import xyz.her3.enco.core.agent.PhoneTaskKind
@@ -47,9 +49,16 @@ import xyz.her3.enco.core.agent.WeChatMessageReview
 import xyz.her3.enco.core.agent.WeChatTapDecision
 import xyz.her3.enco.core.agent.WeChatTapReview
 import xyz.her3.enco.core.agent.WeChatTask
+import xyz.her3.enco.core.api.Action
+import xyz.her3.enco.core.api.Observation
+import xyz.her3.enco.core.api.Screenshot
+import xyz.her3.enco.core.api.StageKind
+import xyz.her3.enco.core.guard.AppActionDecision
+import xyz.her3.enco.core.guard.AppActionGuard
 import xyz.her3.enco.device.overlay.PhoneTaskOverlayService
 import xyz.her3.enco.device.shell.IEncoShellService
 import xyz.her3.enco.device.shizuku.ShizukuConnection
+import xyz.her3.enco.device.stage.MainScreenDevice
 import xyz.her3.enco.llm.ChatClient
 import xyz.her3.enco.llm.ChatException
 import xyz.her3.enco.llm.ChatLlmClient
@@ -69,8 +78,11 @@ internal data class PhoneTaskStatus(
     val taskId: String? = null,
     val canViewResult: Boolean = false,
     val history: List<PhoneTaskProgress> = emptyList(),
+    val stage: StageKind = StageKind.MAIN,
+    val preview: Screenshot? = null,
 ) {
     val completed: Boolean get() = !running && message == R.string.phone_task_finished
+    val inChat: Boolean get() = stage == StageKind.VIRTUAL_DISPLAY
 }
 
 internal data class PhoneTaskProgress(
@@ -90,6 +102,12 @@ internal sealed interface PhoneTaskReview {
         val action: VisionAction.Tap,
         val preview: Bitmap,
     ) : PhoneTaskReview
+
+    data class AppAction(
+        val body: String,
+        val preview: Bitmap,
+        val point: VisionAction.Tap?,
+    ) : PhoneTaskReview
 }
 
 class PhoneTaskService : Service() {
@@ -97,6 +115,7 @@ class PhoneTaskService : Service() {
     private var job: Job? = null
     private var taskId: String? = null
     private var appLabel = R.string.phone_task_app_settings
+    private var stage = StageKind.MAIN
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -114,6 +133,13 @@ class PhoneTaskService : Service() {
         val goal = intent?.getStringExtra(GOAL)?.trim()
         val kind = intent?.getStringExtra(KIND)?.let { value -> PhoneTaskKind.entries.find { it.name == value } }
         val permission = intent?.getStringExtra(PERMISSION)?.let { value -> PhoneTaskPermission.entries.find { it.name == value } }
+        val apps = intent?.getStringArrayListExtra(APPS).orEmpty()
+        stage =
+            if (kind == PhoneTaskKind.APP_CONTROL && intent.getStringExtra(STAGE) == StageKind.VIRTUAL_DISPLAY.name) {
+                StageKind.VIRTUAL_DISPLAY
+            } else {
+                StageKind.MAIN
+            }
         if (goal == null || !PhoneTaskTool.validGoal(goal) || kind == null || permission == null) {
             update(PhoneTaskStatus(R.string.phone_task_error))
             stopSelf()
@@ -124,12 +150,14 @@ class PhoneTaskService : Service() {
             when (kind) {
                 PhoneTaskKind.SETTINGS -> R.string.phone_task_app_settings
                 PhoneTaskKind.GMAIL_INBOX -> R.string.phone_task_app_gmail
+                PhoneTaskKind.APP_CONTROL -> R.string.phone_task_app_generic
                 else -> R.string.phone_task_app_wechat
             }
         val initialPhase =
             when (kind) {
                 PhoneTaskKind.SETTINGS -> R.string.phone_task_phase_open_settings
                 PhoneTaskKind.GMAIL_INBOX -> R.string.phone_task_phase_read_gmail
+                PhoneTaskKind.APP_CONTROL -> R.string.phone_task_phase_read_app
                 PhoneTaskKind.WECHAT_MESSAGE, PhoneTaskKind.WECHAT_NAVIGATION -> R.string.phone_task_phase_open_wechat
             }
         val manager = getSystemService(NotificationManager::class.java)
@@ -151,14 +179,19 @@ class PhoneTaskService : Service() {
                         when (kind) {
                             PhoneTaskKind.SETTINGS -> IEncoShellService.APP_SETTINGS
                             PhoneTaskKind.GMAIL_INBOX -> IEncoShellService.APP_GMAIL
-                            PhoneTaskKind.WECHAT_MESSAGE, PhoneTaskKind.WECHAT_NAVIGATION -> IEncoShellService.APP_WECHAT
+                            PhoneTaskKind.APP_CONTROL, PhoneTaskKind.WECHAT_NAVIGATION -> null
+                            PhoneTaskKind.WECHAT_MESSAGE -> IEncoShellService.APP_WECHAT
                         }
                     val result =
                         withTimeoutOrNull(600_000) {
-                            if (!ShizukuConnection.withScreenService { it.launchApp(target) }) {
+                            if (target != null && !ShizukuConnection.withScreenService { it.launchApp(target) }) {
                                 return@withTimeoutOrNull PhoneTaskStatus(R.string.phone_task_app_launch_failed)
                             }
                             when (kind) {
+                                PhoneTaskKind.APP_CONTROL -> {
+                                    runAppControl(goal, apps, ChatLlmClient(config, client), permission)
+                                }
+
                                 PhoneTaskKind.GMAIL_INBOX -> {
                                     runGmail(goal, client, config)
                                 }
@@ -173,7 +206,7 @@ class PhoneTaskService : Service() {
                                 }
 
                                 PhoneTaskKind.WECHAT_NAVIGATION -> {
-                                    runVision(goal, client, config, permission)
+                                    runAppControl(goal, listOf(WECHAT_PACKAGE), ChatLlmClient(config, client), permission)
                                 }
 
                                 PhoneTaskKind.SETTINGS -> {
@@ -227,7 +260,7 @@ class PhoneTaskService : Service() {
                         }
                     val finalStatus = result ?: PhoneTaskStatus(R.string.phone_task_limit)
                     update(finalStatus)
-                    if (finalStatus.completed) showCompletion(kind)
+                    if (finalStatus.completed && stage == StageKind.MAIN) showCompletion(kind)
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
@@ -239,6 +272,170 @@ class PhoneTaskService : Service() {
             }
         return START_NOT_STICKY
     }
+
+    private suspend fun runAppControl(
+        goal: String,
+        requested: List<String>,
+        model: ChatLlmClient,
+        permission: PhoneTaskPermission,
+    ): PhoneTaskStatus {
+        val apps =
+            resolveTaskApps(packageManager, requested, packageName)
+                ?: return PhoneTaskStatus(R.string.phone_task_app_not_found)
+        val run: suspend (MainScreenDevice) -> PhoneTaskStatus = { device ->
+            AppOperator(model)
+                .run(
+                    goal = goal,
+                    apps = apps,
+                    launch = { device.launchApp(it).success },
+                    observe = {
+                        device.observeForModel()?.detectProtectedImage().also { screen ->
+                            if (stage == StageKind.VIRTUAL_DISPLAY) {
+                                val frame = screen?.takeIf { it.packageName in apps && !AppActionGuard.protectedScreen(it) }?.screenshot
+                                val current = mutableStatus.value
+                                if (current.running && current.taskId == taskId) mutableStatus.value = current.copy(preview = frame)
+                            }
+                        }
+                    },
+                    perform = perform@{ expected, action, reviewed ->
+                        val current = device.observeForAction()?.detectProtectedImage() ?: return@perform false
+                        if (!matchesAppAction(expected, current, action, reviewed, autoApproved = permission == PhoneTaskPermission.FULL)) {
+                            Log.d("enco.device", "Shizuku 复核未通过：${action.javaClass.simpleName}")
+                            return@perform false
+                        }
+                        currentCoroutineContext().ensureActive()
+                        device.perform(current, action).also { applied ->
+                            Log.d("enco.device", "Shizuku 动作：${action.javaClass.simpleName}，已执行=$applied")
+                        }
+                    },
+                    confirm = { screen, action -> permission == PhoneTaskPermission.FULL || reviewAppAction(screen, action) },
+                    onStep = { showStep(it, R.string.phone_task_phase_read_app) },
+                    onReplan = { showStep(it, R.string.phone_task_phase_replanning, phase = TaskPhase.REPLANNING) },
+                ).toStatus()
+        }
+        return if (stage == StageKind.VIRTUAL_DISPLAY) {
+            ShizukuConnection.withVirtualScreenDevice(apps.keys, run) ?: PhoneTaskStatus(R.string.phone_task_virtual_unavailable)
+        } else {
+            ShizukuConnection.withMainScreenDevice(run)
+        }
+    }
+
+    private suspend fun Observation.detectProtectedImage(): Observation =
+        withContext(Dispatchers.Default) {
+            val image = decodeImage() ?: return@withContext this@detectProtectedImage
+            try {
+                if (image.fingerprint().isEmpty()) copy(requiresTakeover = true, screenshot = null) else this@detectProtectedImage
+            } finally {
+                image.recycle()
+            }
+        }
+
+    private suspend fun matchesAppAction(
+        expected: Observation,
+        current: Observation,
+        action: Action,
+        reviewed: Boolean,
+        autoApproved: Boolean,
+    ): Boolean {
+        if (current.packageName != expected.packageName) return false
+        val decision = if (reviewed) AppActionDecision.REVIEW else AppActionDecision.ALLOW
+        if (AppActionGuard.decide(current, action) != decision) return false
+        if (!sameAppActionTarget(expected, current, action)) return false
+        if (((reviewed && !autoApproved) || action is Action.Type) && expected.elements != current.elements) return false
+        if (!reviewed || autoApproved) return true
+        return withContext(Dispatchers.Default) {
+            val before = expected.decodeImage() ?: return@withContext false
+            val after = current.decodeImage()
+            try {
+                val point = actionPoint(expected, action)
+                after != null && before.similarTo(after) && (point == null || before.sameTapArea(after, point))
+            } finally {
+                before.recycle()
+                after?.recycle()
+            }
+        }
+    }
+
+    private fun sameAppActionTarget(
+        expected: Observation,
+        current: Observation,
+        action: Action,
+    ): Boolean {
+        val first = AppActionGuard.target(expected, action)
+        val second = AppActionGuard.target(current, action)
+        if (first == null || second == null) return first == second
+        return first.id == second.id &&
+            first.label == second.label &&
+            first.canTap == second.canTap &&
+            first.canEdit == second.canEdit &&
+            first.bounds == second.bounds &&
+            first.nodePath == second.nodePath &&
+            first.editPath == second.editPath
+    }
+
+    private suspend fun reviewAppAction(
+        screen: Observation,
+        action: Action,
+    ): Boolean {
+        val image = withContext(Dispatchers.Default) { screen.decodeImage() } ?: return false
+        val point = actionPoint(screen, action)
+        val label = AppActionGuard.target(screen, action)?.label ?: getString(R.string.phone_task_app_screen_target)
+        val message =
+            when (action) {
+                is Action.Type -> {
+                    getString(
+                        if (action.submit) R.string.phone_task_app_review_submit else R.string.phone_task_app_review_type,
+                        label,
+                        action.text,
+                    )
+                }
+
+                is Action.LongPress, is Action.LongPressAt -> {
+                    getString(R.string.phone_task_app_review_long, label)
+                }
+
+                is Action.Swipe -> {
+                    getString(R.string.phone_task_app_review_swipe)
+                }
+
+                else -> {
+                    getString(R.string.phone_task_app_review_tap, label)
+                }
+            }
+        val allowed =
+            awaitConfirmation(
+                PhoneTaskStatus(
+                    R.string.phone_task_app_review,
+                    running = true,
+                    review = PhoneTaskReview.AppAction(message, image, point),
+                    progress = progress(R.string.phone_task_app_review, waiting = true),
+                ),
+            )
+        if (allowed) delay(450)
+        return allowed
+    }
+
+    private fun Observation.decodeImage(): Bitmap? = screenshot?.bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+
+    private fun actionPoint(
+        screen: Observation,
+        action: Action,
+    ): VisionAction.Tap? =
+        when (action) {
+            is Action.TapAt -> {
+                VisionAction.Tap(action.x, action.y, "")
+            }
+
+            is Action.LongPressAt -> {
+                VisionAction.Tap(action.x, action.y, "")
+            }
+
+            else -> {
+                AppActionGuard.target(screen, action)?.bounds?.let { box ->
+                    VisionAction.Tap((box.left + box.right) / 2, (box.top + box.bottom) / 2, "")
+                }
+            }
+        }
 
     private suspend fun readMessage(
         goal: String,
@@ -294,13 +491,20 @@ class PhoneTaskService : Service() {
         var feedback = ""
         var previousImage = ""
         var unchanged = 0
+        var unavailable = 0
         var sent = false
         var searched = false
         var composed = false
         val unverified = PhoneTaskStatus(R.string.phone_task_wechat_unverified)
         repeat(40) { index ->
             showStep(index + 1, R.string.phone_task_phase_read_wechat)
-            val frame = PhoneTaskOverlayService.withoutOverlay { ShizukuConnection.withScreenService { it.captureScreen() } }
+            val frame = captureTaskScreen()
+            if (frame == null) {
+                if (++unavailable >= 3) return if (sent) unverified else PhoneTaskStatus(R.string.phone_task_screen)
+                delay(650)
+                return@repeat
+            }
+            unavailable = 0
             if (frame.packageName != WECHAT_PACKAGE) {
                 return if (sent) unverified else PhoneTaskStatus(R.string.phone_task_takeover)
             }
@@ -376,14 +580,14 @@ class PhoneTaskService : Service() {
                     val from = if (action.up) 730 else 340
                     val to = if (action.up) 340 else 730
                     showStep(index + 1, R.string.phone_task_phase_scroll)
+                    val current = captureTaskScreen()
+                    val currentImage = current?.image?.softwareImage()
+                    val stillCurrent = withContext(Dispatchers.Default) { currentImage?.fingerprint() == fingerprint }
                     val applied =
-                        PhoneTaskOverlayService.withoutOverlay {
-                            val current = ShizukuConnection.withScreenService { it.captureScreen() }
-                            val currentImage = current.image?.softwareImage()
-                            val stillCurrent = withContext(Dispatchers.Default) { currentImage?.fingerprint() == fingerprint }
-                            current.packageName == WECHAT_PACKAGE && stillCurrent &&
+                        current?.packageName == WECHAT_PACKAGE && stillCurrent &&
+                            PhoneTaskOverlayService.withTouchTarget(500, from, requiresVisiblePoint = false) {
                                 ShizukuConnection.withScreenService { it.swipe(current.id, 500, from, 500, to) }
-                        }
+                            }
                     feedback = if (applied) "已滑动，检查新画面。" else "滑动未执行，请重新观察。"
                 }
 
@@ -449,22 +653,29 @@ class PhoneTaskService : Service() {
         tap: VisionAction.Tap? = null,
         exact: Boolean = false,
         action: suspend (Long) -> Boolean,
-    ): Boolean =
-        PhoneTaskOverlayService.withoutOverlay {
-            val current = ShizukuConnection.withScreenService { it.captureScreen() }
-            if (current.packageName != WECHAT_PACKAGE) return@withoutOverlay false
-            val currentImage = current.image?.softwareImage() ?: return@withoutOverlay false
-            val unchanged =
-                withContext(Dispatchers.Default) {
-                    if (exact) {
-                        image.sameContent(currentImage)
-                    } else {
-                        image.similarTo(currentImage) && (tap == null || image.sameTapArea(currentImage, tap))
-                    }
+    ): Boolean {
+        val current = captureTaskScreen() ?: return false
+        if (current.packageName != WECHAT_PACKAGE) return false
+        val currentImage = current.image?.softwareImage() ?: return false
+        val unchanged =
+            withContext(Dispatchers.Default) {
+                if (exact) {
+                    image.sameContent(currentImage)
+                } else {
+                    image.similarTo(currentImage) && (tap == null || image.sameTapArea(currentImage, tap))
                 }
-            currentCoroutineContext().ensureActive()
-            unchanged && action(current.id)
+            }
+        currentCoroutineContext().ensureActive()
+        if (!unchanged) return false
+        return if (tap == null) {
+            action(current.id)
+        } else {
+            PhoneTaskOverlayService.withTouchTarget(tap.x, tap.y, requiresVisiblePoint = true) { action(current.id) }
         }
+    }
+
+    private suspend fun captureTaskScreen() =
+        PhoneTaskOverlayService.captureTaskScreen { ShizukuConnection.withScreenService { it.captureScreen() } }
 
     private suspend fun reviewTap(
         action: VisionAction.Tap,
@@ -737,8 +948,10 @@ class PhoneTaskService : Service() {
     companion object {
         internal const val TASK_ID = "task_id"
         internal const val GOAL = "goal"
+        internal const val APPS = "apps"
         internal const val KIND = "kind"
         internal const val PERMISSION = "permission"
+        internal const val STAGE = "stage"
         internal const val WECHAT_PACKAGE = "com.tencent.mm"
         private const val STOP = "xyz.her3.enco.action.STOP_PHONE_TASK"
         private const val CHANNEL = "phone_task"
@@ -764,14 +977,12 @@ class PhoneTaskService : Service() {
     }
 
     private fun update(state: PhoneTaskStatus) {
-        val history =
-            mutableStatus.value
-                .takeIf { it.taskId == taskId }
-                ?.history
-                .orEmpty()
+        val previous = mutableStatus.value.takeIf { it.taskId == taskId }
+        val history = previous?.history.orEmpty()
         val entry = state.progress
         val updated = if (entry == null || entry == history.lastOrNull()) history else (history + entry).takeLast(120)
-        mutableStatus.value = state.copy(taskId = taskId, history = updated)
+        mutableStatus.value =
+            state.copy(taskId = taskId, history = updated, stage = stage, preview = previous?.preview?.takeIf { state.running })
     }
 }
 

@@ -9,6 +9,7 @@ import android.os.PersistableBundle
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
+import android.view.Display
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -20,6 +21,7 @@ internal fun pasteFromClipboard(
     text: String,
     field: AccessibilityNodeInfo?,
     replaceExisting: Boolean = false,
+    displayId: Int = Display.DEFAULT_DISPLAY,
     targetUnchanged: () -> Boolean,
 ): Boolean {
     val clipboard = ShellClipboard()
@@ -72,9 +74,9 @@ internal fun pasteFromClipboard(
         }
         val applied =
             if (field?.actionList?.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_PASTE) == true) {
-                field.performAction(AccessibilityNodeInfo.ACTION_PASTE) || injectPasteKey(automation)
+                field.performAction(AccessibilityNodeInfo.ACTION_PASTE) || injectPasteKey(automation, displayId)
             } else {
-                injectPasteKey(automation)
+                injectPasteKey(automation, displayId)
             }
         SystemClock.sleep(700)
         if (field != null && field.refresh()) {
@@ -89,17 +91,22 @@ internal fun pasteFromClipboard(
     }
 }
 
-private fun injectPasteKey(automation: UiAutomation): Boolean {
+private fun injectPasteKey(
+    automation: UiAutomation,
+    displayId: Int,
+): Boolean {
     val time = SystemClock.uptimeMillis()
     val down =
         KeyEvent(time, time, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_PASTE, 0).apply {
             source = InputDevice.SOURCE_KEYBOARD
+            targetDisplay(displayId)
         }
     val pressed = automation.injectInputEvent(down, true)
     SystemClock.sleep(50)
     val up =
         KeyEvent.changeAction(down, KeyEvent.ACTION_UP).apply {
             source = InputDevice.SOURCE_KEYBOARD
+            targetDisplay(displayId)
         }
     return automation.injectInputEvent(up, true) && pressed
 }

@@ -11,6 +11,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,8 +20,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
 import xyz.her3.enco.BuildConfig
+import xyz.her3.enco.device.overlay.PhoneTaskOverlayService
 import xyz.her3.enco.device.shell.EncoShellService
 import xyz.her3.enco.device.shell.IEncoShellService
+import xyz.her3.enco.device.shell.IEncoVirtualStage
 import xyz.her3.enco.device.stage.MainScreenDevice
 
 internal enum class ShizukuStatus {
@@ -39,7 +42,7 @@ internal object ShizukuConnection {
     private const val LOG_TAG = "enco.shizuku"
     private const val PERMISSION_REQUEST = 1
     private const val MIN_SERVER_VERSION = 13
-    private const val USER_SERVICE_VERSION = 23
+    private const val USER_SERVICE_VERSION = 33
     private const val CONNECT_TIMEOUT_MS = 10_000L
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val args =
@@ -70,7 +73,37 @@ internal object ShizukuConnection {
 
     suspend fun <T> withMainScreenDevice(action: suspend (MainScreenDevice) -> T): T {
         val service = checkNotNull(screenService) { "Shizuku 助手进程未连接" }
-        return action(MainScreenDevice(service))
+        return action(
+            MainScreenDevice(
+                service,
+                captureFrame = PhoneTaskOverlayService::captureTaskFrame,
+                performTouch = PhoneTaskOverlayService::withTouchTarget,
+            ),
+        )
+    }
+
+    suspend fun <T> withVirtualScreenDevice(
+        packages: Set<String>,
+        action: suspend (MainScreenDevice) -> T,
+    ): T? {
+        val service = checkNotNull(screenService) { "Shizuku 助手进程未连接" }
+        val owner = Binder()
+        var stage: IEncoVirtualStage? = null
+        try {
+            withContext(Dispatchers.IO) { stage = service.openVirtualStage(owner, packages.toTypedArray()) }
+            val opened = stage ?: return null
+            return action(MainScreenDevice(service, virtualStage = opened))
+        } finally {
+            stage?.let { opened ->
+                withContext(NonCancellable + Dispatchers.IO) {
+                    try {
+                        opened.close()
+                    } catch (error: RemoteException) {
+                        Log.w(LOG_TAG, "释放虚拟屏时助手进程已经断开", error)
+                    }
+                }
+            }
+        }
     }
 
     private val connection =

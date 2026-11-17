@@ -66,6 +66,7 @@ internal class ScreenshotShortcutOverlay(
     private var safeArea = initialSafeArea()
     private var snapAnimator: ValueAnimator? = null
     private var capturing = false
+    private var virtualTaskRunning = false
     private var dragging = false
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
     private var startRawX = 0f
@@ -144,6 +145,12 @@ internal class ScreenshotShortcutOverlay(
         refreshVisibility()
     }
 
+    fun setVirtualTaskRunning(running: Boolean) {
+        if (virtualTaskRunning == running) return
+        virtualTaskRunning = running
+        refreshVisibility()
+    }
+
     fun onConfigurationChanged() {
         cancelGesture()
         refreshSafeArea()
@@ -152,10 +159,12 @@ internal class ScreenshotShortcutOverlay(
 
     val isVisible: Boolean get() = container.isAttachedToWindow && container.visibility == View.VISIBLE
 
+    fun captureBounds() = container.overlayBounds()
+
     private fun refreshVisibility() {
         if (!container.isAttachedToWindow) return
         val unlocked = power.isInteractive && !keyguard.isKeyguardLocked
-        val show = !capturing && unlocked && (accessibilityWindow || Settings.canDrawOverlays(context))
+        val show = !capturing && !virtualTaskRunning && unlocked && (accessibilityWindow || Settings.canDrawOverlays(context))
         if (!show) cancelGesture()
         container.visibility = if (show) View.VISIBLE else View.INVISIBLE
         val alpha = if (show) 1f else 0f

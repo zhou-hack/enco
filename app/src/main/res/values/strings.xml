@@ -14,6 +14,11 @@
     <string name="phone_task_not_finished">任务未完成</string>
     <string name="phone_task_takeover">任务需要你在手机上手动接管。</string>
     <string name="phone_task_screen">无法读取目标页面。请确认应用已安装、手机已解锁后重试。</string>
+    <string name="phone_task_virtual_unavailable">此设备未能创建隔离虚拟屏。可以重新发起任务并选择主屏。</string>
+    <string name="phone_task_stage_main">主屏</string>
+    <string name="phone_task_stage_virtual">虚拟屏</string>
+    <string name="phone_task_virtual_preview">查看虚拟屏</string>
+    <string name="phone_task_virtual_hide_preview">收起虚拟屏</string>
     <string name="phone_task_app_launch_failed">Shizuku 无法打开目标应用，请检查应用是否已安装并可打开。</string>
     <string name="phone_task_reply">模型连续返回了无效动作，任务已停止。</string>
     <string name="phone_task_stalled">画面连续没有变化，任务已停止。</string>
@@ -28,6 +33,18 @@
     <string name="phone_task_allow_gmail">%1$s\n\n操作时会将导航所需的界面信息发给你配置的模型。核验目标邮件后，才提交该邮件的正文以回答你的问题。</string>
     <string name="phone_task_allow_wechat_send">%1$s\n\n任务文本和微信截图会发给你配置的视觉模型。enco 会在微信聊天界面核对收件人、输入并发送。</string>
     <string name="phone_task_allow_vision">%1$s\n\n微信截图会发给你配置的视觉模型。付款、转账、密码和验证码由你接管。</string>
+    <string name="phone_task_allow_app">%1$s\n\n本次应用：%2$s\n任务所需的控件信息与截图会发送给你配置的模型。发送、提交、删除及不明确的动作需要逐次确认。</string>
+    <string name="phone_task_app_not_found">找不到指定的应用，或存在多个同名应用。请核对应用名称或包名。</string>
+    <string name="phone_task_app_generic">应用操控</string>
+    <string name="phone_task_phase_read_app">正在查看应用界面</string>
+    <string name="phone_task_app_review">确认应用操作</string>
+    <string name="phone_task_app_allow_action">允许此操作</string>
+    <string name="phone_task_app_screen_target">截图所示位置</string>
+    <string name="phone_task_app_review_tap">即将点按「%1$s」。请核对操作对象和截图。</string>
+    <string name="phone_task_app_review_long">即将长按「%1$s」。请核对操作对象和截图。</string>
+    <string name="phone_task_app_review_swipe">即将在所示应用页面滑动。请核对当前画面。</string>
+    <string name="phone_task_app_review_type">即将在「%1$s」输入以下文字：\n%2$s</string>
+    <string name="phone_task_app_review_submit">即将在「%1$s」输入并提交以下文字：\n%2$s</string>
     <string name="phone_task_deny">取消</string>
     <string name="phone_task_allow_full">完全允许</string>
     <string name="phone_task_allow_full_detail">本次任务内自动执行可放行的操作。触及接管规则时交还给你。</string>
@@ -61,7 +78,7 @@
     <string name="screen_capture_shortcut_gestures">单击截图，双击截图问 AI</string>
     <string name="screen_capture_saved">截图已保存到相册。</string>
     <string name="screen_capture_accessibility_title">无障碍截图</string>
-    <string name="screen_capture_accessibility_description">Shizuku 停止时，在你点击 enco 悬浮球后截取当前主屏。截图问 AI 时，只有你点击发送才会提交图片。</string>
+    <string name="screen_capture_accessibility_description">为已授权的手机任务读取主屏控件和截图，点击悬浮球也可截图。手机操作由 Shizuku 执行。截图问 AI 时，只有你点击发送才会提交图片。</string>
     <string name="chat_screenshot_attachment">当前截图</string>
     <string name="chat_screenshot_busy">请等当前回复或手机任务结束再截图提问。</string>
     <string name="chat_screenshot_title">截图问 AI</string>
@@ -164,6 +181,7 @@
     <string name="screen_control_notification_settings_failed">无法打开通知设置，请在应用信息中手动开启。</string>
     <string name="screen_control_open_failed">无法打开截图按钮，请检查悬浮窗权限。</string>
     <string name="screen_control_capture">截图</string>
+    <string name="screen_capture_own_window">请先切到要截图的应用。</string>
     <string name="screen_control_back">返回</string>
     <string name="screen_control_close">关闭</string>
     <string name="screen_control_notification">enco 主屏截图运行中</string>

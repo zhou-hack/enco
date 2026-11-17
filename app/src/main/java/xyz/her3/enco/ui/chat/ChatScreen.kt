@@ -1,5 +1,7 @@
 package xyz.her3.enco.ui.chat
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -31,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,11 +51,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import xyz.her3.enco.R
 import xyz.her3.enco.core.agent.TaskPhase
+import xyz.her3.enco.device.service.PhoneTaskReview
 import xyz.her3.enco.device.service.PhoneTaskStatus
 import xyz.her3.enco.ui.ControlIcon
 import xyz.her3.enco.ui.ControlSymbol
+import xyz.her3.enco.ui.confirm.InlinePhoneTaskReview
+import xyz.her3.enco.ui.confirm.PhoneTaskPreview
 import xyz.her3.enco.ui.phaseText
 import xyz.her3.enco.ui.statusText
 import xyz.her3.enco.ui.theme.EncoBackdrop
@@ -73,6 +81,7 @@ internal fun ChatScreen(
     onPhoneControl: () -> Unit,
     task: PhoneTaskStatus,
     onStopPhoneTask: () -> Unit,
+    onConfirmPhoneAction: (Boolean) -> Unit,
 ) {
     val colors = LocalEncoColors.current
     val list = rememberLazyListState()
@@ -177,6 +186,8 @@ internal fun ChatScreen(
                                         TaskProcess(
                                             process = ChatTaskProcess(active.taskId, active.message, active.history),
                                             live = active,
+                                            onStop = onStopPhoneTask,
+                                            onConfirm = onConfirmPhoneAction,
                                         )
                                     }
                                     if (state.reply.isNotEmpty()) {
@@ -226,7 +237,7 @@ internal fun ChatScreen(
                     ChatIconButton(ControlSymbol.CLOSE, R.string.chat_screenshot_remove, enabled = !busy, onClick = onRemoveScreenshot)
                 }
             }
-            if (task.running) {
+            if (task.running && (!task.inChat || active == null)) {
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -369,6 +380,8 @@ private fun DrawerRow(
 private fun TaskProcess(
     process: ChatTaskProcess,
     live: PhoneTaskStatus? = null,
+    onStop: () -> Unit = {},
+    onConfirm: (Boolean) -> Unit = {},
 ) {
     val colors = LocalEncoColors.current
     var overrideExpanded by rememberSaveable { mutableStateOf<Boolean?>(null) }
@@ -405,7 +418,11 @@ private fun TaskProcess(
             if (process.phases.isNotEmpty()) {
                 ControlIcon(if (expanded) ControlSymbol.UP else ControlSymbol.DOWN, Modifier.size(16.dp), colors.muted)
             }
+            if (live?.inChat == true && live.running) {
+                ChatIconButton(ControlSymbol.STOP, R.string.phone_task_stop, floating = false, onClick = onStop)
+            }
         }
+        if (live?.inChat == true && live.running) VirtualTaskContents(live, onConfirm)
         if (expanded) {
             val phases = if (live?.running == true) process.phases.takeLast(6) else process.phases
             for (phase in phases) {
@@ -430,6 +447,33 @@ private fun TaskProcess(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun VirtualTaskContents(
+    task: PhoneTaskStatus,
+    onConfirm: (Boolean) -> Unit,
+) {
+    val review = task.review as? PhoneTaskReview.AppAction
+    if (review != null) {
+        InlinePhoneTaskReview(review, onConfirm)
+        return
+    }
+    val screenshot = task.preview ?: return
+    val colors = LocalEncoColors.current
+    var showPreview by rememberSaveable(task.taskId) { mutableStateOf(false) }
+    EncoText(
+        stringResource(if (showPreview) R.string.phone_task_virtual_hide_preview else R.string.phone_task_virtual_preview),
+        Modifier.clickable(role = Role.Button) { showPreview = !showPreview }.padding(vertical = 8.dp),
+        color = colors.accent,
+        size = 13.sp,
+    )
+    if (showPreview) {
+        val bitmap by produceState<Bitmap?>(null, screenshot) {
+            value = withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(screenshot.bytes, 0, screenshot.bytes.size) }
+        }
+        bitmap?.let { PhoneTaskPreview(it, tap = null) }
     }
 }
 

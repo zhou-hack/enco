@@ -4,8 +4,18 @@
 
 ### 2026-11-17
 
+- `feat(device): 接通通用应用操控与聊天内虚拟屏`
 - `fix(build): 补齐本机网络安全策略的子域声明`
 - `docs(ui): 将虚拟屏任务交互放入聊天区`
+- `fix(device): 稳定操控任务浮层并统一应用导航`
+- `fix(device): 分离通用主屏读屏与 Shizuku 动作执行`
+- `fix(device): 排除 enco 自身画面并重试被占用的读屏连接`
+- `fix(agent): 核验通用应用停滞画面后汇报任务结果`
+- `feat(agent): 手机任务默认完全允许并跳过普通操作确认`
+- `fix(device): 页面切换时重试空截图并校正动作复核`
+- `fix(agent): 阻止重复点击已聚焦输入框导致任务停滞`
+- `fix(device): 通用应用启动失败时使用系统 launcher 兜底`
+- `feat(agent): 接入已安装应用的通用主屏操控`
 - `fix(agent): 限制 Gmail 列表滚动重试次数`
 - `feat(agent): Gmail 支持按标题统计与软步数预算`
 - `docs(test): 记录 VPN 接通后的 Gmail 真机复测`

@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.os.IBinder
 import android.provider.Settings
 import android.util.Log
@@ -22,11 +23,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import xyz.her3.enco.R
 import xyz.her3.enco.device.ScreenCapture
 import xyz.her3.enco.device.a11y.ScreenCaptureAccessibilityService
 import xyz.her3.enco.device.a11y.ScreenshotAccessibilityRecovery
 import xyz.her3.enco.device.service.PhoneTaskService
+import xyz.her3.enco.device.shell.ScreenFrame
+import xyz.her3.enco.device.shell.ShellFrame
 import xyz.her3.enco.ui.MainActivity
 import xyz.her3.enco.ui.screen.ScreenControlOverlay
 
@@ -53,6 +57,7 @@ class PhoneTaskOverlayService : Service() {
         startForeground(NOTIFICATION, notification())
         ScreenshotAccessibilityRecovery.start(this)
         scope.launch { ScreenCaptureAccessibilityService.service.collect { updateOverlays() } }
+        scope.launch { PhoneTaskService.status.collect { shortcutOverlay?.setVirtualTaskRunning(it.inChat && it.running) } }
         return START_NOT_STICKY
     }
 
@@ -76,7 +81,7 @@ class PhoneTaskOverlayService : Service() {
                     )
                 taskOverlay = task
                 task.attach()
-                task.setCaptureHidden(captureMutex.isLocked)
+                task.setCaptureHidden(captureHidden)
                 taskRendering = scope.launch { PhoneTaskService.status.collect(task::render) }
             } else if (!overlayAllowed) {
                 taskRendering?.cancel()
@@ -98,7 +103,8 @@ class PhoneTaskOverlayService : Service() {
                 shortcutHost = host
                 shortcutOverlay = shortcut
                 shortcut.attach()
-                shortcut.setCaptureHidden(captureMutex.isLocked)
+                shortcut.setCaptureHidden(captureHidden)
+                shortcut.setVirtualTaskRunning(PhoneTaskService.status.value.let { it.inChat && it.running })
             }
         } catch (error: RuntimeException) {
             Log.w("enco.device", "无法打开快捷悬浮球与任务状态", error)
@@ -138,6 +144,8 @@ class PhoneTaskOverlayService : Service() {
                     }
                 } catch (error: CancellationException) {
                     throw error
+                } catch (_: ScreenCapture.OwnWindowException) {
+                    Toast.makeText(this@PhoneTaskOverlayService, R.string.screen_capture_own_window, Toast.LENGTH_SHORT).show()
                 } catch (error: Exception) {
                     Log.w("enco.device", "快捷球截图失败", error)
                     Toast.makeText(this@PhoneTaskOverlayService, R.string.screen_control_failed, Toast.LENGTH_LONG).show()
@@ -176,6 +184,7 @@ class PhoneTaskOverlayService : Service() {
         private var taskOverlay: PhoneTaskOverlay? = null
         private var shortcutOverlay: ScreenshotShortcutOverlay? = null
         private val captureMutex = Mutex()
+        private var captureHidden = false
         internal val isVisible: Boolean get() = taskOverlay?.isVisible == true
         private val anyOverlayVisible: Boolean
             get() = taskOverlay?.isVisible == true || shortcutOverlay?.isVisible == true || ScreenControlOverlay.active?.isVisible == true
@@ -196,21 +205,74 @@ class PhoneTaskOverlayService : Service() {
             }
         }
 
-        internal suspend fun <T> withoutOverlay(action: suspend () -> T): T =
+        internal suspend fun captureTaskFrame(capture: suspend () -> ShellFrame?): ShellFrame? =
+            captureTaskFrame(capture, { it.image }, { frame, bitmap -> frame.image = bitmap })
+
+        internal suspend fun captureTaskScreen(capture: suspend () -> ScreenFrame?): ScreenFrame? =
+            captureTaskFrame(capture, { it.image }, { frame, bitmap -> frame.image = bitmap })
+
+        private suspend fun <T> captureTaskFrame(
+            capture: suspend () -> T?,
+            imageOf: (T) -> Bitmap?,
+            replaceImage: (T, Bitmap) -> Unit,
+        ): T? =
             captureMutex.withLock {
-                val wasVisible = anyOverlayVisible
+                val before = withContext(Dispatchers.Main.immediate) { overlayRegions() }
+                val frame = capture() ?: return@withLock null
+                val image = imageOf(frame) ?: return@withLock frame
+                var masked: Bitmap? = null
+                var delivered = false
                 try {
-                    taskOverlay?.setCaptureHidden(true)
-                    shortcutOverlay?.setCaptureHidden(true)
-                    ScreenControlOverlay.active?.setHidden(true)
-                    // 等悬浮窗退出合成，再截图或注入触摸。
-                    if (wasVisible) delay(200)
-                    action()
+                    val after = withContext(Dispatchers.Main.immediate) { overlayRegions() }
+                    if (before != after) return@withLock null
+                    withContext(Dispatchers.Default) { masked = image.maskOverlays(before) }
+                    replaceImage(frame, checkNotNull(masked))
+                    delivered = true
+                    frame
                 } finally {
-                    taskOverlay?.setCaptureHidden(false)
-                    shortcutOverlay?.setCaptureHidden(false)
-                    ScreenControlOverlay.active?.setHidden(false)
+                    if (!delivered || masked !== image) image.recycle()
+                    if (!delivered && masked !== image) masked?.recycle()
                 }
             }
+
+        private fun overlayRegions() =
+            listOfNotNull(taskOverlay?.captureBounds(), shortcutOverlay?.captureBounds(), ScreenControlOverlay.active?.captureBounds())
+
+        internal suspend fun withTouchTarget(
+            x: Int,
+            y: Int,
+            requiresVisiblePoint: Boolean,
+            action: suspend () -> Boolean,
+        ): Boolean =
+            withContext(Dispatchers.Main.immediate) {
+                captureMutex.withLock {
+                    if (overlayRegions().any { x in it.left..it.right && y in it.top..it.bottom }) {
+                        if (requiresVisiblePoint) return@withLock false
+                        drawWithoutOverlay(action)
+                    } else {
+                        action()
+                    }
+                }
+            }
+
+        internal suspend fun <T> withoutOverlay(action: suspend () -> T): T = captureMutex.withLock { drawWithoutOverlay(action) }
+
+        private suspend fun <T> drawWithoutOverlay(action: suspend () -> T): T {
+            val wasVisible = anyOverlayVisible
+            captureHidden = true
+            try {
+                taskOverlay?.setCaptureHidden(true)
+                shortcutOverlay?.setCaptureHidden(true)
+                ScreenControlOverlay.active?.setHidden(true)
+                // 等悬浮窗退出合成，再截图或注入触摸。
+                if (wasVisible) delay(200)
+                return action()
+            } finally {
+                captureHidden = false
+                taskOverlay?.setCaptureHidden(false)
+                shortcutOverlay?.setCaptureHidden(false)
+                ScreenControlOverlay.active?.setHidden(false)
+            }
+        }
     }
 }

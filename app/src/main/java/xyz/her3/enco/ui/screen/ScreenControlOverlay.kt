@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 import xyz.her3.enco.R
 import xyz.her3.enco.device.ScreenCapture
 import xyz.her3.enco.device.overlay.OverlayContentOwner
+import xyz.her3.enco.device.overlay.overlayBounds
 import xyz.her3.enco.ui.theme.EncoTheme
 
 internal class ScreenControlOverlay(
@@ -76,6 +77,8 @@ internal class ScreenControlOverlay(
                 }
             } catch (error: CancellationException) {
                 throw error
+            } catch (_: ScreenCapture.OwnWindowException) {
+                Toast.makeText(context, R.string.screen_capture_own_window, Toast.LENGTH_SHORT).show()
             } catch (error: Exception) {
                 Log.w("enco.device", "主屏截图失败", error)
                 Toast.makeText(context, R.string.screen_control_failed, Toast.LENGTH_LONG).show()
@@ -86,6 +89,8 @@ internal class ScreenControlOverlay(
     }
 
     val isVisible: Boolean get() = view.isAttachedToWindow && view.visibility == View.VISIBLE
+
+    fun captureBounds() = view.overlayBounds()
 
     fun setHidden(hidden: Boolean) {
         if (!view.isAttachedToWindow) return

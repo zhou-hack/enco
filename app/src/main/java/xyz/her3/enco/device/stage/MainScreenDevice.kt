@@ -1,8 +1,10 @@
 package xyz.her3.enco.device.stage
 
 import android.graphics.Bitmap
-import android.view.KeyEvent
+import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import xyz.her3.enco.core.api.Action
 import xyz.her3.enco.core.api.ActionResult
@@ -17,23 +19,30 @@ import xyz.her3.enco.core.api.Stage
 import xyz.her3.enco.core.api.StageKind
 import xyz.her3.enco.core.api.StageRequest
 import xyz.her3.enco.core.perception.ElementCompressor
+import xyz.her3.enco.device.a11y.ScreenCaptureAccessibilityService
 import xyz.her3.enco.device.shell.IEncoShellService
+import xyz.her3.enco.device.shell.IEncoVirtualStage
 import xyz.her3.enco.device.shell.ShellFrame
 import xyz.her3.enco.device.shell.ShellNode
 import java.io.ByteArrayOutputStream
 
 /**
- * 主屏舞台：把 shell 采集的控件树压缩为编号元素，并把通用动作翻译回固定 AIDL。
- * 仅支持主屏；小窗与虚拟屏由后续实现。现有设置/微信专用链路不受影响。
+ * 主屏舞台把控件树压缩为编号元素，动作通过 Shizuku 的固定 AIDL 执行。
  */
 internal class MainScreenDevice(
     private val service: IEncoShellService,
+    private val readMainScreen: suspend () -> ShellFrame? = {
+        ScreenCaptureAccessibilityService.service.value?.observeMainScreen()
+    },
+    private val captureFrame: suspend (suspend () -> ShellFrame?) -> ShellFrame? = { it() },
+    private val performTouch: suspend (Int, Int, Boolean, suspend () -> Boolean) -> Boolean = { _, _, _, action -> action() },
+    private val virtualStage: IEncoVirtualStage? = null,
 ) : DeviceController {
     private var last: Observation? = null
 
     override val capabilities: Set<Capability> =
         setOf(
-            Capability.MAIN_SCREEN,
+            if (virtualStage == null) Capability.MAIN_SCREEN else Capability.VIRTUAL_DISPLAY,
             Capability.OBSERVE,
             Capability.SCREENSHOT,
             Capability.GESTURE,
@@ -42,32 +51,76 @@ internal class MainScreenDevice(
         )
 
     override suspend fun open(stage: StageRequest): Stage {
-        require(stage.kind == StageKind.MAIN) { "主屏舞台不支持该执行位置" }
-        return Stage(StageKind.MAIN, id = "main")
+        val kind = if (virtualStage == null) StageKind.MAIN else StageKind.VIRTUAL_DISPLAY
+        require(stage.kind == kind) { "设备不支持该执行位置" }
+        return Stage(kind, id = if (virtualStage == null) "main" else withContext(Dispatchers.IO) { virtualStage.displayId.toString() })
     }
 
     override suspend fun observe(): Observation? =
         withContext(Dispatchers.IO) {
-            val frame = service.observeMainScreen()
-            val rawNodes = frame.nodes.map(ShellNode::toRawNode)
-            val compressed = ElementCompressor.compress(rawNodes, frame.width, frame.height)
-            Observation(
-                id = frame.id,
-                elements = compressed.elements,
-                requiresTakeover = compressed.requiresTakeover,
-                rawNodes = rawNodes,
-                screenshot = frame.image?.toScreenshot(),
-                packageName = frame.packageName,
-            ).also { last = it }
+            last = null
+            val frame = if (virtualStage == null) captureFrame { service.observeMainScreen() } else virtualStage.observe()
+            frame?.toObservation()?.also { last = it }
         }
+
+    suspend fun observeForModel(): Observation? =
+        withContext(Dispatchers.IO) {
+            if (virtualStage != null) return@withContext observe()
+            val frame =
+                try {
+                    captureFrame(readMainScreen)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: RuntimeException) {
+                    Log.w("enco.device", "无障碍读屏未就绪，交给 Shizuku：${error.javaClass.simpleName}")
+                    null
+                }
+            frame?.toObservation() ?: observe()
+        }
+
+    suspend fun observeForAction(): Observation? {
+        repeat(3) { attempt ->
+            observe()?.let { return it }
+            if (attempt < 2) delay(350)
+        }
+        return null
+    }
 
     override suspend fun perform(
         observation: Observation,
         action: Action,
-    ): Boolean =
-        withContext(Dispatchers.IO) {
-            runCatching { execute(observation, action) }.getOrElse { false }
+    ): Boolean {
+        if (observation.id <= 0) return false
+        val gesture =
+            when (action) {
+                is Action.Tap -> center(observation, action.target)?.let { (x, y) -> Touch(x, y) } ?: return false
+                is Action.TapAt -> Touch(action.x, action.y)
+                is Action.LongPress -> center(observation, action.target)?.let { (x, y) -> Touch(x, y) } ?: return false
+                is Action.LongPressAt -> Touch(action.x, action.y)
+                is Action.Scroll -> scrollTouch(observation, action) ?: return false
+                is Action.Swipe -> swipeTouch(observation, action) ?: return false
+                else -> null
+            }
+        val execute =
+            suspend {
+                withContext(Dispatchers.IO) {
+                    try {
+                        if (gesture == null) executeOther(observation, action) else executeTouch(observation.id, action, gesture)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        Log.w("enco.device", "主屏动作未执行：${error.javaClass.simpleName}")
+                        false
+                    }
+                }
+            }
+        return if (gesture == null || virtualStage != null) {
+            execute()
+        } else {
+            val requiresVisiblePoint = action is Action.TapAt || action is Action.LongPressAt
+            performTouch(gesture.x, gesture.y, requiresVisiblePoint, execute)
         }
+    }
 
     override suspend fun perform(action: Action): ActionResult {
         val observation = last ?: observe() ?: return ActionResult(success = false, message = "无可用画面")
@@ -75,73 +128,60 @@ internal class MainScreenDevice(
         return ActionResult(success = ok, message = if (ok) null else "动作未执行")
     }
 
-    override suspend fun launchApp(query: String): ActionResult = perform(Action.Launch(query))
+    override suspend fun launchApp(query: String): ActionResult =
+        withContext(Dispatchers.IO) {
+            last = null
+            ActionResult(success = launch(query))
+        }
 
-    private fun execute(
+    private fun executeTouch(
+        frameId: Long,
+        action: Action,
+        touch: Touch,
+    ): Boolean =
+        when (action) {
+            is Action.Tap, is Action.TapAt -> {
+                virtualStage?.tap(frameId, touch.x, touch.y) ?: service.tap(frameId, touch.x, touch.y)
+            }
+
+            is Action.LongPress, is Action.LongPressAt -> {
+                virtualStage?.longPress(frameId, touch.x, touch.y)
+                    ?: service.longPress(frameId, touch.x, touch.y)
+            }
+
+            is Action.Scroll, is Action.Swipe -> {
+                virtualStage?.swipe(frameId, touch.x, touch.y, touch.toX, touch.toY)
+                    ?: service.swipe(frameId, touch.x, touch.y, touch.toX, touch.toY)
+            }
+
+            else -> {
+                false
+            }
+        }
+
+    private fun executeOther(
         observation: Observation,
         action: Action,
     ): Boolean {
         val frameId = observation.id
         return when (action) {
-            is Action.Tap -> {
-                center(observation, action.target)?.let { (x, y) -> service.tap(frameId, x, y) } ?: false
-            }
-
-            is Action.TapAt -> {
-                service.tap(frameId, action.x, action.y)
-            }
-
-            is Action.LongPress -> {
-                center(observation, action.target)?.let { (x, y) -> service.longPress(frameId, x, y) } ?: false
-            }
-
-            is Action.LongPressAt -> {
-                service.longPress(frameId, action.x, action.y)
-            }
-
             is Action.Type -> {
                 val path = observation.elements.firstOrNull { it.id == action.target }?.editPath ?: return false
-                val applied = service.setText(frameId, path.toIntArray(), action.text)
-                if (applied && action.submit) service.pressKey(KeyEvent.KEYCODE_ENTER) else applied
-            }
-
-            is Action.Scroll -> {
-                val (x, y) = center(observation, action.target) ?: return false
-                if (action.forward) {
-                    service.swipe(frameId, x, (y + SCROLL_DISTANCE).coerceIn(0, 1000), x, (y - SCROLL_DISTANCE).coerceIn(0, 1000))
+                if (virtualStage != null) {
+                    virtualStage.setText(frameId, path.toIntArray(), action.text, action.submit)
+                } else if (action.submit) {
+                    service.submitMainScreenText(frameId, path.toIntArray(), action.text)
                 } else {
-                    service.swipe(frameId, x, (y - SCROLL_DISTANCE).coerceIn(0, 1000), x, (y + SCROLL_DISTANCE).coerceIn(0, 1000))
-                }
-            }
-
-            is Action.Swipe -> {
-                val (x, y) = action.target?.let { center(observation, it) } ?: (SCREEN_CENTER to SCREEN_CENTER)
-                val half = action.distance / 2
-                val (from, to) =
-                    when (action.direction) {
-                        "up" -> (y + half).coerceIn(0, 1000) to (y - half).coerceIn(0, 1000)
-                        "down" -> (y - half).coerceIn(0, 1000) to (y + half).coerceIn(0, 1000)
-                        else -> null
-                    } ?: return false
-                if (action.direction == "left" || action.direction == "right") {
-                    val (fromX, toX) =
-                        if (action.direction == "left") {
-                            (x + half).coerceIn(0, 1000) to (x - half).coerceIn(0, 1000)
-                        } else {
-                            (x - half).coerceIn(0, 1000) to (x + half).coerceIn(0, 1000)
-                        }
-                    service.swipe(frameId, fromX, y, toX, y)
-                } else {
-                    service.swipe(frameId, x, from, x, to)
+                    service.setText(frameId, path.toIntArray(), action.text)
                 }
             }
 
             Action.Back -> {
-                service.pressBack()
+                virtualStage?.back(frameId) ?: service.backOnMainScreen(frameId)
             }
 
             Action.Home -> {
-                service.pressHome()
+                virtualStage == null && service.pressHome()
             }
 
             is Action.Launch -> {
@@ -153,19 +193,50 @@ internal class MainScreenDevice(
                 true
             }
 
-            // Agent 语义动作不由设备执行。
-            is Action.AskUser,
-            is Action.Remember,
-            is Action.TakeOverRequest,
-            is Action.Finish,
-            Action.TakeOver,
-            -> {
+            else -> {
                 false
             }
         }
     }
 
+    private fun scrollTouch(
+        observation: Observation,
+        action: Action.Scroll,
+    ): Touch? {
+        val (x, y) = center(observation, action.target) ?: return null
+        val distance = if (action.forward) SCROLL_DISTANCE else -SCROLL_DISTANCE
+        return Touch(x, (y + distance).coerceIn(0, 1000), x, (y - distance).coerceIn(0, 1000))
+    }
+
+    private fun swipeTouch(
+        observation: Observation,
+        action: Action.Swipe,
+    ): Touch? {
+        val target = action.target
+        val (x, y) = if (target == null) SCREEN_CENTER to SCREEN_CENTER else center(observation, target) ?: return null
+        val half = action.distance / 2
+        val left = (x - half).coerceIn(0, 1000)
+        val right = (x + half).coerceIn(0, 1000)
+        val top = (y - half).coerceIn(0, 1000)
+        val bottom = (y + half).coerceIn(0, 1000)
+        return when (action.direction) {
+            "left" -> Touch(right, y, left, y)
+            "right" -> Touch(left, y, right, y)
+            "up" -> Touch(x, bottom, x, top)
+            "down" -> Touch(x, top, x, bottom)
+            else -> null
+        }
+    }
+
+    private data class Touch(
+        val x: Int,
+        val y: Int,
+        val toX: Int = x,
+        val toY: Int = y,
+    )
+
     private fun launch(app: String): Boolean {
+        if (virtualStage != null) return virtualStage.launchPackage(app)
         if (app.contains('.')) return service.launchPackage(app)
         return when (app.trim().lowercase()) {
             "settings", "设置" -> service.launchApp(IEncoShellService.APP_SETTINGS)
@@ -187,6 +258,26 @@ internal class MainScreenDevice(
         const val SCROLL_DISTANCE = 300
         const val SCREEN_CENTER = 500
     }
+}
+
+private fun ShellFrame.toObservation(): Observation {
+    val rawNodes = nodes.map(ShellNode::toRawNode)
+    val compressed = ElementCompressor.compress(rawNodes, width, height)
+    return Observation(
+        id = id,
+        elements = compressed.elements,
+        requiresTakeover = compressed.requiresTakeover,
+        rawNodes = rawNodes,
+        screenshot =
+            image?.let { bitmap ->
+                try {
+                    bitmap.toScreenshot()
+                } finally {
+                    bitmap.recycle()
+                }
+            },
+        packageName = packageName,
+    )
 }
 
 private fun ShellNode.toRawNode(): RawNode =

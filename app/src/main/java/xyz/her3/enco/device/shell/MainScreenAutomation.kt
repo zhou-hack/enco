@@ -4,7 +4,6 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.UiAutomation
 import android.graphics.Bitmap
 import android.graphics.Point
-import android.graphics.Rect
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
@@ -13,12 +12,22 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import xyz.her3.enco.BuildConfig
 import xyz.her3.enco.core.agent.GmailAction
 import xyz.her3.enco.core.protocol.encoJson
+import xyz.her3.enco.device.MAX_MAIN_SCREEN_NODE_DEPTH
+import xyz.her3.enco.device.containsEncoWindow
+import xyz.her3.enco.device.readMainScreenNodes
+import xyz.her3.enco.device.toMainScreenPreview
+import java.lang.reflect.InvocationTargetException
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
-internal class MainScreenAutomation {
+internal class MainScreenAutomation(
+    private val virtualScreen: ShellVirtualDisplay? = null,
+) {
+    private val displayId = virtualScreen?.display?.displayId ?: Display.DEFAULT_DISPLAY
+    private var launchedPackage: String? = null
+    private var retainedAutomation: UiAutomation? = null
     private var gmailReader: GmailScreenReader? = null
 
     fun observeGmail(): String? =
@@ -73,7 +82,7 @@ internal class MainScreenAutomation {
 
     @Suppress("DEPRECATION")
     private fun <T> useGmail(action: (UiAutomation, AccessibilityNodeInfo) -> T): T? =
-        useAutomation { automation ->
+        useAutomation(null) { automation ->
             val info = automation.serviceInfo
             info.flags = info.flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
             automation.serviceInfo = info
@@ -100,6 +109,7 @@ internal class MainScreenAutomation {
         val rotation: Int,
         val windowPackage: String?,
         val windowClass: String?,
+        val windowId: Int?,
     )
 
     private var frameId = 0L
@@ -147,7 +157,7 @@ internal class MainScreenAutomation {
 
     @Suppress("DEPRECATION")
     private fun <T> useSettingsRoot(action: (AccessibilityNodeInfo) -> T): T? =
-        useAutomation { automation ->
+        useAutomation(null) { automation ->
             val info = automation.serviceInfo
             info.flags = info.flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
             automation.serviceInfo = info
@@ -159,19 +169,22 @@ internal class MainScreenAutomation {
             }
         }
 
-    fun capture(): ScreenFrame =
-        useAutomation { automation ->
-            val snapshot = captureSnapshot(automation, includeNodes = false)
+    fun capture(): ScreenFrame? {
+        target = null
+        return useAutomation(null) { automation ->
+            val snapshot = captureSnapshot(automation, includeNodes = false) ?: return@useAutomation null
             ScreenFrame().apply {
                 id = ++frameId
                 image = snapshot.image
                 packageName = snapshot.target.windowPackage
             }
         }
+    }
 
-    fun observe(): ShellFrame =
-        useAutomation { automation ->
-            val snapshot = captureSnapshot(automation, includeNodes = true)
+    fun observe(): ShellFrame? {
+        target = null
+        return useAutomation(null) { automation ->
+            val snapshot = captureSnapshot(automation, includeNodes = true) ?: return@useAutomation null
             ShellFrame().apply {
                 id = ++frameId
                 image = snapshot.image
@@ -182,6 +195,7 @@ internal class MainScreenAutomation {
                 nodes = snapshot.nodes
             }
         }
+    }
 
     private data class Snapshot(
         val target: Target,
@@ -192,87 +206,67 @@ internal class MainScreenAutomation {
     private fun captureSnapshot(
         automation: UiAutomation,
         includeNodes: Boolean,
-    ): Snapshot {
-        target = null
+    ): Snapshot? {
+        val info = automation.serviceInfo
+        info.flags =
+            info.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+        automation.serviceInfo = info
         val current = awaitTarget(automation)
-        val nodes = if (includeNodes) readActiveWindow(automation, current) else emptyArray()
-        val bitmap = checkNotNull(automation.takeScreenshot()) { "主屏截图失败" }
+        if (current.windowPackage == null || current.windowPackage == BuildConfig.APPLICATION_ID ||
+            windows(automation).containsEncoWindow()
+        ) {
+            if (virtualScreen != null) Log.w("enco.device", "虚拟屏 $displayId 暂无可观察的目标窗口")
+            return null
+        }
+        val nodes = if (includeNodes) readActiveWindow(automation, current) ?: return null else emptyArray()
+        val bitmap = takeScreenshotWithRetry(automation)
+        if (bitmap == null) {
+            if (virtualScreen != null) Log.w("enco.device", "虚拟屏 $displayId 暂无图像帧")
+            return null
+        }
         try {
             val after = awaitTarget(automation)
             val screenshotRatio = bitmap.width.toFloat() / bitmap.height
             val displayRatio = current.size.x.toFloat() / current.size.y
-            check(current == after && abs(screenshotRatio - displayRatio) < 0.01f) {
-                "截图与主屏状态不一致：${bitmap.width}×${bitmap.height}，$current → $after"
+            if (current != after || abs(screenshotRatio - displayRatio) >= 0.01f || windows(automation).containsEncoWindow()) {
+                bitmap.recycle()
+                return null
             }
         } catch (error: Exception) {
             bitmap.recycle()
             throw error
         }
-        val preview = scalePreview(bitmap)
+        val preview = bitmap.toMainScreenPreview()
         target = current
         return Snapshot(current, preview, nodes)
+    }
+
+    private fun takeScreenshotWithRetry(automation: UiAutomation): Bitmap? {
+        // 页面切换期间系统可能暂时返回空截图，给合成器几次补齐帧的机会。
+        repeat(SCREENSHOT_ATTEMPTS) { attempt ->
+            val image = if (virtualScreen == null) automation.takeScreenshot() else virtualScreen.screenshot()
+            if (image != null) return image
+            if (attempt < SCREENSHOT_ATTEMPTS - 1) SystemClock.sleep(SCREENSHOT_RETRY_MS)
+        }
+        return null
     }
 
     @Suppress("DEPRECATION")
     private fun readActiveWindow(
         automation: UiAutomation,
         expected: Target,
-    ): Array<ShellNode> {
-        val root = checkNotNull(awaitRoot(automation)) { "无法读取主屏活动窗口" }
+    ): Array<ShellNode>? {
+        val root = awaitRoot(automation) ?: return null
         try {
-            check(root.packageName?.toString() == expected.windowPackage && root.className?.toString() == expected.windowClass) {
-                "主屏活动窗口与快照状态不一致"
+            if (root.windowId != expected.windowId ||
+                root.packageName?.toString() != expected.windowPackage ||
+                root.className?.toString() != expected.windowClass
+            ) {
+                return null
             }
-            val nodes = mutableListOf<ShellNode>()
-            appendNode(root, emptyList(), nodes)
-            return nodes.toTypedArray()
+            return root.readMainScreenNodes()
         } finally {
             root.recycle()
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun appendNode(
-        node: AccessibilityNodeInfo,
-        path: List<Int>,
-        nodes: MutableList<ShellNode>,
-    ) {
-        if (path.size > MAX_DEPTH || nodes.size >= MAX_NODES) return
-        val bounds = Rect()
-        node.getBoundsInScreen(bounds)
-        val actions = node.actionList
-        nodes.add(
-            ShellNode().apply {
-                nodePath = path.toIntArray()
-                left = bounds.left
-                top = bounds.top
-                right = bounds.right
-                bottom = bounds.bottom
-                packageName = node.packageName?.toString()
-                className = node.className?.toString()
-                text = if (node.isPassword) null else node.text?.toString()?.take(MAX_TEXT_LENGTH)
-                contentDescription = node.contentDescription?.toString()?.take(MAX_TEXT_LENGTH)
-                hintText = node.hintText?.toString()?.take(MAX_TEXT_LENGTH)
-                visible = node.isVisibleToUser
-                enabled = node.isEnabled
-                canTap = node.isClickable
-                canLongPress = node.isLongClickable
-                password = node.isPassword
-                canEdit = node.isEditable
-                canScrollForward =
-                    node.isScrollable && actions.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
-                canScrollBackward =
-                    node.isScrollable && actions.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
-            },
-        )
-        repeat(node.childCount) { index ->
-            if (nodes.size >= MAX_NODES) return
-            val child = node.getChild(index) ?: return@repeat
-            try {
-                appendNode(child, path + index, nodes)
-            } finally {
-                child.recycle()
-            }
         }
     }
 
@@ -296,7 +290,7 @@ internal class MainScreenAutomation {
         target = null
         if (id != frameId || expected == null) return false
 
-        return useAutomation { automation ->
+        return useAutomation(false) { automation ->
             val current = awaitTarget(automation)
             if (expected.windowPackage == null || expected != current) {
                 Log.i("enco.device", "主屏窗口已变化，取消触摸注入")
@@ -335,9 +329,18 @@ internal class MainScreenAutomation {
 
     fun pressKey(key: Int): Boolean {
         if (key !in ALLOWED_KEYS) return false
-        return useAutomation { automation ->
+        return useAutomation(false) { automation ->
             target = null
             injectKey(automation, key)
+        }
+    }
+
+    fun backOnFrame(id: Long): Boolean {
+        val expected = target
+        target = null
+        if (id != frameId || expected?.windowPackage == null) return false
+        return useAutomation(false) { automation ->
+            awaitTarget(automation) == expected && injectKey(automation, KeyEvent.KEYCODE_BACK)
         }
     }
 
@@ -346,9 +349,14 @@ internal class MainScreenAutomation {
         key: Int,
     ): Boolean {
         val time = SystemClock.uptimeMillis()
-        val down = KeyEvent(time, time, KeyEvent.ACTION_DOWN, key, 0).apply { source = InputDevice.SOURCE_KEYBOARD }
+        val down =
+            KeyEvent(time, time, KeyEvent.ACTION_DOWN, key, 0).apply {
+                source = InputDevice.SOURCE_KEYBOARD
+                targetDisplay(displayId)
+            }
         val pressed = automation.injectInputEvent(down, true)
-        return automation.injectInputEvent(KeyEvent.changeAction(down, KeyEvent.ACTION_UP), true) && pressed
+        val up = KeyEvent.changeAction(down, KeyEvent.ACTION_UP).apply { targetDisplay(displayId) }
+        return automation.injectInputEvent(up, true) && pressed
     }
 
     @Suppress("DEPRECATION")
@@ -360,7 +368,7 @@ internal class MainScreenAutomation {
         val expected = target
         target = null
         if (id != frameId || expected?.windowPackage != "com.tencent.mm") return false
-        return useAutomation { automation ->
+        return useAutomation(false) { automation ->
             if (awaitTarget(automation) != expected) return@useAutomation false
             val root = awaitRoot(automation) ?: return@useAutomation false
             val field =
@@ -382,7 +390,10 @@ internal class MainScreenAutomation {
 
     fun launchPackage(packageName: String): Boolean {
         target = null
-        return ShellAppLauncher.launchPackage(packageName)
+        virtualScreen?.clearFrame()
+        val launched = ShellAppLauncher.launchPackage(packageName, virtualScreen?.display?.displayId)
+        launchedPackage = packageName.takeIf { launched }
+        return launched
     }
 
     @Suppress("DEPRECATION")
@@ -390,23 +401,35 @@ internal class MainScreenAutomation {
         id: Long,
         path: IntArray,
         text: String,
+        submit: Boolean = false,
     ): Boolean {
         if (text.length !in 1..500 || text.any { it.isISOControl() && it != '\n' }) return false
         val expected = target
         target = null
-        if (id != frameId || expected?.windowPackage == null || path.size > MAX_DEPTH) return false
-        return useAutomation { automation ->
+        if (id != frameId || expected?.windowPackage == null || path.size > MAX_MAIN_SCREEN_NODE_DEPTH) return false
+        return useAutomation(false) { automation ->
             if (awaitTarget(automation) != expected) return@useAutomation false
             val root = awaitRoot(automation) ?: return@useAutomation false
             try {
-                if (root.packageName?.toString() != expected.windowPackage || root.className?.toString() != expected.windowClass) {
+                if (root.windowId != expected.windowId || root.packageName?.toString() != expected.windowPackage ||
+                    root.className?.toString() != expected.windowClass
+                ) {
                     return@useAutomation false
                 }
                 withNode(root, path.toList()) { node ->
                     if (!node.isVisibleToUser || !node.isEnabled || !node.isEditable || node.isPassword || !node.isFocused) {
                         return@withNode false
                     }
-                    pasteFromClipboard(automation, text, node, replaceExisting = true) { awaitTarget(automation) == expected }
+                    val pasted =
+                        pasteFromClipboard(automation, text, node, replaceExisting = true, displayId = displayId) {
+                            awaitTarget(automation) == expected
+                        }
+                    pasted && (
+                        !submit || (
+                            awaitTarget(automation) == expected && node.refresh() && node.isFocused &&
+                                !node.isPassword && node.text?.toString() == text && injectKey(automation, KeyEvent.KEYCODE_ENTER)
+                        )
+                    )
                 }
             } finally {
                 root.recycle()
@@ -439,65 +462,96 @@ internal class MainScreenAutomation {
         val root = awaitRoot(automation)
         val windowPackage = root?.packageName?.toString()
         val windowClass = root?.className?.toString()
+        val windowId = root?.windowId
         root?.recycle()
 
-        val displayManagerType = Class.forName("android.hardware.display.DisplayManagerGlobal")
-        val manager = displayManagerType.getMethod("getInstance").invoke(null)
         val display =
-            displayManagerType
-                .getMethod("getRealDisplay", Int::class.javaPrimitiveType)
-                .invoke(manager, Display.DEFAULT_DISPLAY) as Display
+            virtualScreen?.display ?: run {
+                val displayManagerType = Class.forName("android.hardware.display.DisplayManagerGlobal")
+                val manager = displayManagerType.getMethod("getInstance").invoke(null)
+                displayManagerType
+                    .getMethod("getRealDisplay", Int::class.javaPrimitiveType)
+                    .invoke(manager, Display.DEFAULT_DISPLAY) as Display
+            }
         val size = Point().also(display::getRealSize)
-        return Target(size, display.rotation, windowPackage, windowClass)
+        return Target(size, display.rotation, windowPackage, windowClass, windowId)
     }
 
     private fun awaitRoot(automation: UiAutomation): AccessibilityNodeInfo? {
         // UiAutomation 刚连接时，活动窗口可能还没同步。
         val deadline = SystemClock.uptimeMillis() + 500
-        var root = automation.rootInActiveWindow
+        var root = readRoot(automation)
         while (root == null && SystemClock.uptimeMillis() < deadline) {
             SystemClock.sleep(30)
-            root = automation.rootInActiveWindow
+            root = readRoot(automation)
         }
         return root
     }
 
-    private fun <T> useAutomation(action: (UiAutomation) -> T): T {
+    private fun windows(automation: UiAutomation) =
+        if (virtualScreen == null) automation.windows else automation.windowsOnAllDisplays[displayId].orEmpty()
+
+    @Suppress("DEPRECATION")
+    private fun readRoot(automation: UiAutomation): AccessibilityNodeInfo? {
+        if (virtualScreen == null) return automation.rootInActiveWindow
+        val root = windows(automation).firstOrNull()?.root ?: return null
+        if (root.packageName?.toString() == launchedPackage && launchedPackage != null) return root
+        root.recycle()
+        return null
+    }
+
+    private fun connectAutomation(): UiAutomation? {
         val connectionType = Class.forName("android.app.IUiAutomationConnection")
-        val connection = Class.forName("android.app.UiAutomationConnection").getConstructor().newInstance()
-        val automation =
-            UiAutomation::class.java
-                .getConstructor(Looper::class.java, connectionType)
-                .newInstance(Looper.getMainLooper(), connection)
+        val connectionConstructor = Class.forName("android.app.UiAutomationConnection").getConstructor()
+        val automationConstructor = UiAutomation::class.java.getConstructor(Looper::class.java, connectionType)
+        val connect = UiAutomation::class.java.getMethod("connect", Int::class.javaPrimitiveType)
+        repeat(AUTOMATION_CONNECT_ATTEMPTS) { attempt ->
+            val automation = automationConstructor.newInstance(Looper.getMainLooper(), connectionConstructor.newInstance())
+            try {
+                connect.invoke(automation, UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+                return automation
+            } catch (error: InvocationTargetException) {
+                val cause = error.targetException
+                if (cause !is IllegalStateException || cause.message?.contains("already registered") != true) throw error
+                // 另一个 UiAutomation 客户端释放连接后，系统才允许注册。
+                if (attempt < AUTOMATION_CONNECT_ATTEMPTS - 1) SystemClock.sleep(AUTOMATION_CONNECT_RETRY_MS)
+            }
+        }
+        Log.w("enco.device", "UiAutomation 正被占用，暂时无法读取或操作主屏")
+        return null
+    }
+
+    private fun <T> useAutomation(
+        unavailable: T,
+        action: (UiAutomation) -> T,
+    ): T {
         try {
-            UiAutomation::class.java
-                .getMethod("connect", Int::class.javaPrimitiveType)
-                .invoke(automation, UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
-            return action(automation)
+            val automation = retainedAutomation ?: connectAutomation() ?: return unavailable
+            if (virtualScreen != null) retainedAutomation = automation
+            try {
+                return action(automation)
+            } finally {
+                if (virtualScreen == null) disconnectAutomation(automation)
+            }
         } catch (error: Exception) {
+            retainedAutomation?.let(::disconnectAutomation)
+            retainedAutomation = null
             Log.w("enco.device", "主屏操作失败", error)
             throw IllegalStateException("主屏操作失败", error)
-        } finally {
-            try {
-                UiAutomation::class.java.getMethod("destroy").invoke(automation)
-            } catch (error: ReflectiveOperationException) {
-                Log.w("enco.device", "释放 UiAutomation 失败", error)
-            }
         }
     }
 
-    private fun scalePreview(bitmap: Bitmap): Bitmap {
-        val scale = PREVIEW_MAX_SIDE.toFloat() / maxOf(bitmap.width, bitmap.height)
-        if (scale >= 1) return bitmap
+    fun close() {
+        retainedAutomation?.let(::disconnectAutomation)
+        retainedAutomation = null
+        virtualScreen?.close()
+    }
+
+    private fun disconnectAutomation(automation: UiAutomation) {
         try {
-            return Bitmap.createScaledBitmap(
-                bitmap,
-                (bitmap.width * scale).roundToInt().coerceAtLeast(1),
-                (bitmap.height * scale).roundToInt().coerceAtLeast(1),
-                true,
-            )
-        } finally {
-            bitmap.recycle()
+            UiAutomation::class.java.getMethod("destroy").invoke(automation)
+        } catch (error: ReflectiveOperationException) {
+            Log.w("enco.device", "释放 UiAutomation 失败", error)
         }
     }
 
@@ -511,6 +565,7 @@ internal class MainScreenAutomation {
         val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0)
         try {
             event.source = InputDevice.SOURCE_TOUCHSCREEN
+            event.targetDisplay(displayId)
             return automation.injectInputEvent(event, true)
         } finally {
             event.recycle()
@@ -523,11 +578,11 @@ internal class MainScreenAutomation {
     ): Float = value * (size - 1) / 1000f
 
     private companion object {
-        const val PREVIEW_MAX_SIDE = 1280
-        const val MAX_DEPTH = 40
-        const val MAX_NODES = 600
-        const val MAX_TEXT_LENGTH = 120
         const val LONG_PRESS_MS = 600L
+        const val SCREENSHOT_ATTEMPTS = 3
+        const val SCREENSHOT_RETRY_MS = 160L
+        const val AUTOMATION_CONNECT_ATTEMPTS = 3
+        const val AUTOMATION_CONNECT_RETRY_MS = 450L
         const val SWIPE_STEPS = 12
         const val SWIPE_STEP_MS = 20L
         val ALLOWED_KEYS = setOf(KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_HOME, KeyEvent.KEYCODE_ENTER)

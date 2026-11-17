@@ -186,11 +186,14 @@ internal class PhoneTaskOverlay(
 
     val isVisible: Boolean get() = view.isAttachedToWindow && view.visibility == View.VISIBLE
 
+    fun captureBounds() = view.overlayBounds()
+
     private fun refreshVisibility() {
         if (!view.isAttachedToWindow) return
         val unlocked = power.isInteractive && !keyguard.isKeyguardLocked
         val show =
             status.message != R.string.phone_task_idle &&
+                !status.inChat &&
                 !dismissed &&
                 !capturing &&
                 unlocked &&

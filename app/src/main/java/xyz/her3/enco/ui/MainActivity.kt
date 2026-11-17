@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -37,6 +38,7 @@ import xyz.her3.enco.R
 import xyz.her3.enco.core.agent.PhoneTaskKind
 import xyz.her3.enco.core.agent.PhoneTaskPermission
 import xyz.her3.enco.core.agent.PhoneTaskRequest
+import xyz.her3.enco.core.api.StageKind
 import xyz.her3.enco.device.a11y.ScreenCaptureAccessibilityService
 import xyz.her3.enco.device.a11y.ScreenshotAccessibilityRecovery
 import xyz.her3.enco.device.overlay.PhoneTaskOverlayService
@@ -114,6 +116,7 @@ class MainActivity : ComponentActivity() {
                             onPhoneControl = { page = Page.PHONE },
                             task = task,
                             onStopPhoneTask = ::stopPhoneTask,
+                            onConfirmPhoneAction = PhoneTaskService::answerTap,
                         )
                     }
 
@@ -181,19 +184,25 @@ class MainActivity : ComponentActivity() {
                     } else {
                         PhoneTaskPermissionDialog(
                             body =
-                                stringResource(
-                                    when (request.kind) {
-                                        PhoneTaskKind.WECHAT_NAVIGATION -> R.string.phone_task_allow_vision
-                                        PhoneTaskKind.WECHAT_MESSAGE -> R.string.phone_task_allow_wechat_send
-                                        PhoneTaskKind.GMAIL_INBOX -> R.string.phone_task_allow_gmail
-                                        PhoneTaskKind.SETTINGS -> R.string.phone_task_allow_body
-                                    },
-                                    request.goal,
-                                ),
+                                if (request.kind == PhoneTaskKind.APP_CONTROL) {
+                                    stringResource(R.string.phone_task_allow_app, request.goal, request.apps.joinToString("、"))
+                                } else {
+                                    stringResource(
+                                        when (request.kind) {
+                                            PhoneTaskKind.WECHAT_NAVIGATION -> R.string.phone_task_allow_vision
+                                            PhoneTaskKind.WECHAT_MESSAGE -> R.string.phone_task_allow_wechat_send
+                                            PhoneTaskKind.GMAIL_INBOX -> R.string.phone_task_allow_gmail
+                                            PhoneTaskKind.SETTINGS -> R.string.phone_task_allow_body
+                                            PhoneTaskKind.APP_CONTROL -> R.string.phone_task_allow_app
+                                        },
+                                        request.goal,
+                                    )
+                                },
+                            canSelectVirtual = request.kind == PhoneTaskKind.APP_CONTROL && Build.VERSION.SDK_INT >= 34,
                             onEnableOverlay = if (overlayAllowed) null else ::openOverlaySettings,
                             onCancel = { chat.declinePhoneRequest() },
-                            onAllow = { permission ->
-                                val approved = ApprovedTask(request, permission)
+                            onAllow = { permission, stage ->
+                                val approved = ApprovedTask(request, permission, stage)
                                 if (ShizukuConnection.status.value == ShizukuStatus.CONNECTED) {
                                     runTask(approved)
                                 } else {
@@ -206,7 +215,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
-                when (val review = task.review) {
+                when (val review = task.review.takeUnless { task.inChat }) {
                     is PhoneTaskReview.Send -> {
                         PhoneTaskDialog(
                             title = stringResource(R.string.phone_task_confirm_send),
@@ -235,6 +244,21 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
+                    is PhoneTaskReview.AppAction -> {
+                        PhoneTaskDialog(
+                            title = stringResource(R.string.phone_task_app_review),
+                            body = review.body,
+                            confirmLabel = R.string.phone_task_app_allow_action,
+                            onCancel = { PhoneTaskService.answerTap(false) },
+                            onConfirm = {
+                                moveTaskToBack(true)
+                                PhoneTaskService.answerTap(true)
+                            },
+                            preview = review.preview,
+                            tap = review.point,
+                        )
+                    }
+
                     null -> {}
                 }
             }
@@ -248,13 +272,15 @@ class MainActivity : ComponentActivity() {
         val (kind, goal) = approved.request
         try {
             stopService(Intent(this, ScreenControlService::class.java))
-            PhoneTaskOverlayService.startIfAllowed(this)
+            if (approved.stage == StageKind.MAIN) PhoneTaskOverlayService.startIfAllowed(this)
             startForegroundService(
                 Intent(this, PhoneTaskService::class.java)
                     .putExtra(PhoneTaskService.TASK_ID, taskId)
                     .putExtra(PhoneTaskService.GOAL, goal)
                     .putExtra(PhoneTaskService.KIND, kind.name)
-                    .putExtra(PhoneTaskService.PERMISSION, approved.permission.name),
+                    .putStringArrayListExtra(PhoneTaskService.APPS, ArrayList(approved.request.apps))
+                    .putExtra(PhoneTaskService.PERMISSION, approved.permission.name)
+                    .putExtra(PhoneTaskService.STAGE, approved.stage.name),
             )
             return true
         } catch (_: RuntimeException) {
@@ -269,6 +295,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openScreenControl() {
+        if (PhoneTaskService.status.value.let { it.inChat && it.running }) return
         try {
             if (Settings.canDrawOverlays(this)) {
                 startForegroundService(Intent(this, ScreenControlService::class.java))
@@ -280,6 +307,17 @@ class MainActivity : ComponentActivity() {
             Log.w("enco.device", "无法打开主屏操控", error)
             Toast.makeText(this, R.string.screen_control_open_failed, Toast.LENGTH_LONG).show()
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        visibleActivityCount++
+        windowVisits++
+    }
+
+    override fun onStop() {
+        visibleActivityCount--
+        super.onStop()
     }
 
     override fun onResume() {
@@ -394,6 +432,7 @@ class MainActivity : ComponentActivity() {
     private data class ApprovedTask(
         val request: PhoneTaskRequest,
         val permission: PhoneTaskPermission,
+        val stage: StageKind,
     ) : java.io.Serializable
 
     companion object {
@@ -402,6 +441,10 @@ class MainActivity : ComponentActivity() {
         private const val SCREENSHOT_CHANNEL = "screenshot_chat"
         private const val SCREENSHOT_NOTIFICATION = 4
         private var pendingScreenshot: Pair<String, Bitmap>? = null
+        private var visibleActivityCount = 0
+        internal val hasVisibleWindow: Boolean get() = visibleActivityCount > 0
+        internal var windowVisits = 0
+            private set
 
         internal fun showScreenshot(
             context: Context,

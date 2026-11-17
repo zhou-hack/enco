@@ -18,30 +18,46 @@ import xyz.her3.enco.device.a11y.ScreenCaptureAccessibilityService
 import xyz.her3.enco.device.overlay.PhoneTaskOverlayService
 import xyz.her3.enco.device.shizuku.ShizukuConnection
 import xyz.her3.enco.device.shizuku.ShizukuStatus
+import xyz.her3.enco.ui.MainActivity
 import java.io.ByteArrayOutputStream
 import kotlin.math.roundToInt
 
 internal object ScreenCapture {
+    class OwnWindowException : IllegalStateException()
+
     suspend fun capture(context: Context): Bitmap =
         PhoneTaskOverlayService.withoutOverlay {
             check(context.getSystemService(PowerManager::class.java).isInteractive)
             check(!context.getSystemService(KeyguardManager::class.java).isKeyguardLocked)
-            if (ShizukuConnection.status.value == ShizukuStatus.CONNECTED) {
-                try {
-                    val image = ShizukuConnection.withScreenService { checkNotNull(it.captureScreen().image) }
-                    Log.i("enco.device", "主屏截图成功（Shizuku）")
-                    return@withoutOverlay image
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    Log.w("enco.device", "Shizuku 截图失败，尝试无障碍截图", error)
-                }
+            if (MainActivity.hasVisibleWindow) throw OwnWindowException()
+            val windowVisits = MainActivity.windowVisits
+            val image = captureDisplay()
+            if (MainActivity.hasVisibleWindow || MainActivity.windowVisits != windowVisits) {
+                image.recycle()
+                throw OwnWindowException()
             }
-            val service = checkNotNull(ScreenCaptureAccessibilityService.service.value) { "无障碍截图服务未连接" }
-            val image = checkNotNull(withTimeoutOrNull(4_000) { service.capture() }) { "无障碍截图超时" }
-            Log.i("enco.device", "主屏截图成功（无障碍）")
             image
         }
+
+    private suspend fun captureDisplay(): Bitmap {
+        if (ShizukuConnection.status.value == ShizukuStatus.CONNECTED) {
+            try {
+                val image = ShizukuConnection.withScreenService { it.captureScreen()?.image }
+                if (image != null) {
+                    Log.i("enco.device", "主屏截图成功（Shizuku）")
+                    return image
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w("enco.device", "Shizuku 截图失败，尝试无障碍截图", error)
+            }
+        }
+        val service = checkNotNull(ScreenCaptureAccessibilityService.service.value) { "无障碍截图服务未连接" }
+        val image = checkNotNull(withTimeoutOrNull(4_000) { service.capture() }) { "无障碍截图超时" }
+        Log.i("enco.device", "主屏截图成功（无障碍）")
+        return image
+    }
 
     suspend fun saveToGallery(
         context: Context,

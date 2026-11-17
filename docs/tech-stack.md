@@ -132,7 +132,7 @@ AGP 9 起默认开启内置 Kotlin，AI 很容易按旧教程写错，务必注�
 | API Key 加密 | Android Keystore + `javax.crypto`（AES-GCM） | 不用已被弃用的 `androidx.security:security-crypto` |
 | 语音识别 | `android.speech.SpeechRecognizer` | 手机没有系统识别服务时，退回模型服务商的 `/audio/transcriptions` |
 | 语音播报 | `android.speech.tts.TextToSpeech` | |
-| 截图（无障碍） | `AccessibilityService.takeScreenshot` | 备用后端 |
+| 主屏观察（无障碍） | `AccessibilityService.takeScreenshot`、`rootInActiveWindow` | 通用任务的只读观察 |
 | 截图（Shizuku） | `UiAutomation.takeScreenshot`；虚拟屏用 `ImageReader` | 主后端 |
 | 标注截图 | `android.graphics.Canvas` | 坐标由 `agent-core` 算好，`app` 负责画框和编号 |
 | 悬浮窗 | `WindowManager` + `ComposeView` | 需要给 `ComposeView` 设置 Lifecycle、SavedState、ViewModelStore 的 Owner，否则会崩溃 |

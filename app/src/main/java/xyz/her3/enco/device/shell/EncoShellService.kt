@@ -4,8 +4,11 @@ import android.content.Context
 import android.os.Binder
 import android.os.IBinder
 import android.os.Process
+import android.os.RemoteException
+import android.util.Log
 import android.view.KeyEvent
 import org.lsposed.hiddenapibypass.HiddenApiBypass
+import xyz.her3.enco.BuildConfig
 import kotlin.system.exitProcess
 
 class EncoShellService(
@@ -16,11 +19,12 @@ class EncoShellService(
     }
 
     private val screen = MainScreenAutomation()
+    private var virtualStage: VirtualStage? = null
     private val screenshotRecovery = ScreenshotClientRecovery(context, ::reconnectScreenshotAccessibility)
 
     override fun getProcessUid(): Int = Process.myUid()
 
-    override fun captureScreen(): ScreenFrame = runAsService { screen.capture() }
+    override fun captureScreen(): ScreenFrame? = runAsService { screen.capture() }
 
     override fun tap(
         frameId: Long,
@@ -76,7 +80,7 @@ class EncoShellService(
         screenshotRecovery.watch(client)
     }
 
-    override fun observeMainScreen(): ShellFrame = runAsService { screen.observe() }
+    override fun observeMainScreen(): ShellFrame? = runAsService { screen.observe() }
 
     override fun longPress(
         frameId: Long,
@@ -94,6 +98,117 @@ class EncoShellService(
         text: String,
     ): Boolean = runAsService { screen.setText(frameId, path, text) }
 
+    override fun submitMainScreenText(
+        frameId: Long,
+        path: IntArray,
+        text: String,
+    ): Boolean = runAsService { screen.setText(frameId, path, text, submit = true) }
+
+    override fun backOnMainScreen(frameId: Long): Boolean = runAsService { screen.backOnFrame(frameId) }
+
+    override fun openVirtualStage(
+        owner: IBinder,
+        packages: Array<String>,
+    ): IEncoVirtualStage? {
+        enforceEncoCaller()
+        if (packages.size !in 1..6 || packages.any { it == BuildConfig.APPLICATION_ID || !PACKAGE.matches(it) }) return null
+        return runAsService {
+            if (virtualStage != null) return@runAsService null
+            val display =
+                try {
+                    ShellVirtualDisplay.open(context)
+                } catch (error: Exception) {
+                    Log.w("enco.device", "无法创建隔离虚拟屏", error)
+                    null
+                } ?: return@runAsService null
+            val stage = VirtualStage(owner, display, packages.toSet())
+            try {
+                owner.linkToDeath(stage, 0)
+            } catch (error: RemoteException) {
+                display.close()
+                Log.w("enco.device", "虚拟屏请求已断开", error)
+                return@runAsService null
+            }
+            virtualStage = stage
+            Log.i("enco.device", "虚拟屏已创建，显示 ${display.display.displayId}")
+            stage
+        }
+    }
+
+    private inner class VirtualStage(
+        private val owner: IBinder,
+        display: ShellVirtualDisplay,
+        private val packages: Set<String>,
+    ) : IEncoVirtualStage.Stub(),
+        IBinder.DeathRecipient {
+        private val id = display.display.displayId
+        private val device = MainScreenAutomation(display)
+
+        override fun getDisplayId(): Int = use(-1) { id }
+
+        override fun launchPackage(packageName: String): Boolean =
+            use(false) { packageName in packages && device.launchPackage(packageName) }
+
+        override fun observe(): ShellFrame? = use(null) { device.observe() }
+
+        override fun tap(
+            frameId: Long,
+            x: Int,
+            y: Int,
+        ): Boolean = use(false) { device.touch(frameId, x, y, x, y, swipe = false) }
+
+        override fun longPress(
+            frameId: Long,
+            x: Int,
+            y: Int,
+        ): Boolean = use(false) { device.longPress(frameId, x, y) }
+
+        override fun swipe(
+            frameId: Long,
+            fromX: Int,
+            fromY: Int,
+            toX: Int,
+            toY: Int,
+        ): Boolean = use(false) { device.touch(frameId, fromX, fromY, toX, toY, swipe = true) }
+
+        override fun setText(
+            frameId: Long,
+            path: IntArray,
+            text: String,
+            submit: Boolean,
+        ): Boolean = use(false) { device.setText(frameId, path, text, submit) }
+
+        override fun back(frameId: Long): Boolean = use(false) { device.backOnFrame(frameId) }
+
+        override fun close() {
+            enforceEncoCaller()
+            closeStage()
+        }
+
+        override fun binderDied() = closeStage()
+
+        private fun closeStage() =
+            runAsService {
+                if (virtualStage !== this) return@runAsService
+                virtualStage = null
+                owner.unlinkToDeath(this, 0)
+                device.close()
+                Log.i("enco.device", "虚拟屏已释放，显示 $id")
+            }
+
+        private fun <T> use(
+            unavailable: T,
+            action: () -> T,
+        ): T {
+            enforceEncoCaller()
+            return runAsService { if (virtualStage === this) action() else unavailable }
+        }
+    }
+
+    private fun enforceEncoCaller() {
+        if (Binder.getCallingUid() != context.applicationInfo.uid) throw SecurityException("该入口只允许 enco 调用")
+    }
+
     @Synchronized
     private fun <T> runAsService(action: () -> T): T {
         val identity = Binder.clearCallingIdentity()
@@ -102,5 +217,9 @@ class EncoShellService(
         } finally {
             Binder.restoreCallingIdentity(identity)
         }
+    }
+
+    private companion object {
+        val PACKAGE = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")
     }
 }
