@@ -4,6 +4,7 @@
 
 ### 2026-11-17
 
+- `feat(agent): Gmail 支持按标题统计与软步数预算`
 - `docs(test): 记录 VPN 接通后的 Gmail 真机复测`
 - `docs(test): 记录全量检查与 Gmail 真机回归`
 - `fix(agent): 到达 WLAN 页面后立即核验并完成`

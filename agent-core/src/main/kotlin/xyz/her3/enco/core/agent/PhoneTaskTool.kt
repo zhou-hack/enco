@@ -74,11 +74,21 @@ object PhoneTaskTool {
         val goal = (input["goal"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim() ?: return null
         if (!validGoal(goal)) return null
         val explicitGoal = userText.trim()
-        return if (kind == PhoneTaskKind.SETTINGS && validGoal(explicitGoal) && SettingsPage.fromGoal(explicitGoal) != null) {
-            PhoneTaskRequest(kind, explicitGoal)
-        } else {
-            PhoneTaskRequest(kind, goal)
-        }
+        val taskGoal =
+            when {
+                kind == PhoneTaskKind.SETTINGS && validGoal(explicitGoal) && SettingsPage.fromGoal(explicitGoal) != null -> {
+                    explicitGoal
+                }
+
+                kind == PhoneTaskKind.GMAIL_INBOX && gmailTitlesOnly(explicitGoal) && !gmailTitlesOnly(goal) -> {
+                    "$goal\n只看邮件标题。".takeIf(::validGoal) ?: goal
+                }
+
+                else -> {
+                    goal
+                }
+            }
+        return PhoneTaskRequest(kind, taskGoal)
     }
 
     fun validGoal(goal: String): Boolean =

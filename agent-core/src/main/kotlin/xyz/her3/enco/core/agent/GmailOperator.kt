@@ -1,13 +1,17 @@
 package xyz.her3.enco.core.agent
 
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import xyz.her3.enco.core.api.Action
 import xyz.her3.enco.core.protocol.encoJson
 import xyz.her3.enco.core.protocol.parseAction
@@ -35,6 +39,7 @@ data class GmailControl(
     val label: String,
     val action: GmailAction,
     val subject: String? = null,
+    val listDate: String? = null,
 )
 
 @Serializable
@@ -50,7 +55,7 @@ class GmailOperator {
         onStep: (Int) -> Unit = {},
         settle: suspend () -> Unit = { delay(700) },
     ): TaskResult {
-        val history = mutableListOf<JsonObject>()
+        val history = ArrayDeque<JsonObject>()
         var observedMail = false
         var searched = false
         var openedFrom: String? = null
@@ -59,19 +64,24 @@ class GmailOperator {
         var messageId: String? = null
         val messageText = linkedSetOf<String>()
         val messageHeader = linkedSetOf<String>()
-        val needsSearch = searchGoal.containsMatchIn(goal)
-        val needsBody = bodyGoal.containsMatchIn(goal)
+        val titleScan = if (gmailTitlesOnly(goal)) GmailTitleScan(goal, answer) else null
+        val needsSearch = titleScan != null || searchGoal.containsMatchIn(goal)
+        val needsBody = titleScan == null && bodyGoal.containsMatchIn(goal)
         var unavailable = 0
         var unchanged = 0
         var previous: GmailScreen? = null
         var feedback = ""
-        repeat(20) { step ->
-            onStep(step + 1)
+        val visitedScreens = mutableSetOf<Int>()
+        var repeatedAfterBudget = 0
+        var step = 0
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            onStep(++step)
             val screen = observe()?.let { encoJson.decodeFromString<GmailScreen>(it) }
             if (screen == null || (screen.controls.isEmpty() && screen.screenText.isEmpty() && screen.messageBodies.isEmpty())) {
-                if (++unavailable >= 3) return TaskResult.ScreenUnavailable
+                if (++unavailable >= 3) return titleScan?.partial() ?: TaskResult.ScreenUnavailable
                 settle()
-                return@repeat
+                continue
             }
             unavailable = 0
             observedMail = observedMail || screen.hasMailResults || screen.messageBodies.isNotEmpty()
@@ -101,21 +111,54 @@ class GmailOperator {
             }
             unchanged =
                 if (previous?.copy(id = screen.id) == screen) unchanged + 1 else 0
-            if (unchanged >= 4) return TaskResult.Stalled
+            val newScreen = visitedScreens.add(screen.copy(id = 0).hashCode())
+            repeatedAfterBudget = if (step > SOFT_STEP_LIMIT && !newScreen) repeatedAfterBudget + 1 else 0
+            if (unchanged >= 4 || repeatedAfterBudget >= 3) {
+                return titleScan?.partial() ?: TaskResult.Stalled
+            }
             previous = screen
             if (screen.inConversation && openedFrom == null) {
                 val back = screen.controls.firstOrNull { it.action == GmailAction.BACK }
                 if (back != null) {
                     if (execute(screen.id, back.id, null)) feedback = "已请求返回列表，请从本次任务重新选择邮件。"
                     settle()
-                    return@repeat
+                    continue
                 }
             }
+            if (titleScan != null && searched && !screen.inConversation &&
+                screen.controls.none { it.action == GmailAction.SEARCH }
+            ) {
+                val rows = screen.controls.filter { it.action == GmailAction.OPEN_MESSAGE && it.subject != null }
+                if (rows.isNotEmpty()) {
+                    titleScan.record(rows)
+                    val nextPage = screen.controls.firstOrNull { it.action == GmailAction.SCROLL_FORWARD }
+                    if (nextPage == null) return titleScan.complete()
+                    execute(screen.id, nextPage.id, null)
+                    settle()
+                    continue
+                }
+                if (screen.screenText.any { it.substringAfter('：').trim() in emptySearchLabels }) {
+                    return titleScan.complete()
+                }
+            }
+            val screenForModel =
+                if (titleScan == null) {
+                    screen.copy(messageBodies = emptyList())
+                } else {
+                    screen.copy(
+                        controls = screen.controls.filter { it.action != GmailAction.OPEN_MESSAGE },
+                        screenText = screen.screenText.filterNot { it.startsWith("会话：") },
+                        subject = null,
+                        messageBodies = emptyList(),
+                    )
+                }
             val input =
                 buildJsonObject {
                     put("goal", goal)
-                    put("previous_steps", JsonArray(history.takeLast(8)))
-                    put("screen_data", encoJson.encodeToJsonElement(GmailScreen.serializer(), screen.copy(messageBodies = emptyList())))
+                    put("previous_steps", JsonArray(history))
+                    put("screen_data", encoJson.encodeToJsonElement(GmailScreen.serializer(), screenForModel))
+                    put("title_scan", titleScan != null)
+                    put("over_step_budget", step > SOFT_STEP_LIMIT)
                     put("selected_message", openedFrom)
                     put("search_pending", needsSearch && !searched)
                     put("body_ready", subjectVerified && body?.id == messageId && messageText.isNotEmpty())
@@ -127,7 +170,7 @@ class GmailOperator {
                     if (!action.success) return TaskResult.Finished(false, action.summary)
                     val hasVerifiedBody = subjectVerified && body != null && body.id == messageId && messageText.isNotEmpty()
                     val enough =
-                        observedMail &&
+                        titleScan == null && observedMail &&
                             (!needsSearch || searched) &&
                             (!needsBody || hasVerifiedBody)
                     if (enough) {
@@ -143,7 +186,7 @@ class GmailOperator {
                         return if (result.isBlank()) TaskResult.InvalidReply else TaskResult.Finished(true, result)
                     }
                     feedback = "还未实际完成相关搜索或读到正文，请继续查看 Gmail。"
-                    return@repeat
+                    continue
                 }
 
                 Action.TakeOver -> {
@@ -152,7 +195,7 @@ class GmailOperator {
 
                 is Action.Wait -> {
                     settle()
-                    return@repeat
+                    continue
                 }
 
                 else -> {
@@ -168,11 +211,12 @@ class GmailOperator {
             val search = (action as? Action.Type)?.text
             val valid =
                 control != null && (search != null) == (control.action == GmailAction.SEARCH) &&
-                    (control.action != GmailAction.OPEN_MESSAGE || !needsSearch || searched) &&
+                    (control.action != GmailAction.OPEN_MESSAGE || (titleScan == null && (!needsSearch || searched))) &&
                     (search == null || (search.length <= 160 && search.none(Char::isISOControl)))
             val applied = valid && execute(screen.id, target, search)
             if (applied && search != null) {
                 searched = true
+                titleScan?.clear()
                 openedFrom = null
                 expectedSubject = null
                 subjectVerified = false
@@ -188,6 +232,7 @@ class GmailOperator {
                 messageText.clear()
                 messageHeader.clear()
             }
+            if (history.size == 8) history.removeFirst()
             history +=
                 buildJsonObject {
                     put("control", control?.label)
@@ -197,7 +242,6 @@ class GmailOperator {
             feedback = if (applied) "上一步已执行，观察新页面核验。" else "动作未执行，请从新页面给出的控件重新选择。"
             settle()
         }
-        return TaskResult.StepLimit
     }
 
     private suspend fun decideAction(
@@ -216,6 +260,8 @@ class GmailOperator {
     }
 
     private companion object {
+        const val SOFT_STEP_LIMIT = 20
+
         fun subjectMatches(
             header: String,
             subject: String?,
@@ -227,5 +273,70 @@ class GmailOperator {
             listOf("subject_and_folder_view：", "sender_name：", "upper_date：", "details_from：", "sender_email：", "details_date：")
         val searchGoal = Regex("查找|找一下|找到|搜[索尋]|发来|發來|寄來|寄来|from\\s*:|sent by|search|find", RegexOption.IGNORE_CASE)
         val bodyGoal = Regex("总结|總結|概括|摘要|正文|内[容文]|內[容文]|summari[sz]e|summary|body", RegexOption.IGNORE_CASE)
+        val emptySearchLabels = setOf("No results", "No results found", "沒有搜尋結果", "找不到搜尋結果", "未找到结果", "无搜索结果")
+    }
+}
+
+internal fun gmailTitlesOnly(goal: String): Boolean = gmailTitleDirective.containsMatchIn(goal)
+
+private val gmailTitleDirective =
+    Regex(
+        "只(?:看|读|讀|按|用|根据|根據|核对|核對|统计|統計).{0,10}(?:标题|標題|主题|主旨)|" +
+            "(?:看|读|讀)(?:邮件|郵件)?(?:的)?(?:标题|標題|主题|主旨)就|subjects? only",
+        RegexOption.IGNORE_CASE,
+    )
+
+private class GmailTitleScan(
+    private val goal: String,
+    private val answer: suspend (String, String) -> String,
+) {
+    private val occurrences = linkedMapOf<GmailTitleRow, Int>()
+
+    fun clear() = occurrences.clear()
+
+    fun record(controls: List<GmailControl>) {
+        val page =
+            controls.mapNotNull { control ->
+                val title = control.subject ?: return@mapNotNull null
+                if (control.listDate?.isBlank() == true) return@mapNotNull null
+                GmailTitleRow(title, control.label)
+            }
+        for ((row, count) in page.groupingBy { it }.eachCount()) {
+            // 相邻画面可能只露出半行。取同时可见的最大次数，避免把翻页重叠计入总数。
+            occurrences[row] = maxOf(count, occurrences[row] ?: 0)
+        }
+    }
+
+    suspend fun partial(): TaskResult? = if (occurrences.isEmpty()) null else summarize(complete = false)
+
+    suspend fun complete(): TaskResult = summarize(complete = true)
+
+    private suspend fun summarize(complete: Boolean): TaskResult {
+        val (omitted, visible) = occurrences.entries.partition { it.key.title.matches(numericTitle) }
+        val input =
+            buildJsonObject {
+                put("goal", goal)
+                put("complete", complete)
+                put("row_count", occurrences.values.sum())
+                put("omitted_title_count", omitted.sumOf { it.value })
+                putJsonArray("titles") {
+                    for ((row, count) in visible) {
+                        repeat(count) { add(encoJson.encodeToJsonElement(GmailTitleRow.serializer(), row)) }
+                    }
+                }
+            }
+        val result = answer(titleAnswerPrompt, input.toString()).trim()
+        return if (result.isBlank()) TaskResult.InvalidReply else TaskResult.Finished(complete, result)
+    }
+
+    @Serializable
+    private data class GmailTitleRow(
+        val title: String,
+        val listLabel: String,
+    )
+
+    private companion object {
+        val numericTitle = Regex("[\\d\\s-]{4,12}")
+        val titleAnswerPrompt = checkNotNull(GmailTitleScan::class.java.getResource("/prompts/gmail-title-answer.md")).readText()
     }
 }

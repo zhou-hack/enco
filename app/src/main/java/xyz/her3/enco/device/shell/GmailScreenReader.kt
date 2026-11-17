@@ -46,7 +46,7 @@ internal class GmailScreenReader(
                     emptyList()
                 } else {
                     controls.mapIndexed { index, entry ->
-                        GmailControl(index + 1, entry.label, entry.action, entry.subject)
+                        GmailControl(index + 1, entry.label, entry.action, entry.subject, entry.listDate)
                     }
                 },
                 text.toList(),
@@ -102,7 +102,7 @@ internal class GmailScreenReader(
                         text += label
                         rowsRead = true
                         if (parent?.isClickable == true && path.isNotEmpty()) {
-                            add(parent, path.dropLast(1), label, GmailAction.OPEN_MESSAGE, redact(fullSubject))
+                            add(parent, path.dropLast(1), label, GmailAction.OPEN_MESSAGE, redact(fullSubject), date)
                         }
                     } finally {
                         parent?.recycle()
@@ -253,10 +253,11 @@ internal class GmailScreenReader(
         label: String,
         action: GmailAction,
         subject: String? = null,
+        listDate: String? = null,
     ) {
         if (!node.isEnabled || !node.isVisibleToUser || controls.size >= 55) return
         val bounds = Rect().also(node::getBoundsInScreen)
-        controls += Entry(path, node.viewIdResourceName, node.className?.toString(), bounds, label, action, subject)
+        controls += Entry(path, node.viewIdResourceName, node.className?.toString(), bounds, label, action, subject, listDate)
     }
 
     private fun field(
@@ -306,6 +307,7 @@ internal class GmailScreenReader(
         val label: String,
         val action: GmailAction,
         val subject: String?,
+        val listDate: String?,
     )
 
     companion object {

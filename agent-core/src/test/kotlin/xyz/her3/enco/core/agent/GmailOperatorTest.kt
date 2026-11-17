@@ -9,6 +9,49 @@ import xyz.her3.enco.core.protocol.encoJson
 
 class GmailOperatorTest {
     @Test
+    fun collectsTitleOnlyResultsPastTheSoftBudgetWithoutOpeningMail() =
+        runBlocking {
+            val search = GmailScreen(1, listOf(GmailControl(1, "搜索", GmailAction.SEARCH)), emptyList())
+            val screens = ArrayDeque(listOf(search))
+            repeat(22) { page ->
+                val rows =
+                    (page..page + 1).mapIndexed { index, number ->
+                        GmailControl(index + 1, "结果 $number", GmailAction.OPEN_MESSAGE, "收据 $number")
+                    }
+                val scroll = if (page == 21) emptyList() else listOf(GmailControl(3, "向下滚动", GmailAction.SCROLL_FORWARD))
+                val clipped = GmailControl(4, "裁切中的结果", GmailAction.OPEN_MESSAGE, "收据 22", listDate = "")
+                val numeric = GmailControl(5, "数值标题 8392", GmailAction.OPEN_MESSAGE, "8392")
+                screens += GmailScreen(page + 2L, rows + scroll + clipped + numeric, emptyList(), hasMailResults = true)
+            }
+            var actions = 0
+            val result =
+                GmailOperator().run(
+                    goal = "搜索订单，只看邮件标题",
+                    observe = { encoJson.encodeToString(screens.removeFirst()) },
+                    execute = { _, target, query ->
+                        assertEquals(if (actions++ == 0) 1 else 3, target)
+                        if (target == 1) assertEquals("from:example.org", query)
+                        true
+                    },
+                    decide = { _, input ->
+                        assertTrue(input.contains("\"title_scan\":true"))
+                        """{"action":"type","target":1,"text":"from:example.org"}"""
+                    },
+                    answer = { _, input ->
+                        assertTrue(input.contains("\"complete\":true"))
+                        assertTrue(input.contains("\"row_count\":24"))
+                        assertTrue(input.contains("\"omitted_title_count\":1"))
+                        assertFalse(input.contains("8392"))
+                        assertTrue(input.contains("收据 22"))
+                        "23 封收据"
+                    },
+                    settle = {},
+                )
+            assertEquals(22, actions)
+            assertEquals(TaskResult.Finished(true, "23 封收据"), result)
+        }
+
+    @Test
     fun leavesRestoredConversationAndSearchesBeforeOpeningResult() =
         runBlocking {
             val back = GmailControl(1, "返回上一页", GmailAction.BACK)
