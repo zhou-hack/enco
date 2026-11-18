@@ -198,4 +198,16 @@
     <string name="campus_card_deleted">已删除卡片</string>
     <string name="campus_card_restored">已恢复卡片</string>
     <string name="campus_undo">撤销</string>
+    <string name="campus_card_write_failed">保存卡片状态失败，请重试。</string>
+    <string name="campus_chat_save">保存到看板</string>
+    <string name="campus_chat_saved">已保存到看板</string>
+    <string name="campus_checklist_progress">完成 %1$d/%2$d 项</string>
+    <string name="campus_countdown_remaining">还有 %1$d 天</string>
+    <string name="campus_countdown_today">就是今天</string>
+    <string name="campus_countdown_passed">已过 %1$d 天</string>
+    <string name="campus_goal_percent">%1$d%%</string>
+    <string name="campus_goal_amount">%1$s / %2$s %3$s</string>
+    <string name="campus_step_done">已完成</string>
+    <string name="campus_step_active">进行中</string>
+    <string name="campus_step_planned">计划中</string>
 </resources>

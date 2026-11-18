@@ -7,4 +7,15 @@
 
 新增必须有 title。detail、date、time 都可以省略。修改只提交用户要变更的字段。需要取消日期或时间时将对应字段设为 null；取消详情时设为 ""。用 today 和 time_zone 解释「今天」「下周一」等相对日期，date 用 yyyy-MM-dd，time 用 24 小时制 HH:mm；没有明确日期或时段就不猜，日期缺失时不设 time。「早上」「下午」「晚上」没有指定钟点时，可以把时段信息写入详情，不假定具体钟点。
 
+卡片可在 fields 中带一个 content 对象。根据实际数据选择类型和字段。普通事项不带 content：
+
+- 清单 `{"type":"checklist","items":[{"label":"打印实验讲义","done":false}]}`
+- 倒计时 `{"type":"countdown"}`，必须在 fields 中另填 date。
+- 对比表 `{"type":"comparison","columns":["A","B"],"rows":[{"label":"通勤","values":["15分钟","30分钟"]}]}`
+- 柱状图 `{"type":"bar_chart","unit":"小时","points":[{"label":"周一","value":3.5}]}`
+- 目标进度 `{"type":"goal","current":18,"target":50,"unit":"本"}`
+- 时间线 `{"type":"timeline","steps":[{"label":"调研","detail":"第1周","state":"done"},{"label":"开发","state":"active"},{"label":"发布","state":"planned"}]}`
+
+修改 content 时提交完整的新 content 对象并保留未提到的数据，转为普通事项可传 content: null。对比表每行数值数量应等于列数。数据、日期和状态以用户提供的信息为准。
+
 修改和删除要求唯一匹配用户指明的现有卡片，原样复制其 ID。目标重名、只有近似匹配、找不到目标、有多条操作，或指令与看板无关时，返回一句简短澄清，不选第一个目标，不用新增代替修改。用户必须明确要求删除才能返回 delete。若收到 previous_instruction 和 previous_question，只有当本轮 instruction 是对该澄清的回答时才使用它们；清楚的新指令独立处理。

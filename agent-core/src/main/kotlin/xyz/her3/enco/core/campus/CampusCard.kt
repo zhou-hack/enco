@@ -12,6 +12,7 @@ data class CampusCard(
     val detail: String = "",
     val date: String? = null,
     val time: String? = null,
+    val content: CampusCardContent? = null,
 ) {
     fun group(today: LocalDate): CampusCardGroup {
         val day = date?.let(LocalDate::parse) ?: return CampusCardGroup.INBOX
@@ -20,6 +21,14 @@ data class CampusCard(
             day <= today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY)) -> CampusCardGroup.WEEK
             else -> CampusCardGroup.LATER
         }
+    }
+
+    fun toggleItem(index: Int): CampusCardChange.Update? {
+        val checklist = content as? CampusCardContent.Checklist ?: return null
+        val item = checklist.items.getOrNull(index) ?: return null
+        val items = checklist.items.toMutableList()
+        items[index] = item.copy(done = !item.done)
+        return CampusCardChange.Update(this, copy(content = checklist.copy(items = items)))
     }
 }
 

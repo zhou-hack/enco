@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
                 var waitingForShizuku by rememberSaveable { mutableStateOf<ApprovedTask?>(null) }
                 var waitingForAppListPermission by rememberSaveable { mutableStateOf<ApprovedTask?>(null) }
                 val state by chat.state.collectAsState()
+                val board by campus.state.collectAsState()
                 val task by PhoneTaskService.status.collectAsState()
                 LaunchedEffect(openedScreenshot) {
                     if (openedScreenshot) {
@@ -129,7 +130,6 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = page != Page.CAMPUS, onBack = back)
                 when (page) {
                     Page.CAMPUS -> {
-                        val board by campus.state.collectAsState()
                         CampusBoardScreen(
                             state = board,
                             task = task,
@@ -143,6 +143,7 @@ class MainActivity : ComponentActivity() {
                             onVoice = campus::openVoice,
                             onUndo = campus::undo,
                             onRetry = campus::retryLoad,
+                            onToggleItem = { card, index -> campus.toggleItem(card, index) },
                         )
                     }
 
@@ -155,6 +156,10 @@ class MainActivity : ComponentActivity() {
                             onNewChat = chat::newChat,
                             onOpenChat = chat::openChat,
                             onOpenCampus = { page = Page.CAMPUS },
+                            board = board,
+                            onSaveCard = { card -> campus.saveChatCard(card, chat::showCardWriteError) },
+                            onToggleSavedItem = { card, index -> campus.toggleItem(card, index, chat::showCardWriteError) },
+                            onTogglePreviewItem = chat::toggleCardPreview,
                             onStop = chat::stop,
                             onModelSettings = {
                                 chat.clearSettingsNotice()

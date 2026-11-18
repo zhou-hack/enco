@@ -1,0 +1,58 @@
+{
+  "type": "object",
+  "required": ["title"],
+  "additionalProperties": false,
+  "properties": {
+    "title": {"type": "string", "description": "来自用户数据的简短卡片标题"},
+    "detail": {"type": "string", "description": "需要补充的说明"},
+    "date": {"type": "string", "description": "本地日期 yyyy-MM-dd，可用于分组，倒计时必填"},
+    "time": {"type": "string", "description": "本地时间 HH:mm，必须同时提供 date"},
+    "content": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["checklist", "countdown", "comparison", "bar_chart", "goal", "timeline"]
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["label"],
+            "properties": {"label": {"type": "string"}, "done": {"type": "boolean"}}
+          }
+        },
+        "columns": {"type": "array", "items": {"type": "string"}, "description": "对比项，2 至 4 列"},
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["label", "values"],
+            "properties": {"label": {"type": "string"}, "values": {"type": "array", "items": {"type": "string"}}}
+          }
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["label", "value"],
+            "properties": {"label": {"type": "string"}, "value": {"type": "number"}}
+          }
+        },
+        "current": {"type": "number", "description": "目标当前进度，非负"},
+        "target": {"type": "number", "description": "目标总量，大于零"},
+        "unit": {"type": "string", "description": "数值单位"},
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["label"],
+            "properties": {
+              "label": {"type": "string"},
+              "detail": {"type": "string"},
+              "state": {"type": "string", "enum": ["done", "active", "planned"]}
+            }
+          }
+        }
+      }
+    }
+  }
+}

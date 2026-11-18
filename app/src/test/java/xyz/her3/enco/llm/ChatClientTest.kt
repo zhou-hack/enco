@@ -14,6 +14,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 import xyz.her3.enco.core.agent.PhoneTaskRequest
 import xyz.her3.enco.core.agent.PhoneTaskTool
+import xyz.her3.enco.core.campus.CampusCardTool
 import xyz.her3.enco.core.protocol.encoJson
 
 class ChatClientTest {
@@ -57,6 +58,57 @@ class ChatClientTest {
                     .jsonObject
             assertEquals(PhoneTaskTool.NAME, function.getValue("name").jsonPrimitive.content)
             assertEquals(PhoneTaskTool.parameters, function.getValue("parameters"))
+        }
+    }
+
+    @Test
+    fun advertisesBothToolsButAcceptsOnlyOneOfferedToolPerTurn() {
+        MockWebServer().use { server ->
+            server.start()
+            val arguments = encoJson.encodeToString("""{"title":"实验记录"}""")
+            val function = """{"name":"${CampusCardTool.NAME}","arguments":$arguments}"""
+            val call = """{"index":0,"id":"call_card","type":"function","function":$function}"""
+            val cardStart = """data: {"choices":[{"index":0,"delta":{"tool_calls":[$call]}}]}""" + "\n\n"
+            server.enqueue(sse(cardStart + toolFinish))
+            server.enqueue(sse(toolStream + toolFinish))
+            server.enqueue(sse(chunk("普通回答")))
+            server.enqueue(sse(cardStart + toolFinish))
+            val tools = listOf(ChatTool.PHONE_CONTROL, ChatTool.CAMPUS_CARD)
+            val client = ChatClient()
+            runBlocking {
+                val card = client.chat(config(server), messages, tools) { error("工具参数不应显示为正文") }.toolCalls!!.single()
+                assertEquals(CampusCardTool.NAME, card.function.name)
+                assertEquals("实验记录", CampusCardTool.parse(card.function.arguments)?.title)
+                assertEquals(
+                    PhoneTaskTool.NAME,
+                    client
+                        .chat(config(server), messages, tools) {}
+                        .toolCalls!!
+                        .single()
+                        .function.name,
+                )
+                assertEquals("普通回答", client.chat(config(server), messages, tools) {}.content)
+            }
+            val request = encoJson.parseToJsonElement(server.takeRequest().body!!.utf8()).jsonObject
+            assertEquals(
+                listOf(PhoneTaskTool.NAME, CampusCardTool.NAME),
+                request
+                    .getValue(
+                        "tools",
+                    ).jsonArray
+                    .map {
+                        it.jsonObject
+                            .getValue("function")
+                            .jsonObject
+                            .getValue("name")
+                            .jsonPrimitive.content
+                    },
+            )
+            val error =
+                assertThrows(ChatException::class.java) {
+                    runBlocking { client.chat(config(server), messages, ChatTool.PHONE_CONTROL) {} }
+                }
+            assertEquals(ChatFailure.INVALID_RESPONSE, error.reason)
         }
     }
 

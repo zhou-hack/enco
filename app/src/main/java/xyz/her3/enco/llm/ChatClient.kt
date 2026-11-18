@@ -31,6 +31,7 @@ import okhttp3.sse.EventSources
 import xyz.her3.enco.core.agent.PhoneTaskTool
 import xyz.her3.enco.core.api.LlmMessage
 import xyz.her3.enco.core.api.LlmPart
+import xyz.her3.enco.core.campus.CampusCardTool
 import xyz.her3.enco.core.protocol.encoJson
 import java.io.IOException
 import java.net.SocketTimeoutException
@@ -73,6 +74,8 @@ internal data class ChatTool(
     companion object {
         val PHONE_CONTROL =
             ChatTool("function", FunctionDefinition(PhoneTaskTool.NAME, "在用户授权后执行本次手机任务", PhoneTaskTool.parameters))
+        val CAMPUS_CARD =
+            ChatTool("function", FunctionDefinition(CampusCardTool.NAME, "把结构化数据渲染成聊天卡片", CampusCardTool.parameters))
         val OPEN_TASK_RESULT =
             ChatTool(
                 "function",
@@ -156,6 +159,13 @@ internal class ChatClient(
         messages: List<ChatMessage>,
         tool: ChatTool?,
         onText: (String) -> Unit,
+    ): ChatMessage = chat(config, messages, listOfNotNull(tool), onText)
+
+    suspend fun chat(
+        config: ModelConfig,
+        messages: List<ChatMessage>,
+        tools: List<ChatTool>,
+        onText: (String) -> Unit,
     ): ChatMessage {
         val content = StringBuilder()
         val reasoning = StringBuilder()
@@ -167,7 +177,7 @@ internal class ChatClient(
             messages.map {
                 RequestMessage(it.role, it.content?.let(::JsonPrimitive) ?: JsonNull, it.toolCalls, it.toolCallId, it.reasoning)
             },
-            tool?.let(::listOf),
+            tools.takeIf { it.isNotEmpty() },
         ).collect { choice ->
             if (choice.finishReason != null) finishReason = choice.finishReason
             choice.delta?.content?.takeIf(String::isNotEmpty)?.let {
@@ -176,7 +186,7 @@ internal class ChatClient(
             }
             choice.delta?.reasoning?.let(reasoning::append)
             for (delta in choice.delta?.toolCalls.orEmpty()) {
-                if (tool == null || delta.index != 0 || (call != null && delta.id != null && delta.id != call?.id)) {
+                if (tools.isEmpty() || delta.index != 0 || (call != null && delta.id != null && delta.id != call?.id)) {
                     throw ChatException(ChatFailure.INVALID_RESPONSE)
                 }
                 if (call == null) call = delta
@@ -195,7 +205,9 @@ internal class ChatClient(
             call?.let {
                 val id = it.id?.takeIf { id -> id.length in 1..256 && id.none(Char::isWhitespace) }
                 val name = it.function?.name
-                if (finishReason != "tool_calls" || id == null || name == null || name != tool?.function?.name || it.type != "function") {
+                if (finishReason != "tool_calls" || id == null || name == null ||
+                    tools.none { tool -> tool.function.name == name } || it.type != "function"
+                ) {
                     throw ChatException(ChatFailure.INVALID_RESPONSE)
                 }
                 ChatToolCall(id, it.type, ChatFunctionCall(name, arguments.toString()))

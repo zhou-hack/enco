@@ -49,7 +49,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
 import xyz.her3.enco.R
 import xyz.her3.enco.core.campus.CampusCard
 import xyz.her3.enco.core.campus.CampusCardGroup
@@ -62,9 +61,6 @@ import xyz.her3.enco.ui.theme.EncoBackdrop
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.LocalEncoColors
 import xyz.her3.enco.ui.theme.floatingSurface
-import java.time.Duration
-import java.time.LocalDate
-import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -78,17 +74,10 @@ internal fun CampusBoardScreen(
     onVoice: () -> Unit,
     onUndo: () -> Unit,
     onRetry: () -> Unit,
+    onToggleItem: (CampusCard, Int) -> Unit,
 ) {
     val colors = LocalEncoColors.current
-    var today by remember { mutableStateOf(LocalDate.now()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            val now = ZonedDateTime.now()
-            today = now.toLocalDate()
-            val midnight = today.plusDays(1).atStartOfDay(now.zone)
-            delay(Duration.between(now, midnight).toMillis().coerceAtLeast(1L))
-        }
-    }
+    val today = rememberCampusDate()
     val groups =
         remember(state.cards, today) {
             state.cards
@@ -174,7 +163,13 @@ internal fun CampusBoardScreen(
                                 if (cards.isEmpty()) {
                                     item { EmptyBoardCard() }
                                 }
-                                items(cards, key = CampusCard::id) { card -> BoardCard(card, group) }
+                                items(cards, key = CampusCard::id) { card ->
+                                    CampusCardView(
+                                        card,
+                                        today,
+                                        onToggleItem = if (state.canWrite) ({ index -> onToggleItem(card, index) }) else null,
+                                    )
+                                }
                             }
                         }
                     }
@@ -198,45 +193,6 @@ private fun EmptyBoardCard() {
 }
 
 @Composable
-private fun BoardCard(
-    card: CampusCard,
-    group: CampusCardGroup,
-) {
-    val colors = LocalEncoColors.current
-    val datePattern = stringResource(R.string.campus_card_date_format)
-    val due =
-        remember(card.date, card.time, datePattern) {
-            card.date?.let { date ->
-                listOfNotNull(LocalDate.parse(date).format(DateTimeFormatter.ofPattern(datePattern)), card.time).joinToString(" ")
-            }
-        }
-    val today = group == CampusCardGroup.TODAY
-    Row(
-        modifier = Modifier.fillMaxWidth().background(colors.panel, RoundedCornerShape(18.dp)).padding(14.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier
-                .size(36.dp)
-                .background(if (today) colors.accentTint else colors.inset, RoundedCornerShape(11.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            ControlIcon(
-                if (group == CampusCardGroup.INBOX) ControlSymbol.LAYERS else ControlSymbol.PLAN,
-                Modifier.size(19.dp),
-                if (today) colors.accent else colors.muted,
-            )
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            EncoText(card.title, size = 16.sp, weight = FontWeight.SemiBold)
-            if (due != null) EncoText(stringResource(R.string.campus_card_due, due), size = 12.sp, color = colors.accent)
-            if (card.detail.isNotBlank()) EncoText(card.detail, size = 13.sp, color = colors.muted)
-        }
-    }
-}
-
-@Composable
 private fun CampusComposer(
     state: CampusBoardState,
     onText: (String) -> Unit,
@@ -248,7 +204,7 @@ private fun CampusComposer(
     var editing by rememberSaveable { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf("") }
     val focus = remember { FocusRequester() }
-    val enabled = !state.busy && !state.loading && !state.loadFailed
+    val enabled = state.canWrite
     BackHandler(enabled = editing) { editing = false }
     LaunchedEffect(editing) {
         if (editing) {

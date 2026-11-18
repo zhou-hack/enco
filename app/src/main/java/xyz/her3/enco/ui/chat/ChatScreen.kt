@@ -34,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,9 +56,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import xyz.her3.enco.R
 import xyz.her3.enco.core.agent.TaskPhase
+import xyz.her3.enco.core.campus.CampusCard
 import xyz.her3.enco.device.service.PhoneTaskStatus
 import xyz.her3.enco.ui.ControlIcon
 import xyz.her3.enco.ui.ControlSymbol
+import xyz.her3.enco.ui.campus.CampusBoardState
+import xyz.her3.enco.ui.campus.CampusCardView
+import xyz.her3.enco.ui.campus.rememberCampusDate
 import xyz.her3.enco.ui.confirm.PhoneTaskPreview
 import xyz.her3.enco.ui.phaseText
 import xyz.her3.enco.ui.statusText
@@ -75,6 +80,10 @@ internal fun ChatScreen(
     onNewChat: () -> Unit,
     onOpenChat: (Long) -> Unit,
     onOpenCampus: () -> Unit,
+    board: CampusBoardState,
+    onSaveCard: (CampusCard) -> Unit,
+    onToggleSavedItem: (CampusCard, Int) -> Unit,
+    onTogglePreviewItem: (Int, Int) -> Unit,
     onStop: () -> Unit,
     onModelSettings: () -> Unit,
     onPhoneControl: () -> Unit,
@@ -87,6 +96,8 @@ internal fun ChatScreen(
     val busy = state.generating || state.phoneTurn || task.running
     val showPending = state.pending.isNotEmpty()
     val title = state.title.orEmpty().ifBlank { stringResource(R.string.app_name) }
+    val today = rememberCampusDate()
+    val savedCards = remember(board.cards) { board.cards.associateBy(CampusCard::id) }
     var drawer by rememberSaveable { mutableStateOf(false) }
     BackHandler(drawer) { drawer = false }
     LaunchedEffect(state.chatId, state.messages.size, state.pending) {
@@ -205,7 +216,27 @@ internal fun ChatScreen(
                             val message = state.messages[index]
                             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 state.taskProcesses[index]?.let { TaskProcess(it) }
-                                ChatBubble(message.content.orEmpty(), user = message.role == "user")
+                                val preview = state.cardPreviews[index]
+                                if (preview == null || !message.content.isNullOrBlank()) {
+                                    ChatBubble(message.content.orEmpty(), user = message.role == "user")
+                                }
+                                if (preview != null) {
+                                    val saved = savedCards[preview.id]
+                                    val onToggle: ((Int) -> Unit)? =
+                                        when {
+                                            board.busy -> null
+                                            saved == null -> { item -> onTogglePreviewItem(index, item) }
+                                            board.canWrite -> { item -> onToggleSavedItem(saved, item) }
+                                            else -> null
+                                        }
+                                    CampusCardView(saved ?: preview, today, onToggleItem = onToggle) {
+                                        ChatCardSave(
+                                            saved = saved != null,
+                                            enabled = board.canWrite,
+                                            onSave = { onSaveCard(preview) },
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -278,6 +309,37 @@ internal fun ChatScreen(
                     onModelSettings()
                 },
             )
+        }
+    }
+}
+
+@Composable
+private fun ChatCardSave(
+    saved: Boolean,
+    enabled: Boolean,
+    onSave: () -> Unit,
+) {
+    val colors = LocalEncoColors.current
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+        if (saved) {
+            EncoText(stringResource(R.string.campus_chat_saved), size = 12.sp, color = colors.positive)
+        } else {
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(colors.accentTint)
+                    .clickable(enabled = enabled, role = Role.Button, onClick = onSave)
+                    .heightIn(min = 44.dp)
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                EncoText(
+                    stringResource(R.string.campus_chat_save),
+                    size = 13.sp,
+                    color = if (enabled) colors.accent else colors.muted,
+                    weight = FontWeight.SemiBold,
+                )
+            }
         }
     }
 }

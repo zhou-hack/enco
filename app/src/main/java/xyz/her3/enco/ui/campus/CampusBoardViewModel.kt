@@ -30,7 +30,9 @@ internal data class CampusBoardState(
     val notice: Int? = null,
     val question: String? = null,
     val canUndo: Boolean = false,
-)
+) {
+    val canWrite: Boolean get() = !loading && !loadFailed && !busy
+}
 
 internal class CampusBoardViewModel(
     application: Application,
@@ -101,6 +103,46 @@ internal class CampusBoardViewModel(
 
     fun openVoice() {
         showNotice(R.string.campus_voice_pending)
+    }
+
+    fun saveChatCard(
+        card: CampusCard,
+        onFailure: () -> Unit,
+    ) {
+        writeLocalChange(CampusCardChange.Create(card), onFailure)
+    }
+
+    fun toggleItem(
+        card: CampusCard,
+        index: Int,
+        onFailure: () -> Unit = {},
+    ) {
+        card.toggleItem(index)?.let { writeLocalChange(it, onFailure) }
+    }
+
+    private fun writeLocalChange(
+        change: CampusCardChange,
+        onFailure: () -> Unit,
+    ) {
+        if (!mutableState.value.canWrite) return
+        mutableState.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            val applied =
+                try {
+                    store.apply(change)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Log.w(TAG, "卡片操作失败：${error.javaClass.simpleName}")
+                    false
+                } finally {
+                    mutableState.update { it.copy(busy = false) }
+                }
+            if (!applied) {
+                showNotice(R.string.campus_card_write_failed)
+                onFailure()
+            }
+        }
     }
 
     fun undo() {

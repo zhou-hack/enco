@@ -1,0 +1,109 @@
+package xyz.her3.enco.core.campus
+
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeFromJsonElement
+import xyz.her3.enco.core.protocol.encoJson
+import java.time.DateTimeException
+import java.time.LocalDate
+import java.time.LocalTime
+import java.util.UUID
+
+internal fun createCampusCard(fields: JsonObject): CampusCard? = mergeCampusCard(CampusCard(UUID.randomUUID().toString(), ""), fields)
+
+internal fun mergeCampusCard(
+    card: CampusCard,
+    fields: JsonObject,
+): CampusCard? {
+    if (fields.isEmpty() || fields.keys.any { it !in cardFields }) return null
+    if (fields.any { (key, value) ->
+            when (key) {
+                "content" -> value != JsonNull && value !is JsonObject
+                "date", "time" -> value != JsonNull && value.stringValue() == null
+                else -> value.stringValue() == null
+            }
+        }
+    ) {
+        return null
+    }
+
+    val title = (fields["title"].stringValue() ?: card.title).trim()
+    val detail = (fields["detail"].stringValue() ?: card.detail).trim()
+    val date = if ("date" in fields) fields["date"].stringValue() else card.date
+    val time =
+        when {
+            "time" in fields -> fields["time"].stringValue()
+            date == null -> null
+            else -> card.time
+        }
+    val content =
+        when (val next = fields["content"]) {
+            null -> card.content
+            JsonNull -> null
+            else -> decodeContent(next) ?: return null
+        }
+    if (title.length !in 1..80 || detail.length > 240 || (date == null && time != null)) return null
+    if ((date != null && date.length != 10) || (time != null && time.length != 5)) return null
+    try {
+        if (date != null && LocalDate.parse(date).toString() != date) return null
+        if (time != null && LocalTime.parse(time).toString() != time) return null
+    } catch (_: DateTimeException) {
+        return null
+    }
+    if (content != null && !content.isValid(date)) return null
+    return card.copy(title = title, detail = detail, date = date, time = time, content = content)
+}
+
+internal fun JsonElement?.stringValue(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun decodeContent(value: JsonElement): CampusCardContent? =
+    try {
+        contentJson.decodeFromJsonElement<CampusCardContent>(value)
+    } catch (_: SerializationException) {
+        null
+    }
+
+private fun CampusCardContent.isValid(date: String?): Boolean =
+    when (this) {
+        is CampusCardContent.Checklist -> {
+            items.size in 1..12 && items.all { it.label.validLabel() } && items.map { it.label.trim() }.distinct().size == items.size
+        }
+
+        CampusCardContent.Countdown -> {
+            date != null
+        }
+
+        is CampusCardContent.Comparison -> {
+            columns.size in 2..4 && columns.all { it.validLabel(40) } && columns.map { it.trim() }.distinct().size == columns.size &&
+                rows.size in 1..8 &&
+                rows.all { row ->
+                    row.label.validLabel(40) && row.values.size == columns.size && row.values.all { it.validLabel(80) }
+                }
+        }
+
+        is CampusCardContent.BarChart -> {
+            unit.length <= 20 && points.size in 1..8 &&
+                points.all {
+                    it.label.validLabel(40) && it.value in -MAX_VALUE..MAX_VALUE
+                }
+        }
+
+        is CampusCardContent.Goal -> {
+            unit.length <= 20 && current in 0.0..MAX_VALUE && target in MIN_TARGET..MAX_VALUE
+        }
+
+        is CampusCardContent.Timeline -> {
+            steps.size in 1..8 && steps.all { it.label.validLabel() && it.detail.length <= 100 }
+        }
+    }
+
+private fun String.validLabel(max: Int = 80): Boolean = isNotBlank() && length <= max
+
+private val cardFields = setOf("title", "detail", "date", "time", "content")
+private val contentJson = Json(encoJson) { ignoreUnknownKeys = false }
+private const val MAX_VALUE = 1e12
+private const val MIN_TARGET = 1e-6

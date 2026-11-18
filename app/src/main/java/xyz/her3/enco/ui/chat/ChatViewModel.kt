@@ -22,6 +22,8 @@ import kotlinx.serialization.json.put
 import xyz.her3.enco.R
 import xyz.her3.enco.core.agent.PhoneTaskRequest
 import xyz.her3.enco.core.agent.PhoneTaskTool
+import xyz.her3.enco.core.campus.CampusCard
+import xyz.her3.enco.core.campus.CampusCardTool
 import xyz.her3.enco.core.protocol.encoJson
 import xyz.her3.enco.device.ScreenCapture
 import xyz.her3.enco.device.service.PhoneTaskProgress
@@ -36,6 +38,7 @@ import xyz.her3.enco.llm.ModelConfig
 import xyz.her3.enco.llm.ModelSettingsStore
 import xyz.her3.enco.llm.chatEndpoint
 import xyz.her3.enco.ui.MainActivity
+import java.time.ZonedDateTime
 import java.util.UUID
 
 internal data class ChatState(
@@ -46,6 +49,7 @@ internal data class ChatState(
     val chatId: Long = 0L,
     val otherChats: List<ChatSession> = emptyList(),
     val taskProcesses: Map<Int, ChatTaskProcess> = emptyMap(),
+    val cardPreviews: Map<Int, CampusCard> = emptyMap(),
     val activeTaskId: String? = null,
     val draft: String = "",
     val screenshot: Bitmap? = null,
@@ -129,6 +133,7 @@ internal class ChatViewModel(
                     conversation,
                     current.messages,
                     current.taskProcesses,
+                    current.cardPreviews,
                     current.draft,
                     current.screenshot,
                 )
@@ -140,6 +145,7 @@ internal class ChatViewModel(
                 otherChats = savedChats.entries.reversed().map { (chatId, saved) -> ChatSession(chatId, saved.title) },
                 messages = next?.messages.orEmpty(),
                 taskProcesses = next?.taskProcesses.orEmpty(),
+                cardPreviews = next?.cardPreviews.orEmpty(),
                 draft = next?.draft.orEmpty(),
                 screenshot = next?.screenshot,
                 chatNotice = null,
@@ -169,15 +175,31 @@ internal class ChatViewModel(
         }
 
         val prompt = ChatMessage("user", text)
-        val history = listOf(ChatMessage("system", PhoneTaskTool.prompt)) + conversation + prompt
+        val system = ChatMessage("system", PhoneTaskTool.prompt + "\n\n" + CampusCardTool.prompt(ZonedDateTime.now()))
+        val history = listOf(system) + conversation + prompt
         mutableState.value = current.copy(draft = "", pending = text, reply = "", generating = true, chatNotice = null)
 
         responseJob =
             viewModelScope.launch {
                 try {
-                    val response = client.chat(model, history, tool = ChatTool.PHONE_CONTROL, onText = ::appendReply)
+                    val response =
+                        client.chat(
+                            model,
+                            history,
+                            tools = listOf(ChatTool.PHONE_CONTROL, ChatTool.CAMPUS_CARD),
+                            onText = ::appendReply,
+                        )
                     val call = response.toolCalls?.single()
                     if (call != null) {
+                        if (call.function.name == CampusCardTool.NAME) {
+                            val card =
+                                CampusCardTool.parse(call.function.arguments)
+                                    ?: throw ChatException(ChatFailure.INVALID_RESPONSE)
+                            val result = ChatMessage("tool", """{"status":"displayed_in_chat"}""", toolCallId = call.id)
+                            conversation += listOf(prompt, response, result)
+                            finishTurn(prompt, response.content.orEmpty(), card = card)
+                            return@launch
+                        }
                         val request =
                             PhoneTaskTool.parse(call.function.name, call.function.arguments)
                                 ?: throw ChatException(ChatFailure.INVALID_RESPONSE)
@@ -197,6 +219,20 @@ internal class ChatViewModel(
                     mutableState.update { it.copy(generating = false, phoneTurn = false, phoneRequest = null, activeTaskId = null) }
                 }
             }
+    }
+
+    fun toggleCardPreview(
+        message: Int,
+        index: Int,
+    ) {
+        mutableState.update { current ->
+            val change = current.cardPreviews[message]?.toggleItem(index) ?: return@update current
+            current.copy(cardPreviews = current.cardPreviews + (message to change.after))
+        }
+    }
+
+    fun showCardWriteError() {
+        mutableState.update { it.copy(chatNotice = R.string.campus_card_write_failed) }
     }
 
     private fun sendScreenshot(
@@ -356,6 +392,7 @@ internal class ChatViewModel(
         prompt: ChatMessage,
         reply: String,
         task: PhoneTaskStatus? = null,
+        card: CampusCard? = null,
     ) {
         mutableState.update {
             val processes =
@@ -370,6 +407,7 @@ internal class ChatViewModel(
                 reply = "",
                 activeTaskId = null,
                 taskProcesses = processes,
+                cardPreviews = if (card == null) it.cardPreviews else it.cardPreviews + (it.messages.size + 1 to card),
             )
         }
     }
@@ -439,7 +477,13 @@ internal class ChatViewModel(
         mutableState.update {
             val chat =
                 if (endpointChanged) {
-                    it.copy(messages = emptyList(), otherChats = emptyList(), taskProcesses = emptyMap(), chatNotice = null)
+                    it.copy(
+                        messages = emptyList(),
+                        otherChats = emptyList(),
+                        taskProcesses = emptyMap(),
+                        cardPreviews = emptyMap(),
+                        chatNotice = null,
+                    )
                 } else {
                     it
                 }
@@ -476,6 +520,7 @@ internal class ChatViewModel(
         val conversation: List<ChatMessage>,
         val messages: List<ChatMessage>,
         val taskProcesses: Map<Int, ChatTaskProcess>,
+        val cardPreviews: Map<Int, CampusCard>,
         val draft: String,
         val screenshot: Bitmap?,
     )
