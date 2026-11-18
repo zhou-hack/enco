@@ -47,6 +47,8 @@ import xyz.her3.enco.device.service.PhoneTaskService
 import xyz.her3.enco.device.service.needsInstalledAppPermission
 import xyz.her3.enco.device.shizuku.ShizukuConnection
 import xyz.her3.enco.device.shizuku.ShizukuStatus
+import xyz.her3.enco.ui.campus.CampusBoardScreen
+import xyz.her3.enco.ui.campus.CampusBoardViewModel
 import xyz.her3.enco.ui.chat.ChatScreen
 import xyz.her3.enco.ui.chat.ChatViewModel
 import xyz.her3.enco.ui.confirm.PhoneTaskPermissionDialog
@@ -63,6 +65,7 @@ class MainActivity : ComponentActivity() {
     private var openedResult by mutableStateOf<String?>(null)
     private var openedScreenshot by mutableStateOf(false)
     private val chat by viewModels<ChatViewModel>()
+    private val campus by viewModels<CampusBoardViewModel>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,7 +74,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             EncoTheme {
-                var page by rememberSaveable { mutableStateOf(Page.CHAT) }
+                var page by rememberSaveable { mutableStateOf(Page.CAMPUS) }
+                var settingsBack by rememberSaveable { mutableStateOf(Page.CAMPUS) }
                 var waitingForShizuku by rememberSaveable { mutableStateOf<ApprovedTask?>(null) }
                 var waitingForAppListPermission by rememberSaveable { mutableStateOf<ApprovedTask?>(null) }
                 val state by chat.state.collectAsState()
@@ -115,10 +119,33 @@ class MainActivity : ComponentActivity() {
                     if (page == Page.MODELS) chat.cancelSettingsAction()
                     if (waitingForShizuku != null) chat.declinePhoneRequest()
                     waitingForShizuku = null
-                    page = Page.CHAT
+                    page =
+                        when (page) {
+                            Page.MODELS -> settingsBack
+                            Page.PHONE -> Page.CHAT
+                            else -> Page.CAMPUS
+                        }
                 }
-                BackHandler(enabled = page != Page.CHAT, onBack = back)
+                BackHandler(enabled = page != Page.CAMPUS, onBack = back)
                 when (page) {
+                    Page.CAMPUS -> {
+                        val board by campus.state.collectAsState()
+                        CampusBoardScreen(
+                            state = board,
+                            task = task,
+                            onOpenChat = { page = Page.CHAT },
+                            onOpenSettings = {
+                                chat.clearSettingsNotice()
+                                settingsBack = Page.CAMPUS
+                                page = Page.MODELS
+                            },
+                            onText = campus::submit,
+                            onVoice = campus::openVoice,
+                            onUndo = campus::undo,
+                            onRetry = campus::retryLoad,
+                        )
+                    }
+
                     Page.CHAT -> {
                         ChatScreen(
                             state = state,
@@ -127,9 +154,11 @@ class MainActivity : ComponentActivity() {
                             onRemoveScreenshot = chat::removeScreenshot,
                             onNewChat = chat::newChat,
                             onOpenChat = chat::openChat,
+                            onOpenCampus = { page = Page.CAMPUS },
                             onStop = chat::stop,
                             onModelSettings = {
                                 chat.clearSettingsNotice()
+                                settingsBack = Page.CHAT
                                 page = Page.MODELS
                             },
                             onPhoneControl = { page = Page.PHONE },
@@ -143,7 +172,7 @@ class MainActivity : ComponentActivity() {
                             state = state,
                             onBack = back,
                             onSubmit = { endpoint, model, key, testOnly ->
-                                chat.submitSettings(endpoint, model, key, testOnly) { page = Page.CHAT }
+                                chat.submitSettings(endpoint, model, key, testOnly) { page = settingsBack }
                             },
                         )
                     }
@@ -380,7 +409,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private enum class Page { CHAT, MODELS, PHONE }
+    private enum class Page { CAMPUS, CHAT, MODELS, PHONE }
 
     private data class ApprovedTask(
         val request: PhoneTaskRequest,

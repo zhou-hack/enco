@@ -74,6 +74,7 @@ internal fun ChatScreen(
     onRemoveScreenshot: () -> Unit,
     onNewChat: () -> Unit,
     onOpenChat: (Long) -> Unit,
+    onOpenCampus: () -> Unit,
     onStop: () -> Unit,
     onModelSettings: () -> Unit,
     onPhoneControl: () -> Unit,
@@ -264,6 +265,10 @@ internal fun ChatScreen(
                     drawer = false
                     onOpenChat(it)
                 },
+                onOpenCampus = {
+                    drawer = false
+                    onOpenCampus()
+                },
                 onPhoneControl = {
                     drawer = false
                     onPhoneControl()
@@ -285,6 +290,7 @@ private fun ChatDrawer(
     onClose: () -> Unit,
     onNewChat: () -> Unit,
     onOpenChat: (Long) -> Unit,
+    onOpenCampus: () -> Unit,
     onPhoneControl: () -> Unit,
     onModelSettings: () -> Unit,
 ) {
@@ -341,6 +347,7 @@ private fun ChatDrawer(
                     )
                 }
             }
+            DrawerRow(ControlSymbol.HOME, stringResource(R.string.campus_title), onClick = onOpenCampus)
             DrawerRow(ControlSymbol.PHONE, stringResource(R.string.screen_control_title), onClick = onPhoneControl)
             DrawerRow(ControlSymbol.LAYERS, stringResource(R.string.model_settings), enabled = !busy, onClick = onModelSettings)
         }

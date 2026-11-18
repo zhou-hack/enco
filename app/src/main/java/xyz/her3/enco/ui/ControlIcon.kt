@@ -32,6 +32,8 @@ internal enum class ControlSymbol {
     PLAN,
     SEND,
     STOP,
+    MIC,
+    SETTINGS,
 }
 
 @Composable
@@ -138,6 +140,22 @@ internal fun ControlIcon(
                 line(7, 17, 7, 21)
                 line(7, 21, 12, 17)
                 line(8, 10, 16, 10)
+            }
+
+            ControlSymbol.MIC -> {
+                rectangle(9, 3, 6, 11, 3)
+                drawArc(color, 0f, 180f, false, point(6, 6), Size(12 * unit, 12 * unit), style = Stroke(stroke))
+                line(12, 18, 12, 21)
+                line(9, 21, 15, 21)
+            }
+
+            ControlSymbol.SETTINGS -> {
+                line(4, 6, 20, 6)
+                line(4, 12, 20, 12)
+                line(4, 18, 20, 18)
+                line(9, 4, 9, 8)
+                line(15, 10, 15, 14)
+                line(10, 16, 10, 20)
             }
 
             ControlSymbol.MENU -> {

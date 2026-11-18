@@ -1,0 +1,168 @@
+package xyz.her3.enco.ui.campus
+
+import android.app.Application
+import android.util.Log
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import xyz.her3.enco.R
+import xyz.her3.enco.campus.CampusCardStore
+import xyz.her3.enco.core.campus.CampusCard
+import xyz.her3.enco.core.campus.CampusCardChange
+import xyz.her3.enco.core.campus.CampusCardDecision
+import xyz.her3.enco.core.campus.CampusCardEditor
+import xyz.her3.enco.llm.ChatClient
+import xyz.her3.enco.llm.ChatLlmClient
+import xyz.her3.enco.llm.ModelSettingsStore
+import java.time.ZonedDateTime
+
+internal data class CampusBoardState(
+    val cards: List<CampusCard> = emptyList(),
+    val loading: Boolean = true,
+    val loadFailed: Boolean = false,
+    val busy: Boolean = false,
+    val notice: Int? = null,
+    val question: String? = null,
+    val canUndo: Boolean = false,
+)
+
+internal class CampusBoardViewModel(
+    application: Application,
+) : AndroidViewModel(application) {
+    private val store = CampusCardStore(application)
+    private val settings = ModelSettingsStore(application)
+    private val client = ChatClient()
+    private val mutableState = MutableStateFlow(CampusBoardState())
+    val state = mutableState.asStateFlow()
+    private var previousInstruction: String? = null
+    private var deletedCard: CampusCard? = null
+
+    init {
+        loadCards()
+    }
+
+    fun retryLoad() {
+        if (mutableState.value.loadFailed) loadCards()
+    }
+
+    fun submit(text: String) {
+        val instruction = text.trim()
+        val current = mutableState.value
+        if (instruction.isEmpty() || current.busy || current.loading || current.loadFailed) return
+        mutableState.update { it.copy(busy = true, notice = null) }
+        viewModelScope.launch {
+            try {
+                val config = settings.load()
+                if (config == null) {
+                    showNotice(R.string.campus_model_required)
+                    return@launch
+                }
+                val cards = store.cards.first()
+                val decision =
+                    withTimeoutOrNull(60_000L) {
+                        CampusCardEditor(ChatLlmClient(config, client)).decide(
+                            instruction,
+                            cards,
+                            ZonedDateTime.now(),
+                            previousInstruction,
+                            current.question,
+                        )
+                    }
+                when (decision) {
+                    null -> {
+                        showNotice(R.string.campus_command_invalid)
+                    }
+
+                    is CampusCardDecision.Clarify -> {
+                        previousInstruction = previousInstruction ?: instruction
+                        mutableState.update { it.copy(question = decision.question, notice = null) }
+                    }
+
+                    is CampusCardChange -> {
+                        applyChange(decision)
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "卡片指令失败：${error.javaClass.simpleName}")
+                showNotice(R.string.campus_command_failed)
+            } finally {
+                mutableState.update { it.copy(busy = false) }
+            }
+        }
+    }
+
+    fun openVoice() {
+        showNotice(R.string.campus_voice_pending)
+    }
+
+    fun undo() {
+        val card = deletedCard ?: return
+        if (mutableState.value.busy) return
+        mutableState.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            try {
+                if (store.apply(CampusCardChange.Create(card))) {
+                    deletedCard = null
+                    mutableState.update { it.copy(notice = R.string.campus_card_restored, canUndo = false) }
+                } else {
+                    showNotice(R.string.campus_card_changed)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "撤销卡片删除失败：${error.javaClass.simpleName}")
+                showNotice(R.string.campus_command_failed)
+            } finally {
+                mutableState.update { it.copy(busy = false) }
+            }
+        }
+    }
+
+    private fun loadCards() {
+        mutableState.update { it.copy(loading = true, loadFailed = false) }
+        viewModelScope.launch {
+            try {
+                store.cards.collect { cards ->
+                    mutableState.update { it.copy(cards = cards, loading = false, loadFailed = false) }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "读取校园卡片失败：${error.javaClass.simpleName}")
+                mutableState.update { it.copy(loading = false, loadFailed = true) }
+            }
+        }
+    }
+
+    private suspend fun applyChange(change: CampusCardChange) {
+        if (!store.apply(change)) {
+            showNotice(R.string.campus_card_changed)
+            return
+        }
+        previousInstruction = null
+        val notice =
+            when (change) {
+                is CampusCardChange.Create -> R.string.campus_card_created
+                is CampusCardChange.Update -> R.string.campus_card_updated
+                is CampusCardChange.Delete -> R.string.campus_card_deleted
+            }
+        deletedCard = (change as? CampusCardChange.Delete)?.card
+        mutableState.update { it.copy(question = null, notice = notice, canUndo = deletedCard != null) }
+    }
+
+    private fun showNotice(message: Int) {
+        mutableState.update { it.copy(notice = message) }
+    }
+
+    private companion object {
+        const val TAG = "enco.campus"
+    }
+}
