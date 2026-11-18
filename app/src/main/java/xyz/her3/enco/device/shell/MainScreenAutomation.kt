@@ -84,9 +84,6 @@ internal class MainScreenAutomation(
     @Suppress("DEPRECATION")
     private fun <T> useGmail(action: (UiAutomation, AccessibilityNodeInfo) -> T): T? =
         useAutomation(null) { automation ->
-            val info = automation.serviceInfo
-            info.flags = info.flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
-            automation.serviceInfo = info
             val root = awaitRoot(automation) ?: return@useAutomation null
             try {
                 if (root.packageName?.toString() == GmailScreenReader.PACKAGE) action(automation, root) else null
@@ -159,9 +156,6 @@ internal class MainScreenAutomation(
     @Suppress("DEPRECATION")
     private fun <T> useSettingsRoot(action: (AccessibilityNodeInfo) -> T): T? =
         useAutomation(null) { automation ->
-            val info = automation.serviceInfo
-            info.flags = info.flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
-            automation.serviceInfo = info
             val root = awaitRoot(automation) ?: return@useAutomation null
             try {
                 if (root.packageName?.toString() == SETTINGS_PACKAGE) action(root) else null
@@ -172,7 +166,7 @@ internal class MainScreenAutomation(
 
     fun capture(): ScreenFrame? {
         target = null
-        return useAutomation(null) { automation ->
+        return useAutomation(null, keepForAction = true) { automation ->
             val snapshot = captureSnapshot(automation, includeNodes = false) ?: return@useAutomation null
             ScreenFrame().apply {
                 id = ++frameId
@@ -184,7 +178,7 @@ internal class MainScreenAutomation(
 
     fun observe(): ShellFrame? {
         target = null
-        return useAutomation(null) { automation ->
+        return useAutomation(null, keepForAction = true) { automation ->
             val snapshot = captureSnapshot(automation, includeNodes = true) ?: return@useAutomation null
             ShellFrame().apply {
                 id = ++frameId
@@ -208,11 +202,6 @@ internal class MainScreenAutomation(
         automation: UiAutomation,
         includeNodes: Boolean,
     ): Snapshot? {
-        val info = automation.serviceInfo
-        info.flags =
-            info.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
-            AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
-        automation.serviceInfo = info
         val current = awaitTarget(automation)
         if (current.windowPackage == null || current.windowPackage == BuildConfig.APPLICATION_ID ||
             windows(automation).containsEncoWindow()
@@ -295,7 +284,7 @@ internal class MainScreenAutomation(
         return useAutomation(false) { automation ->
             val current = awaitTarget(automation)
             if (expected.windowPackage == null || expected != current) {
-                Log.i("enco.device", "主屏窗口已变化，取消触摸注入")
+                Log.i("enco.device", "窗口复核不一致，取消触摸注入：$expected -> $current")
                 return@useAutomation false
             }
             val startX = toScreen(fromX, expected.size.x)
@@ -515,12 +504,23 @@ internal class MainScreenAutomation(
             val automation = automationConstructor.newInstance(Looper.getMainLooper(), connectionConstructor.newInstance())
             try {
                 connect.invoke(automation, UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
-                return automation
             } catch (error: InvocationTargetException) {
                 val cause = error.targetException
                 if (cause !is IllegalStateException || cause.message?.contains("already registered") != true) throw error
                 // 另一个 UiAutomation 客户端释放连接后，系统才允许注册。
                 if (attempt < AUTOMATION_CONNECT_ATTEMPTS - 1) SystemClock.sleep(AUTOMATION_CONNECT_RETRY_MS)
+                return@repeat
+            }
+            try {
+                val info = automation.serviceInfo
+                info.flags =
+                    info.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+                    AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+                automation.serviceInfo = info
+                return automation
+            } catch (error: Exception) {
+                disconnectAutomation(automation)
+                throw error
             }
         }
         Log.w("enco.device", "UiAutomation 正被占用，暂时无法读取或操作主屏")
@@ -529,27 +529,35 @@ internal class MainScreenAutomation(
 
     private fun <T> useAutomation(
         unavailable: T,
+        keepForAction: Boolean = false,
         action: (UiAutomation) -> T,
     ): T {
         try {
             val automation = retainedAutomation ?: connectAutomation() ?: return unavailable
-            if (virtualScreen != null) retainedAutomation = automation
-            try {
-                return action(automation)
-            } finally {
-                if (virtualScreen == null) disconnectAutomation(automation)
-            }
+            retainedAutomation = automation
+            return action(automation)
         } catch (error: Exception) {
-            retainedAutomation?.let(::disconnectAutomation)
-            retainedAutomation = null
+            releaseAutomation()
             Log.w("enco.device", "主屏操作失败", error)
             throw IllegalStateException("主屏操作失败", error)
+        } finally {
+            // 澎湃 OS 在重新连接时会重分配窗口 ID，读帧与动作复核需要共用连接。
+            if (virtualScreen == null && (!keepForAction || target == null)) releaseAutomation()
         }
     }
 
-    fun close() {
+    fun expireFrame(id: Long) {
+        if (id == frameId && target != null) releaseAutomation()
+    }
+
+    private fun releaseAutomation() {
+        target = null
         retainedAutomation?.let(::disconnectAutomation)
         retainedAutomation = null
+    }
+
+    fun close() {
+        releaseAutomation()
         virtualScreen?.close()
     }
 

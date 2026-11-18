@@ -9,6 +9,8 @@ import android.util.Log
 import android.view.KeyEvent
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import xyz.her3.enco.BuildConfig
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
 
 class EncoShellService(
@@ -19,12 +21,13 @@ class EncoShellService(
     }
 
     private val screen = MainScreenAutomation()
+    private val screenExpiry = Executors.newSingleThreadScheduledExecutor()
     private var virtualStage: VirtualStage? = null
     private val screenshotRecovery = ScreenshotClientRecovery(context, ::reconnectScreenshotAccessibility)
 
     override fun getProcessUid(): Int = Process.myUid()
 
-    override fun captureScreen(): ScreenFrame? = runAsService { screen.capture() }
+    override fun captureScreen(): ScreenFrame? = runAsService { screen.capture()?.also { expireScreenFrame(it.id) } }
 
     override fun tap(
         frameId: Long,
@@ -80,7 +83,12 @@ class EncoShellService(
         screenshotRecovery.watch(client)
     }
 
-    override fun observeMainScreen(): ShellFrame? = runAsService { screen.observe() }
+    override fun observeMainScreen(): ShellFrame? = runAsService { screen.observe()?.also { expireScreenFrame(it.id) } }
+
+    private fun expireScreenFrame(id: Long) {
+        // 调用方放弃当前帧时，也要释放独占的 UiAutomation 连接。
+        screenExpiry.schedule({ runAsService { screen.expireFrame(id) } }, 3, TimeUnit.SECONDS)
+    }
 
     override fun longPress(
         frameId: Long,
