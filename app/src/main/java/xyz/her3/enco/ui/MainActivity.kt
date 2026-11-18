@@ -18,8 +18,10 @@ import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -40,7 +42,9 @@ import xyz.her3.enco.core.api.StageKind
 import xyz.her3.enco.device.a11y.ScreenCaptureAccessibilityService
 import xyz.her3.enco.device.a11y.ScreenshotAccessibilityRecovery
 import xyz.her3.enco.device.overlay.PhoneTaskOverlayService
+import xyz.her3.enco.device.service.INSTALLED_APP_PERMISSION
 import xyz.her3.enco.device.service.PhoneTaskService
+import xyz.her3.enco.device.service.needsInstalledAppPermission
 import xyz.her3.enco.device.shizuku.ShizukuConnection
 import xyz.her3.enco.device.shizuku.ShizukuStatus
 import xyz.her3.enco.ui.chat.ChatScreen
@@ -69,6 +73,7 @@ class MainActivity : ComponentActivity() {
             EncoTheme {
                 var page by rememberSaveable { mutableStateOf(Page.CHAT) }
                 var waitingForShizuku by rememberSaveable { mutableStateOf<ApprovedTask?>(null) }
+                var waitingForAppListPermission by rememberSaveable { mutableStateOf<ApprovedTask?>(null) }
                 val state by chat.state.collectAsState()
                 val task by PhoneTaskService.status.collectAsState()
                 LaunchedEffect(openedScreenshot) {
@@ -88,6 +93,24 @@ class MainActivity : ComponentActivity() {
                 val runTask: (ApprovedTask) -> Unit = { approved ->
                     chat.approvePhoneRequest(approved.request) { taskId -> startPhoneTask(approved, taskId) }
                 }
+                val continueTask: (ApprovedTask) -> Unit = { approved ->
+                    if (ShizukuConnection.status.value == ShizukuStatus.CONNECTED) {
+                        runTask(approved)
+                    } else {
+                        waitingForShizuku = approved
+                        page = Page.PHONE
+                        ShizukuConnection.refresh(requestPermission = true)
+                        Toast.makeText(this, R.string.phone_task_setup, Toast.LENGTH_LONG).show()
+                    }
+                }
+                val requestAppListPermission =
+                    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                        val approved = waitingForAppListPermission
+                        waitingForAppListPermission = null
+                        if (approved != null && chat.state.value.phoneRequest == approved.request) {
+                            if (granted) continueTask(approved) else chat.declinePhoneRequest(R.string.phone_task_app_list_denied)
+                        }
+                    }
                 val back = {
                     if (page == Page.MODELS) chat.cancelSettingsAction()
                     if (waitingForShizuku != null) chat.declinePhoneRequest()
@@ -171,7 +194,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 val request = state.phoneRequest
-                if (request != null && waitingForShizuku == null && !state.generating) {
+                if (request != null && waitingForShizuku == null && waitingForAppListPermission == null && !state.generating) {
                     if (task.running) {
                         LaunchedEffect(request) {
                             chat.declinePhoneRequest(R.string.phone_task_busy)
@@ -183,13 +206,11 @@ class MainActivity : ComponentActivity() {
                             onCancel = { chat.declinePhoneRequest() },
                             onAllow = { stage ->
                                 val approved = ApprovedTask(request, stage)
-                                if (ShizukuConnection.status.value == ShizukuStatus.CONNECTED) {
-                                    runTask(approved)
+                                if (needsInstalledAppPermission()) {
+                                    waitingForAppListPermission = approved
+                                    requestAppListPermission.launch(INSTALLED_APP_PERMISSION)
                                 } else {
-                                    waitingForShizuku = approved
-                                    page = Page.PHONE
-                                    ShizukuConnection.refresh(requestPermission = true)
-                                    Toast.makeText(this, R.string.phone_task_setup, Toast.LENGTH_LONG).show()
+                                    continueTask(approved)
                                 }
                             },
                         )

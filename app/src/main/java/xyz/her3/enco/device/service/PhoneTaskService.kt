@@ -133,6 +133,7 @@ class PhoneTaskService : Service() {
         requested: List<String>,
         model: ChatLlmClient,
     ): PhoneTaskStatus {
+        if (needsInstalledAppPermission()) return PhoneTaskStatus(R.string.phone_task_app_list_denied)
         val apps =
             resolveTaskApps(packageManager, requested, packageName)
                 ?: return PhoneTaskStatus(R.string.phone_task_app_not_found)

@@ -29,7 +29,8 @@
     <string name="phone_task_model_required">请先保存模型设置。</string>
     <string name="phone_task_stopped">任务已停止。</string>
     <string name="phone_task_allow_title">允许 enco 操控手机？</string>
-    <string name="phone_task_allow_app">%1$s\n\n本次应用：%2$s\n任务所需的控件信息与截图会发送给你配置的模型。授权适用于本次任务。付款、转账、密码与验证码需要你接管。</string>
+    <string name="phone_task_allow_app">%1$s\n\n本次应用：%2$s\nenco 会在本机读取应用列表来查找目标。任务所需的控件信息与截图会发送给你配置的模型。授权适用于本次任务。付款、转账、密码与验证码需要你接管。</string>
+    <string name="phone_task_app_list_denied">需要「获取应用列表」权限来查找目标应用。请在系统设置的 enco 应用权限中允许，再发起任务。</string>
     <string name="phone_task_app_not_found">找不到指定的应用，或存在多个同名应用。请核对应用名称或包名。</string>
     <string name="phone_task_app_generic">应用操控</string>
     <string name="phone_task_phase_read_app">正在查看应用界面</string>
