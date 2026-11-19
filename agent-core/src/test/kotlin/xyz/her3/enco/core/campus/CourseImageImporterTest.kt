@@ -19,14 +19,14 @@ class CourseImageImporterTest {
             val image = "data:image/jpeg;base64,dGVzdA=="
             val reply =
                 """
-                {"courses":[
-                {"title":"Math","weekday":1,"firstPeriod":1,"lastPeriod":2,"room":"A302","detail":"第1–16周"},
-                {"title":" math ","weekday":1,"firstPeriod":1,"lastPeriod":2,"room":"A302"},
-                {"title":"Physics","weekday":7,"start":"10:00","end":"11:00"},
-                {"title":"bad","weekday":8,"start":"10:00","end":"11:00"},
-                {"title":"missing","weekday":2,"firstPeriod":1,"lastPeriod":3},
-                {"title":"partial","weekday":2,"start":"11:30"}
-                ],"unreadable":2}
+                    {"courses":[
+                    {"title":"Math","weekday":1,"firstPeriod":1,"lastPeriod":2,"room":"A302","detail":"第1–16周"},
+                    {"title":" math ","weekday":1,"firstPeriod":1,"lastPeriod":2,"room":"A302"},
+                    {"title":"Physics","weekday":7,"start":"10:00","end":"11:00"},
+                    {"title":"bad","weekday":8,"start":"10:00","end":"11:00"},
+                {"title":"missing","weekday":2,"firstPeriod":1,"lastPeriod":25},
+                    {"title":"partial","weekday":2,"start":"11:30"}
+                    ],"unreadable":2}
                 """.trimIndent()
             val model =
                 object : LlmClient {
@@ -41,11 +41,38 @@ class CourseImageImporterTest {
             val math = batch.courses.first()
 
             assertEquals(2, batch.courses.size)
-            assertEquals(CampusCardContent.Course(1, "07:50", "09:50", "A302"), math.content)
+            assertEquals(
+                CampusCardContent.Course(1, "07:50", "09:50", "A302", CoursePeriodSpan(CoursePeriodRef(1), CoursePeriodRef(2))),
+                math.content,
+            )
             assertEquals("第1–16周", math.detail)
             assertEquals(CampusCardContent.Course(7, "10:00", "11:00"), batch.courses.last().content)
             assertEquals(5, batch.unreadable)
             assertEquals(listOf(batch.courses.last()), newCourseCards(listOf(math), batch.courses))
+        }
+
+    @Test
+    fun recognizesBlankRowsAndPreservesCoursesBeyondCurrentSettings() =
+        runBlocking {
+            val reply = """{"periodCount":12,"noonCount":2,"courses":[
+            {"title":"机械制图","weekday":3,"firstPeriod":9,"lastPeriod":12},
+            {"title":"午间活动","weekday":1,"firstPeriod":2,"lastPeriod":2,"firstIsNoon":true,"lastIsNoon":true}
+        ]}"""
+            val model =
+                object : LlmClient {
+                    override fun stream(messages: List<LlmMessage>) = flowOf(reply)
+                }
+            val batch = checkNotNull(CourseImageImporter(model).recognize("image", defaultCoursePeriods))
+
+            assertEquals(12, batch.periodCount)
+            assertEquals(2, batch.noonCount)
+            assertEquals(0, batch.unreadable)
+            val (drawing, noon) = batch.courses.map { it.content as CampusCardContent.Course }
+            assertEquals(CoursePeriodSpan(CoursePeriodRef(9), CoursePeriodRef(12)), drawing.periodSpan)
+            assertEquals("18:40", drawing.start)
+            assertEquals("", drawing.end)
+            assertEquals(CoursePeriodSpan(CoursePeriodRef(2, noon = true)), noon.periodSpan)
+            assertEquals("", noon.start)
         }
 
     @Test
@@ -58,5 +85,18 @@ class CourseImageImporterTest {
                     }
                 assertNull(CourseImageImporter(model).recognize("image", periods))
             }
+        }
+
+    @Test
+    fun emptyCourseGridStillReportsNumberedRowsAndNoonRows() =
+        runBlocking {
+            val model =
+                object : LlmClient {
+                    override fun stream(messages: List<LlmMessage>) =
+                        flowOf("""{"periodCount":12,"noonCount":2,"courses":[],"unreadable":0}""")
+                }
+            val batch = checkNotNull(CourseImageImporter(model).recognize("image", defaultCoursePeriods))
+
+            assertEquals(CourseImportBatch(emptyList(), 0, 12, 2), batch)
         }
 }

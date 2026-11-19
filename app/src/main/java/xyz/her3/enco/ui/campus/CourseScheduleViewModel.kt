@@ -21,6 +21,7 @@ import xyz.her3.enco.campus.CampusCardStore
 import xyz.her3.enco.core.campus.CampusCard
 import xyz.her3.enco.core.campus.CourseImageImporter
 import xyz.her3.enco.core.campus.CoursePeriod
+import xyz.her3.enco.core.campus.coursePeriodsWithRows
 import xyz.her3.enco.core.campus.defaultCoursePeriods
 import xyz.her3.enco.core.campus.newCourseCards
 import xyz.her3.enco.device.ScreenCapture
@@ -34,8 +35,13 @@ import kotlin.math.roundToInt
 internal data class CourseImportPreview(
     val courses: List<CampusCard>,
     val unreadable: Int,
+    val periodCount: Int,
+    val noonCount: Int,
+    val newPeriods: Int,
     val selected: Set<String> = courses.map(CampusCard::id).toSet(),
-)
+) {
+    val canConfirm: Boolean get() = selected.isNotEmpty() || newPeriods > 0
+}
 
 internal data class CourseScheduleState(
     val periods: List<CoursePeriod> = defaultCoursePeriods,
@@ -47,6 +53,7 @@ internal data class CourseScheduleState(
     val preview: CourseImportPreview? = null,
     val notice: Int? = null,
     val added: Int? = null,
+    val addedPeriods: Int = 0,
 ) {
     val canImport: Boolean get() = periodsReady && !savingPeriods && !analyzing && preview == null
 }
@@ -122,14 +129,24 @@ internal class CourseScheduleViewModel(
                         withTimeoutOrNull(90_000L) {
                             CourseImageImporter(ChatLlmClient(config, client)).recognize(imageUrl, current.periods)
                         }
-                    if (proposal == null || proposal.courses.isEmpty()) {
-                        notice(if (proposal == null) R.string.schedule_import_invalid else R.string.schedule_import_empty)
+                    if (proposal == null) {
+                        notice(R.string.schedule_import_invalid)
                     } else {
                         val candidates = newCourseCards(store.cards.first(), proposal.courses)
-                        if (candidates.isEmpty()) {
-                            notice(R.string.schedule_import_duplicates)
+                        val effective = coursePeriodsWithRows(current.periods, proposal.periodCount, proposal.noonCount)
+                        val newPeriods = effective.size - current.periods.size
+                        if (candidates.isEmpty() && newPeriods == 0) {
+                            notice(if (proposal.courses.isEmpty()) R.string.schedule_import_empty else R.string.schedule_import_duplicates)
                         } else {
-                            mutableState.update { it.copy(preview = CourseImportPreview(candidates, proposal.unreadable)) }
+                            val preview =
+                                CourseImportPreview(
+                                    candidates,
+                                    proposal.unreadable,
+                                    proposal.periodCount,
+                                    proposal.noonCount,
+                                    newPeriods,
+                                )
+                            mutableState.update { it.copy(preview = preview) }
                         }
                     }
                 } catch (error: CancellationException) {
@@ -181,12 +198,17 @@ internal class CourseScheduleViewModel(
     fun confirmImport() {
         val current = state.value
         val preview = current.preview ?: return
-        if (current.savingCourses || preview.selected.isEmpty()) return
+        if (current.savingCourses || !preview.canConfirm) return
         mutableState.update { it.copy(savingCourses = true, notice = null) }
         viewModelScope.launch {
             try {
-                val count = store.importCourses(preview.courses.filter { it.id in preview.selected })
-                mutableState.update { it.copy(preview = null, added = count) }
+                val result =
+                    store.importCourses(
+                        preview.courses.filter { it.id in preview.selected },
+                        preview.periodCount,
+                        preview.noonCount,
+                    )
+                mutableState.update { it.copy(preview = null, added = result.courses, addedPeriods = result.periods) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {

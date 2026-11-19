@@ -11,6 +11,8 @@ import org.junit.Test
 import xyz.her3.enco.core.campus.CampusCardContent
 import xyz.her3.enco.core.campus.CourseImageImporter
 import xyz.her3.enco.core.campus.CoursePeriod
+import xyz.her3.enco.core.campus.CoursePeriodRef
+import xyz.her3.enco.core.campus.CoursePeriodSpan
 import xyz.her3.enco.core.protocol.encoJson
 
 class CourseImageImportNetworkTest {
@@ -33,7 +35,10 @@ class CourseImageImportNetworkTest {
                 runBlocking {
                     CourseImageImporter(ChatLlmClient(config)).recognize(photo, listOf(CoursePeriod("07:50", "08:40")))
                 }
-            assertEquals(CampusCardContent.Course(2, "07:50", "08:40"), response?.courses?.single()?.content)
+            assertEquals(
+                CampusCardContent.Course(2, "07:50", "08:40", periodSpan = CoursePeriodSpan(CoursePeriodRef(1))),
+                response?.courses?.single()?.content,
+            )
             val request = encoJson.parseToJsonElement(server.takeRequest().body!!.utf8()).jsonObject
             val image =
                 request

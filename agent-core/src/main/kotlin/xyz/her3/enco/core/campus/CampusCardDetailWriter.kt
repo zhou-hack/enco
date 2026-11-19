@@ -41,8 +41,12 @@ class CampusCardDetailWriter(
                         "课程",
                         buildJsonObject {
                             put("上课日", DayOfWeek.of(content.weekday).getDisplayName(TextStyle.FULL, Locale.SIMPLIFIED_CHINESE))
-                            put("开始", content.start)
-                            put("结束", content.end)
+                            if (content.start.isNotBlank()) put("开始", content.start)
+                            if (content.end.isNotBlank()) put("结束", content.end)
+                            content.periodSpan?.let { span ->
+                                val first = span.first.readableLabel()
+                                put("节次", if (span.first == span.last) first else "$first 至 ${span.last.readableLabel()}")
+                            }
                             if (content.room.isNotBlank()) put("教室", content.room)
                         },
                     )
@@ -62,6 +66,8 @@ class CampusCardDetailWriter(
     private fun CampusCardDocument.isValid(): Boolean =
         summary.isNotBlank() && summary.length <= 200 && sections.size in 1..5 &&
             sections.all { it.title.isNotBlank() && it.title.length <= 30 && it.text.isNotBlank() && it.text.length <= 600 }
+
+    private fun CoursePeriodRef.readableLabel(): String = if (noon) "中午$number" else "第${number}节"
 
     private companion object {
         val prompt = checkNotNull(CampusCardDetailWriter::class.java.getResource("/prompts/campus-card-detail.md")).readText()

@@ -39,6 +39,8 @@ import xyz.her3.enco.R
 import xyz.her3.enco.core.campus.CampusCard
 import xyz.her3.enco.core.campus.CampusCardContent
 import xyz.her3.enco.core.campus.CoursePeriod
+import xyz.her3.enco.core.campus.CoursePeriodRef
+import xyz.her3.enco.core.campus.CoursePeriodSpan
 import xyz.her3.enco.core.campus.MAX_COURSE_PERIODS
 import xyz.her3.enco.core.campus.defaultCoursePeriods
 import xyz.her3.enco.core.campus.validatedCoursePeriods
@@ -51,6 +53,7 @@ import xyz.her3.enco.ui.theme.LocalEncoColors
 @Composable
 internal fun CoursePeriodsDialog(
     periods: List<CoursePeriod>,
+    usedSpans: List<CoursePeriodSpan>,
     saving: Boolean,
     error: Boolean,
     onClose: () -> Unit,
@@ -59,6 +62,7 @@ internal fun CoursePeriodsDialog(
     val colors = LocalEncoColors.current
     var draft by remember(periods) { mutableStateOf(periods) }
     val validated = remember(draft) { validatedCoursePeriods(draft) }
+    val nextNumber = (1..MAX_COURSE_PERIODS).firstOrNull { number -> draft.none { it.ref == CoursePeriodRef(number) } }
 
     fun update(
         index: Int,
@@ -72,28 +76,30 @@ internal fun CoursePeriodsDialog(
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 328.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             items(draft.size) { index ->
                 val period = draft[index]
+                val ref = checkNotNull(period.ref)
+                val label = coursePeriodLabel(ref)
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    EncoText((index + 1).toString(), size = 13.sp, weight = FontWeight.SemiBold)
+                    EncoText(coursePeriodLabel(ref, compact = true), size = 13.sp, weight = FontWeight.SemiBold)
                     PeriodField(
                         Modifier.weight(1f),
                         period.start,
-                        stringResource(R.string.schedule_period_start, index + 1),
+                        stringResource(R.string.schedule_period_start, label),
                         !saving,
                     ) { update(index, period.copy(start = it)) }
                     PeriodField(
                         Modifier.weight(1f),
                         period.end,
-                        stringResource(R.string.schedule_period_end, index + 1),
+                        stringResource(R.string.schedule_period_end, label),
                         !saving,
                     ) { update(index, period.copy(end = it)) }
                     ChatIconButton(
                         ControlSymbol.CLOSE,
                         R.string.schedule_period_remove,
-                        enabled = !saving && draft.size > 1,
+                        enabled = !saving && draft.size > 1 && usedSpans.none { ref in it.first..it.last },
                         floating = false,
                     ) {
                         draft = draft.filterIndexed { position, _ -> position != index }
@@ -104,9 +110,14 @@ internal fun CoursePeriodsDialog(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             ScheduleAction(
                 R.string.schedule_period_add,
-                !saving && draft.size < MAX_COURSE_PERIODS,
-            ) { draft = draft + CoursePeriod("", "") }
-            ScheduleAction(R.string.schedule_period_reset, !saving) { draft = defaultCoursePeriods }
+                !saving && nextNumber != null,
+            ) {
+                nextNumber?.let { draft = (draft + CoursePeriod(ref = CoursePeriodRef(it))).sortedBy(CoursePeriod::ref) }
+            }
+            ScheduleAction(R.string.schedule_period_reset, !saving) {
+                val defaults = defaultCoursePeriods.map(CoursePeriod::ref).toSet()
+                draft = (defaultCoursePeriods + draft.filter { it.ref !in defaults }).sortedBy(CoursePeriod::ref)
+            }
         }
         if (validated == null || error) {
             EncoText(
@@ -177,6 +188,30 @@ internal fun CourseImportDialog(
         }
     ScheduleDialog({ if (!saving) onClose() }) {
         EncoText(stringResource(R.string.schedule_import_preview), size = 21.sp, weight = FontWeight.Bold)
+        if (preview.periodCount > 0 || preview.noonCount > 0) {
+            val summary =
+                when {
+                    preview.periodCount == 0 -> {
+                        stringResource(R.string.schedule_import_detected_noon, preview.noonCount)
+                    }
+
+                    preview.noonCount > 0 -> {
+                        stringResource(
+                            R.string.schedule_import_detected_with_noon,
+                            preview.periodCount,
+                            preview.noonCount,
+                        )
+                    }
+
+                    else -> {
+                        stringResource(R.string.schedule_import_detected, preview.periodCount)
+                    }
+                }
+            EncoText(summary, color = colors.accent, size = 13.sp)
+        }
+        if (preview.newPeriods > 0) {
+            EncoText(stringResource(R.string.schedule_import_new_periods, preview.newPeriods), size = 12.sp, color = colors.muted)
+        }
         EncoText(stringResource(R.string.schedule_import_selected, preview.selected.size, courses.size), color = colors.muted, size = 13.sp)
         if (preview.unreadable > 0) {
             EncoText(stringResource(R.string.schedule_import_unreadable, preview.unreadable), color = colors.warning, size = 12.sp)
@@ -203,7 +238,7 @@ internal fun CourseImportDialog(
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         EncoText(card.title, size = 14.sp, weight = FontWeight.SemiBold)
                         EncoText(
-                            stringResource(R.string.campus_course_slot, days[course.weekday - 1], course.start, course.end),
+                            courseScheduleLabel(course, days[course.weekday - 1]),
                             size = 12.sp,
                             color = colors.accent,
                         )
@@ -216,7 +251,8 @@ internal fun CourseImportDialog(
         if (error) EncoText(stringResource(R.string.schedule_import_save_failed), color = colors.error, size = 12.sp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             ScheduleAction(R.string.schedule_cancel, !saving, onClose)
-            ScheduleAction(R.string.schedule_import_confirm, preview.selected.isNotEmpty() && !saving, onConfirm)
+            val label = if (preview.selected.isEmpty()) R.string.schedule_import_confirm_periods else R.string.schedule_import_confirm
+            ScheduleAction(label, preview.canConfirm && !saving, onConfirm)
         }
     }
 }

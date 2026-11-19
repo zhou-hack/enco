@@ -6,11 +6,89 @@ import java.time.LocalTime
 
 @Serializable
 data class CoursePeriod(
-    val start: String,
-    val end: String,
+    val start: String = "",
+    val end: String = "",
+    val ref: CoursePeriodRef? = null,
 )
 
+@Serializable
+data class CoursePeriodRef(
+    val number: Int,
+    val noon: Boolean = false,
+) : Comparable<CoursePeriodRef> {
+    override fun compareTo(other: CoursePeriodRef): Int = order.compareTo(other.order)
+
+    internal val isValid: Boolean get() = number in 1..MAX_COURSE_PERIODS
+    private val order: Int get() = if (noon) 4 * 100 + number else number * 100
+}
+
+@Serializable
+data class CoursePeriodSpan(
+    val first: CoursePeriodRef,
+    val last: CoursePeriodRef = first,
+) {
+    internal val isValid: Boolean get() = first.isValid && last.isValid && first <= last
+}
+
 val defaultCoursePeriods: List<CoursePeriod> =
+    listOf(
+        CoursePeriod("08:25", "09:10"),
+        CoursePeriod("09:15", "10:00"),
+        CoursePeriod("10:10", "10:55"),
+        CoursePeriod("11:00", "11:45"),
+        CoursePeriod("13:50", "14:35"),
+        CoursePeriod("14:40", "15:25"),
+        CoursePeriod("15:35", "16:20"),
+        CoursePeriod("16:25", "17:10"),
+        CoursePeriod("18:40", "19:25"),
+        CoursePeriod("19:30", "20:15"),
+        CoursePeriod("20:20", "21:05"),
+    ).mapIndexed { index, period -> period.copy(ref = CoursePeriodRef(index + 1)) }
+
+const val MAX_COURSE_PERIODS = 24
+
+fun validatedCoursePeriods(periods: List<CoursePeriod>): List<CoursePeriod>? {
+    if (periods.size !in 1..MAX_COURSE_PERIODS * 2) return null
+    val indexed =
+        if (periods.all { it.ref == null }) {
+            periods.sortedBy(CoursePeriod::start).mapIndexed { index, period -> period.copy(ref = CoursePeriodRef(index + 1)) }
+        } else {
+            periods.sortedBy(CoursePeriod::ref)
+        }
+    val refs = indexed.map(CoursePeriod::ref)
+    if (refs.any { it == null || !it.isValid } || refs.distinct().size != refs.size) return null
+    val timed = indexed.filter { it.start.isNotEmpty() || it.end.isNotEmpty() }
+    if (timed.any { minutesOfDay(it.start) == null || minutesOfDay(it.end) == null || it.start >= it.end }) return null
+    return indexed.takeIf { timed.zipWithNext().none { (first, second) -> first.end > second.start } }
+}
+
+fun storedCoursePeriods(periods: List<CoursePeriod>?): List<CoursePeriod> =
+    if (periods == legacyDefaultCoursePeriods) defaultCoursePeriods else periods?.let(::validatedCoursePeriods) ?: defaultCoursePeriods
+
+fun coursePeriodsWithRows(
+    periods: List<CoursePeriod>,
+    periodCount: Int,
+    noonCount: Int,
+): List<CoursePeriod> {
+    val indexed = (validatedCoursePeriods(periods) ?: defaultCoursePeriods).associateBy(CoursePeriod::ref)
+    val detected =
+        (1..periodCount.coerceIn(0, MAX_COURSE_PERIODS)).map { CoursePeriodRef(it) } +
+            (1..noonCount.coerceIn(0, MAX_COURSE_PERIODS)).map { CoursePeriodRef(it, noon = true) }
+    return (indexed.values + detected.filter { it !in indexed }.map { CoursePeriod(ref = it) }).sortedBy(CoursePeriod::ref)
+}
+
+fun CampusCard.withCourseTimes(periods: List<CoursePeriod>): CampusCard {
+    val course = content as? CampusCardContent.Course ?: return this
+    val span = course.periodSpan ?: return this
+    val updated =
+        course.copy(
+            start = periods.firstOrNull { it.ref == span.first }?.start.orEmpty(),
+            end = periods.firstOrNull { it.ref == span.last }?.end.orEmpty(),
+        )
+    return if (updated == course) this else copy(content = updated, document = null)
+}
+
+private val legacyDefaultCoursePeriods =
     listOf(
         CoursePeriod("08:00", "08:45"),
         CoursePeriod("08:55", "09:40"),
@@ -23,15 +101,6 @@ val defaultCoursePeriods: List<CoursePeriod> =
         CoursePeriod("19:00", "19:45"),
         CoursePeriod("19:55", "20:40"),
     )
-
-const val MAX_COURSE_PERIODS = 24
-
-fun validatedCoursePeriods(periods: List<CoursePeriod>): List<CoursePeriod>? {
-    if (periods.size !in 1..MAX_COURSE_PERIODS) return null
-    if (periods.any { minutesOfDay(it.start) == null || minutesOfDay(it.end) == null || it.start >= it.end }) return null
-    val sorted = periods.sortedBy(CoursePeriod::start)
-    return sorted.takeIf { it.zipWithNext().none { (first, second) -> first.end > second.start } }
-}
 
 internal fun minutesOfDay(value: String): Int? =
     try {

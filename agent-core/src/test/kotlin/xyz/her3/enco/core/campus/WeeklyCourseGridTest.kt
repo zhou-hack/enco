@@ -10,10 +10,44 @@ class WeeklyCourseGridTest {
 
     @Test
     fun sortsValidEditsAndRejectsOverlapsAndInvalidTimes() {
-        assertEquals(periods, validatedCoursePeriods(periods.reversed()))
+        assertEquals(periods, validatedCoursePeriods(periods.reversed())?.map { it.copy(ref = null) })
         assertNull(validatedCoursePeriods(listOf(periods.first(), CoursePeriod("08:44", "09:00"))))
         assertNull(validatedCoursePeriods(listOf(CoursePeriod("8:00", "08:45"))))
         assertNull(validatedCoursePeriods(listOf(CoursePeriod("11:00", "10:00"))))
+    }
+
+    @Test
+    fun usesTheCampusElevenPeriodScheduleAndKeepsCustomTimes() {
+        assertEquals(11, defaultCoursePeriods.size)
+        assertEquals(CoursePeriod("08:25", "09:10", CoursePeriodRef(1)), storedCoursePeriods(null).first())
+        assertEquals(CoursePeriod("20:20", "21:05", CoursePeriodRef(11)), defaultCoursePeriods.last())
+        val custom = listOf(CoursePeriod("07:50", "08:40"))
+        assertEquals("07:50", storedCoursePeriods(custom).first().start)
+    }
+
+    @Test
+    fun insertsNoonRowsWithoutChangingRegularNumbersAndKeepsUnknownPeriodBlocks() {
+        val periods = coursePeriodsWithRows(defaultCoursePeriods, 12, 2)
+        val span = CoursePeriodSpan(CoursePeriodRef(9), CoursePeriodRef(12))
+        val lesson = CampusCard("bounded", "机械制图", content = CampusCardContent.Course(3, periodSpan = span)).withCourseTimes(periods)
+        val grid = weeklyCourseGrid(periods, listOf(lesson))
+        assertEquals(
+            listOf(CoursePeriodRef(4), CoursePeriodRef(1, true), CoursePeriodRef(2, true), CoursePeriodRef(5)),
+            grid.rows
+                .drop(3)
+                .take(4)
+                .map { it.period.ref },
+        )
+        assertEquals("", periods.last().start)
+        val course = lesson.content as CampusCardContent.Course
+        assertEquals("18:40", course.start)
+        assertEquals("", course.end)
+        val first = grid.rows.single { it.period.ref == span.first }.offset
+        val end = grid.rows.single { it.period.ref == span.last }.offset + 1
+        assertEquals(first, grid.blocks.single().offset, .001f)
+        assertEquals(end, grid.blocks.single().offset + grid.blocks.single().height, .001f)
+        val edited = periods.dropLast(1) + CoursePeriod("21:10", "21:55", CoursePeriodRef(12))
+        assertEquals("21:55", (lesson.withCourseTimes(edited).content as CampusCardContent.Course).end)
     }
 
     @Test

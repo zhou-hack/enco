@@ -22,6 +22,8 @@ import java.util.Locale
 data class CourseImportBatch(
     val courses: List<CampusCard>,
     val unreadable: Int,
+    val periodCount: Int = 0,
+    val noonCount: Int = 0,
 )
 
 class CourseImageImporter(
@@ -49,17 +51,24 @@ class CourseImageImporter(
         val result = decodeAgentReply<JsonObject>(reply.toString()) ?: return null
         val courses = result["courses"] as? JsonArray ?: return null
         if (courses.size > MAX_COURSES) return null
-        val valid =
+        val recognized =
             courses.mapNotNull {
                 try {
-                    encoJson.decodeFromJsonElement<RecognizedCourse>(it).toCard(slots)
+                    encoJson.decodeFromJsonElement<RecognizedCourse>(it)
                 } catch (_: SerializationException) {
                     null
                 }
             }
+        val referenced = recognized.mapNotNull(RecognizedCourse::span).flatMap { listOf(it.first, it.last) }
+        val periodCount = maxOf(result.count("periodCount"), referenced.filterNot(CoursePeriodRef::noon).maxOfOrNull { it.number } ?: 0)
+        val noonCount = maxOf(result.count("noonCount"), referenced.filter(CoursePeriodRef::noon).maxOfOrNull { it.number } ?: 0)
+        val effective = coursePeriodsWithRows(slots, periodCount, noonCount)
+        val valid = recognized.mapNotNull { it.toCard(effective) }
         val unreadable = (result["unreadable"] as? JsonPrimitive)?.intOrNull?.coerceIn(0, MAX_COURSES) ?: 0
-        return CourseImportBatch(newCourseCards(emptyList(), valid), unreadable + courses.size - valid.size)
+        return CourseImportBatch(newCourseCards(emptyList(), valid), unreadable + courses.size - valid.size, periodCount, noonCount)
     }
+
+    private fun JsonObject.count(key: String): Int = (get(key) as? JsonPrimitive)?.intOrNull?.takeIf { it in 1..MAX_COURSE_PERIODS } ?: 0
 
     @Serializable
     private data class RecognizedCourse(
@@ -69,19 +78,24 @@ class CourseImageImporter(
         val end: String? = null,
         val firstPeriod: Int? = null,
         val lastPeriod: Int? = null,
+        val firstIsNoon: Boolean = false,
+        val lastIsNoon: Boolean = false,
         val room: String = "",
         val detail: String = "",
     ) {
+        fun span(): CoursePeriodSpan? {
+            val first = firstPeriod ?: return null
+            val last = lastPeriod ?: return null
+            return CoursePeriodSpan(CoursePeriodRef(first, firstIsNoon), CoursePeriodRef(last, lastIsNoon)).takeIf { it.isValid }
+        }
+
         fun toCard(periods: List<CoursePeriod>): CampusCard? {
-            val slot =
-                if (start != null && end != null) {
-                    CoursePeriod(start, end)
-                } else if (start == null && end == null &&
-                    firstPeriod != null && lastPeriod != null && firstPeriod in 1..lastPeriod
-                ) {
-                    val first = periods.getOrNull(firstPeriod - 1) ?: return null
-                    val last = periods.getOrNull(lastPeriod - 1) ?: return null
-                    CoursePeriod(first.start, last.end)
+            val span = span()
+            val course =
+                if (start != null && end != null && minutesOfDay(start) != null && minutesOfDay(end) != null && start < end) {
+                    CampusCardContent.Course(weekday, start, end, room.trim())
+                } else if (span != null) {
+                    CampusCardContent.Course(weekday, room = room.trim(), periodSpan = span)
                 } else {
                     return null
                 }
@@ -89,14 +103,9 @@ class CourseImageImporter(
                 buildJsonObject {
                     put("title", title)
                     put("detail", detail)
-                    put(
-                        "content",
-                        encoJson.encodeToJsonElement<CampusCardContent>(
-                            CampusCardContent.Course(weekday, slot.start, slot.end, room.trim()),
-                        ),
-                    )
+                    put("content", encoJson.encodeToJsonElement<CampusCardContent>(course))
                 },
-            )
+            )?.withCourseTimes(periods)
         }
     }
 
@@ -111,9 +120,19 @@ fun newCourseCards(
     existing: List<CampusCard>,
     candidates: List<CampusCard>,
 ): List<CampusCard> {
-    val seen = existing.mapNotNull(CampusCard::courseIdentity).toMutableSet()
-    return candidates.filter { card -> card.courseIdentity()?.let(seen::add) == true }
+    val seen = existing.flatMap(CampusCard::courseIdentities).toMutableSet()
+    return candidates.filter { card ->
+        val identities = card.courseIdentities()
+        if (identities.isEmpty() || identities.any { it in seen }) false else seen.addAll(identities)
+    }
 }
 
-private fun CampusCard.courseIdentity(): Pair<String, CampusCardContent.Course>? =
-    (content as? CampusCardContent.Course)?.let { title.trim().lowercase(Locale.ROOT) to it.copy(room = it.room.trim()) }
+private fun CampusCard.courseIdentities(): List<Pair<String, CampusCardContent.Course>> {
+    val course = content as? CampusCardContent.Course ?: return emptyList()
+    val name = title.trim().lowercase(Locale.ROOT)
+    val normalized = course.copy(room = course.room.trim())
+    return buildList {
+        if (course.start.isNotEmpty() && course.end.isNotEmpty()) add(name to normalized.copy(periodSpan = null))
+        if (course.periodSpan != null) add(name to normalized.copy(start = "", end = ""))
+    }
+}

@@ -70,7 +70,11 @@ private fun decodeContent(value: JsonElement): CampusCardContent? =
 private fun CampusCardContent.isValid(date: String?): Boolean =
     when (this) {
         is CampusCardContent.Course -> {
-            weekday in 1..7 && start.validTime() && end.validTime() && start < end && room.length <= 80
+            val validClockRange = start.validTime() && end.validTime() && start < end
+            val validSpan =
+                periodSpan?.isValid == true && (start.isEmpty() || start.validTime()) && (end.isEmpty() || end.validTime()) &&
+                    (start.isEmpty() || end.isEmpty() || validClockRange)
+            weekday in 1..7 && room.length <= 80 && (if (periodSpan == null) validClockRange else validSpan)
         }
 
         is CampusCardContent.Checklist -> {

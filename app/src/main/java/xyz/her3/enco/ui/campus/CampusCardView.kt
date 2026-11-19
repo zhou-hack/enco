@@ -41,6 +41,7 @@ import kotlinx.coroutines.delay
 import xyz.her3.enco.R
 import xyz.her3.enco.core.campus.CampusCard
 import xyz.her3.enco.core.campus.CampusCardContent
+import xyz.her3.enco.core.campus.CoursePeriodRef
 import xyz.her3.enco.core.campus.StepState
 import xyz.her3.enco.ui.ControlIcon
 import xyz.her3.enco.ui.ControlSymbol
@@ -133,8 +134,45 @@ internal fun CampusCardView(
 private fun CourseSummary(course: CampusCardContent.Course) {
     val colors = LocalEncoColors.current
     val weekday = stringArrayResource(R.array.campus_days)[course.weekday - 1]
-    EncoText(stringResource(R.string.campus_course_slot, weekday, course.start, course.end), size = 13.sp, color = colors.accent)
+    EncoText(courseScheduleLabel(course, weekday), size = 13.sp, color = colors.accent)
     if (course.room.isNotBlank()) EncoText(course.room, size = 13.sp, color = colors.muted)
+}
+
+@Composable
+internal fun coursePeriodLabel(
+    ref: CoursePeriodRef,
+    compact: Boolean = false,
+): String =
+    if (ref.noon) {
+        stringResource(if (compact) R.string.schedule_noon_short else R.string.schedule_noon_number, ref.number)
+    } else if (compact) {
+        ref.number.toString()
+    } else {
+        stringResource(R.string.schedule_period_number, ref.number)
+    }
+
+@Composable
+internal fun courseScheduleLabel(
+    course: CampusCardContent.Course,
+    weekday: String,
+): String {
+    val span = course.periodSpan
+    if (span == null) return stringResource(R.string.campus_course_slot, weekday, course.start, course.end)
+    val unscheduled = stringResource(R.string.schedule_period_unset)
+    val clock =
+        if (course.start.isEmpty() && course.end.isEmpty()) {
+            unscheduled
+        } else {
+            stringResource(R.string.schedule_clock_range, course.start.ifEmpty { unscheduled }, course.end.ifEmpty { unscheduled })
+        }
+    val first = coursePeriodLabel(span.first)
+    val periods =
+        if (span.first == span.last) {
+            first
+        } else {
+            stringResource(R.string.schedule_period_span, first, coursePeriodLabel(span.last))
+        }
+    return stringResource(R.string.schedule_course_period_slot, weekday, periods, clock)
 }
 
 @Composable

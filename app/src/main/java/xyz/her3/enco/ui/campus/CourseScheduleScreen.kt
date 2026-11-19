@@ -104,8 +104,14 @@ internal fun CourseScheduleScreen(
                 ScheduleAction(R.string.schedule_cancel, onClick = editor::cancelImport)
             }
         } else if (schedule.added != null) {
+            val label =
+                if (schedule.addedPeriods > 0) {
+                    stringResource(R.string.schedule_import_added_with_periods, schedule.added, schedule.addedPeriods)
+                } else {
+                    stringResource(R.string.schedule_import_added, schedule.added)
+                }
             EncoText(
-                stringResource(R.string.schedule_import_added, schedule.added),
+                label,
                 Modifier.padding(bottom = 8.dp),
                 color = colors.positive,
             )
@@ -132,6 +138,7 @@ internal fun CourseScheduleScreen(
     if (editingPeriods) {
         CoursePeriodsDialog(
             periods = schedule.periods,
+            usedSpans = state.cards.mapNotNull { (it.content as? CampusCardContent.Course)?.periodSpan },
             saving = schedule.savingPeriods,
             error = notice == R.string.schedule_period_save_failed,
             onClose = { editingPeriods = false },
@@ -217,7 +224,7 @@ private fun WeekGrid(
                         }
                     },
             ) {
-                grid.rows.forEachIndexed { index, row ->
+                grid.rows.forEach { row ->
                     Column(
                         Modifier
                             .width(timeWidth)
@@ -226,9 +233,13 @@ private fun WeekGrid(
                             .padding(top = 5.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        EncoText((index + 1).toString(), size = 12.sp, weight = FontWeight.Bold)
-                        EncoText(row.period.start, size = 9.sp, color = colors.muted)
-                        EncoText(row.period.end, size = 9.sp, color = colors.muted)
+                        EncoText(coursePeriodLabel(checkNotNull(row.period.ref), compact = true), size = 11.sp, weight = FontWeight.Bold)
+                        if (row.period.start.isEmpty()) {
+                            EncoText(stringResource(R.string.schedule_period_unset), size = 9.sp, color = colors.muted)
+                        } else {
+                            EncoText(row.period.start, size = 9.sp, color = colors.muted)
+                            EncoText(row.period.end, size = 9.sp, color = colors.muted)
+                        }
                     }
                 }
                 grid.blocks.forEach { block ->
@@ -271,7 +282,7 @@ private fun CourseBlock(
         )
     val (surface, foreground) = palette[Math.floorMod(block.card.title.hashCode(), palette.size)]
     val course = block.card.content as CampusCardContent.Course
-    val description = stringResource(R.string.schedule_course_description, block.card.title, day, course.start, course.end, course.room)
+    val description = stringResource(R.string.schedule_course_description, block.card.title, courseScheduleLabel(course, day), course.room)
     Column(
         modifier
             .clip(RoundedCornerShape(6.dp))

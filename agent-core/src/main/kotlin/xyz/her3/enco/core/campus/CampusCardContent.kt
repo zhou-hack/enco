@@ -9,9 +9,10 @@ sealed interface CampusCardContent {
     @SerialName("course")
     data class Course(
         val weekday: Int,
-        val start: String,
-        val end: String,
+        val start: String = "",
+        val end: String = "",
         val room: String = "",
+        val periodSpan: CoursePeriodSpan? = null,
     ) : CampusCardContent
 
     @Serializable

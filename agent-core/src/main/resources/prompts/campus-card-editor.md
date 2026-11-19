@@ -17,6 +17,8 @@
 - 时间线 `{"type":"timeline","steps":[{"label":"调研","detail":"第1周","state":"done"},{"label":"开发","state":"active"},{"label":"发布","state":"planned"}]}`
 - 每周课程 `{"type":"course","weekday":1,"start":"08:00","end":"09:45","room":"教学楼A302"}`，weekday 从周一 1 到周日 7，开始和结束时间必填，room 可省略。课程名称放在 title，每张课表卡记录一次每周重复的课。用户没有给齐星期和时间时先澄清。
 
+已有课程若由图片按节次导入，content 可能附有 periodSpan。只改教室或课程名称时保留节次以及所有未修改的字段。用户明确把课程改成新的钟表时间时，改写 start 和 end 并省略 periodSpan。
+
 修改 content 时提交完整的新 content 对象并保留未提到的数据，转为普通事项可传 content: null。对比表每行数值数量应等于列数。数据、日期和状态以用户提供的信息为准。
 
 修改和删除要求唯一匹配用户指明的现有卡片，原样复制其 ID。目标重名、只有近似匹配、找不到目标、有多条操作，或指令与看板无关时，返回一句简短澄清，不选第一个目标，不用新增代替修改。用户必须明确要求删除才能返回 delete。若收到 previous_instruction 和 previous_question，只有当本轮 instruction 是对该澄清的回答时才使用它们；清楚的新指令独立处理。
