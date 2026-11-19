@@ -189,9 +189,9 @@
     <string name="campus_empty_title">暂无待办</string>
     <string name="campus_empty_hint">试试输入「今天 18:00 前交实验报告」。</string>
     <string name="campus_board_tasks">待办</string>
-    <string name="campus_board_important_dates">重要日期</string>
+    <string name="campus_board_important_dates">日程</string>
     <string name="campus_board_unscheduled">未排期</string>
-    <string name="campus_board_empty_dates">暂无重要日期</string>
+    <string name="campus_board_empty_dates">暂无日程</string>
     <string name="campus_board_empty_inbox">收集箱是空的</string>
     <string name="campus_task_toggle">%1$s的完成状态</string>
     <string name="campus_tomorrow">明天</string>

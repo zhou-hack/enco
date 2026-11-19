@@ -37,8 +37,14 @@ internal fun CampusBoardOverview(
     renderCard: @Composable (CampusCard, Boolean) -> Unit,
 ) {
     val fontScale = LocalDensity.current.fontScale
-    val tasks: @Composable (Modifier) -> Unit = { modifier ->
-        OverviewPanel(R.string.campus_board_tasks, modifier.heightIn(min = 148.dp)) {
+    val schedule: @Composable (Modifier) -> Unit = { modifier ->
+        OverviewPanel(R.string.campus_board_important_dates, modifier.heightIn(min = 149.dp)) {
+            if (overview.importantDates.isEmpty()) OverviewEmpty(R.string.campus_board_empty_dates)
+            for (card in overview.importantDates) key(card.id) { renderCard(card, false) }
+        }
+    }
+    val tasks: @Composable (Dp) -> Unit = { height ->
+        OverviewPanel(R.string.campus_board_tasks, Modifier.heightIn(min = maxOf(148.dp, height))) {
             if (overview.tasks.isEmpty()) {
                 OverviewEmpty(R.string.campus_empty_title)
                 OverviewEmpty(R.string.campus_empty_hint)
@@ -60,10 +66,7 @@ internal fun CampusBoardOverview(
     val supporting: @Composable (Modifier, Dp) -> Unit = { modifier, height ->
         val panelHeight = (height - 10.dp).coerceAtLeast(0.dp)
         Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OverviewPanel(R.string.campus_board_important_dates, Modifier.heightIn(min = maxOf(149.dp, panelHeight * .58f))) {
-                if (overview.importantDates.isEmpty()) OverviewEmpty(R.string.campus_board_empty_dates)
-                for (card in overview.importantDates) key(card.id) { renderCard(card, false) }
-            }
+            tasks(panelHeight * .58f)
             OverviewPanel(R.string.campus_inbox, Modifier.heightIn(min = maxOf(118.dp, panelHeight * .42f))) {
                 if (overview.inbox.isEmpty()) OverviewEmpty(R.string.campus_board_empty_inbox)
                 for (card in overview.inbox) key(card.id) { renderCard(card, false) }
@@ -71,9 +74,9 @@ internal fun CampusBoardOverview(
         }
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (maxWidth < 290.dp || fontScale > 1.5f) {
+        if (maxWidth < 330.dp || fontScale > 1.5f) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                tasks(Modifier.fillMaxWidth())
+                schedule(Modifier.fillMaxWidth())
                 supporting(Modifier.fillMaxWidth(), 0.dp)
             }
         } else {
@@ -81,8 +84,8 @@ internal fun CampusBoardOverview(
                 Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                tasks(Modifier.weight(.55f).fillMaxHeight())
-                supporting(Modifier.weight(.45f), minHeight)
+                schedule(Modifier.weight(.60f).fillMaxHeight())
+                supporting(Modifier.weight(.40f), minHeight)
             }
         }
     }
