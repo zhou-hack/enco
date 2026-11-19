@@ -20,7 +20,8 @@ fun campusOverview(
             .toSet()
     val (dates, remaining) =
         visible.partition {
-            it.content == CampusCardContent.Countdown || (it.content == null && (it.title to it.date) in countdowns)
+            it.content == CampusCardContent.Countdown || it.content is CampusCardContent.CalendarEvent ||
+                (it.content == null && (it.title to it.date) in countdowns)
         }
     val (tasks, inbox) = remaining.partition { it.content is CampusCardContent.Checklist || (it.content == null && it.date != null) }
     val byTime = compareBy<CampusCard> { it.date }.thenBy { it.time }

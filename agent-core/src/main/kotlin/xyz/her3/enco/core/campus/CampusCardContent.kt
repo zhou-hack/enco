@@ -26,6 +26,13 @@ sealed interface CampusCardContent {
     data object Countdown : CampusCardContent
 
     @Serializable
+    @SerialName("event")
+    data class CalendarEvent(
+        val location: String = "",
+        val endTime: String? = null,
+    ) : CampusCardContent
+
+    @Serializable
     @SerialName("comparison")
     data class Comparison(
         val columns: List<String>,

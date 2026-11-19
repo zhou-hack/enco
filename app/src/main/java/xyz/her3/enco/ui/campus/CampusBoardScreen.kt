@@ -217,9 +217,18 @@ private enum class BoardSection(
     fun includes(card: CampusCard): Boolean {
         if (card.content is CampusCardContent.Course) return false
         return when (this) {
-            ALL, COURSE -> true
-            TASKS -> card.content == null || card.content is CampusCardContent.Checklist || card.content == CampusCardContent.Countdown
-            DATA -> !TASKS.includes(card)
+            ALL, COURSE -> {
+                true
+            }
+
+            TASKS -> {
+                card.content == null || card.content is CampusCardContent.Checklist ||
+                    card.content == CampusCardContent.Countdown || card.content is CampusCardContent.CalendarEvent
+            }
+
+            DATA -> {
+                !TASKS.includes(card)
+            }
         }
     }
 }

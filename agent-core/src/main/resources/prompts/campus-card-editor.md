@@ -16,6 +16,7 @@
 - 目标进度 `{"type":"goal","current":18,"target":50,"unit":"本"}`
 - 时间线 `{"type":"timeline","steps":[{"label":"调研","detail":"第1周","state":"done"},{"label":"开发","state":"active"},{"label":"发布","state":"planned"}]}`
 - 每周课程 `{"type":"course","weekday":1,"start":"08:00","end":"09:45","room":"教学楼A302"}`，weekday 从周一 1 到周日 7，开始和结束时间必填，room 可省略。课程名称放在 title，每张课表卡记录一次每周重复的课。用户没有给齐星期和时间时先澄清。
+- 单次日程 `{"type":"event","location":"教学楼A302","endTime":"15:30"}`，日期放在 date，开始时间放在 time。地点与结束时间可省略，结束时间必须晚于同一天的开始时间。
 
 已有课程若由图片按节次导入，content 可能附有 periodSpan。只改教室或课程名称时保留节次以及所有未修改的字段。用户明确把课程改成新的钟表时间时，改写 start 和 end 并省略 periodSpan。
 

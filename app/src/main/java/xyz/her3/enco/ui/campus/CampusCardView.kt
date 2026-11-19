@@ -83,15 +83,17 @@ internal fun CampusCardView(
     val colors = LocalEncoColors.current
     val datePattern = stringResource(R.string.campus_card_date_format)
     val date = remember(card.date) { card.date?.let(LocalDate::parse) }
+    val event = card.content as? CampusCardContent.CalendarEvent
+    val clock = campusEventTime(card.time, event?.endTime)
     val dateLabel =
-        remember(date, card.time, datePattern) {
-            date?.let { listOfNotNull(it.format(DateTimeFormatter.ofPattern(datePattern)), card.time).joinToString(" ") }
+        remember(date, clock, datePattern) {
+            date?.let { listOfNotNull(it.format(DateTimeFormatter.ofPattern(datePattern)), clock).joinToString(" ") }
         }
     val symbol =
         when (card.content) {
             is CampusCardContent.Checklist, is CampusCardContent.Goal -> ControlSymbol.CHECK
             is CampusCardContent.Comparison, is CampusCardContent.BarChart -> ControlSymbol.LAYERS
-            is CampusCardContent.Course -> ControlSymbol.CALENDAR
+            is CampusCardContent.Course, is CampusCardContent.CalendarEvent -> ControlSymbol.CALENDAR
             else -> ControlSymbol.PLAN
         }
     val shape = RoundedCornerShape(if (compact) 14.dp else 18.dp)
@@ -141,7 +143,7 @@ internal fun CampusCardView(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (dateLabel != null) {
-                    val label = if (compact) dateLabel else stringResource(R.string.campus_card_due, dateLabel)
+                    val label = if (compact || event != null) dateLabel else stringResource(R.string.campus_card_due, dateLabel)
                     EncoText(label, size = if (compact) 11.sp else 12.sp, color = colors.accent)
                 }
             }
@@ -157,18 +159,57 @@ internal fun CampusCardView(
             )
         }
         when (val content = card.content) {
-            is CampusCardContent.Course -> CourseSummary(content)
-            is CampusCardContent.Checklist -> Checklist(content, onToggleItem, compact)
-            CampusCardContent.Countdown -> if (date != null) Countdown(ChronoUnit.DAYS.between(today, date), compact)
-            is CampusCardContent.Comparison -> if (!compact) Comparison(content)
-            is CampusCardContent.BarChart -> if (!compact) BarChart(content)
-            is CampusCardContent.Goal -> if (!compact) Goal(content)
-            is CampusCardContent.Timeline -> if (!compact) Timeline(content)
-            null -> Unit
+            is CampusCardContent.Course -> {
+                CourseSummary(content)
+            }
+
+            is CampusCardContent.Checklist -> {
+                Checklist(content, onToggleItem, compact)
+            }
+
+            CampusCardContent.Countdown -> {
+                if (date != null) Countdown(ChronoUnit.DAYS.between(today, date), compact)
+            }
+
+            is CampusCardContent.CalendarEvent -> {
+                if (content.location.isNotBlank()) {
+                    EncoText(
+                        content.location,
+                        size = if (compact) 11.sp else 13.sp,
+                        color = colors.muted,
+                        maxLines = if (compact) 2 else Int.MAX_VALUE,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            is CampusCardContent.Comparison -> {
+                if (!compact) Comparison(content)
+            }
+
+            is CampusCardContent.BarChart -> {
+                if (!compact) BarChart(content)
+            }
+
+            is CampusCardContent.Goal -> {
+                if (!compact) Goal(content)
+            }
+
+            is CampusCardContent.Timeline -> {
+                if (!compact) Timeline(content)
+            }
+
+            null -> {}
         }
         footer?.invoke()
     }
 }
+
+@Composable
+internal fun campusEventTime(
+    start: String?,
+    end: String?,
+): String? = if (start != null && end != null) stringResource(R.string.schedule_clock_range, start, end) else start
 
 @Composable
 private fun CourseSummary(course: CampusCardContent.Course) {

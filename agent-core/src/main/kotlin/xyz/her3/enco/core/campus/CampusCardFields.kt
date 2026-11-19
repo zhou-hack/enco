@@ -53,7 +53,7 @@ internal fun mergeCampusCard(
     } catch (_: DateTimeException) {
         return null
     }
-    if (content != null && !content.isValid(date)) return null
+    if (content != null && !content.isValid(date, time)) return null
     val updated =
         card.copy(
             title = title,
@@ -75,7 +75,10 @@ private fun decodeContent(value: JsonElement): CampusCardContent? =
         null
     }
 
-private fun CampusCardContent.isValid(date: String?): Boolean =
+private fun CampusCardContent.isValid(
+    date: String?,
+    time: String?,
+): Boolean =
     when (this) {
         is CampusCardContent.Course -> {
             val validClockRange = start.validTime() && end.validTime() && start < end
@@ -91,6 +94,10 @@ private fun CampusCardContent.isValid(date: String?): Boolean =
 
         CampusCardContent.Countdown -> {
             date != null
+        }
+
+        is CampusCardContent.CalendarEvent -> {
+            date != null && location.length <= 100 && (endTime == null || (time != null && endTime.validTime() && endTime > time))
         }
 
         is CampusCardContent.Comparison -> {
