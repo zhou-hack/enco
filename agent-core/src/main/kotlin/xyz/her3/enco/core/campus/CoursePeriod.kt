@@ -65,6 +65,24 @@ fun validatedCoursePeriods(periods: List<CoursePeriod>): List<CoursePeriod>? {
 fun storedCoursePeriods(periods: List<CoursePeriod>?): List<CoursePeriod> =
     if (periods == legacyDefaultCoursePeriods) defaultCoursePeriods else periods?.let(::validatedCoursePeriods) ?: defaultCoursePeriods
 
+fun migrateLegacyCourseCards(
+    cards: List<CampusCard>,
+    savedPeriods: List<CoursePeriod>?,
+): List<CampusCard> {
+    val periods = storedCoursePeriods(savedPeriods)
+    if (!periods.containsAll(defaultCoursePeriods)) return cards
+    return cards.map { card ->
+        val course = card.content as? CampusCardContent.Course
+        if (course == null || course.periodSpan != null) return@map card
+        val first = legacyDefaultCoursePeriods.indexOfFirst { it.start == course.start }
+        val last = legacyDefaultCoursePeriods.indexOfFirst { it.end == course.end }
+        if (first == -1 || last < first) return@map card
+        // 旧版图片导入只存下换算后的钟点，只有两端都与旧预设吻合时才能找回节次。
+        val span = CoursePeriodSpan(CoursePeriodRef(first + 1), CoursePeriodRef(last + 1))
+        card.copy(content = course.copy(periodSpan = span), document = null).withCourseTimes(periods)
+    }
+}
+
 fun coursePeriodsWithRows(
     periods: List<CoursePeriod>,
     periodCount: Int,

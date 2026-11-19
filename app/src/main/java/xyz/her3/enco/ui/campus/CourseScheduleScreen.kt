@@ -32,8 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -54,8 +54,6 @@ import xyz.her3.enco.ui.EncoContentPage
 import xyz.her3.enco.ui.chat.ChatIconButton
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.LocalEncoColors
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 
 @Composable
 internal fun CourseScheduleScreen(
@@ -71,7 +69,6 @@ internal fun CourseScheduleScreen(
     onOpenCard: (CampusCard) -> Unit,
 ) {
     val colors = LocalEncoColors.current
-    val today = rememberCampusDate()
     var editingPeriods by rememberSaveable { mutableStateOf(false) }
     val pickImage =
         rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
@@ -132,7 +129,7 @@ internal fun CourseScheduleScreen(
         if (!state.loading && grid.blocks.isEmpty()) {
             EncoText(stringResource(R.string.schedule_empty_hint), Modifier.padding(bottom = 8.dp), size = 12.sp, color = colors.muted)
         }
-        WeekGrid(Modifier.weight(1f), grid, today, onOpenCard)
+        WeekGrid(Modifier.weight(1f), grid, onOpenCard)
         CampusComposer(state, editing, onCloseInput, onText, onUndo, course = true)
     }
     if (editingPeriods) {
@@ -161,59 +158,37 @@ internal fun CourseScheduleScreen(
 private fun WeekGrid(
     modifier: Modifier,
     grid: WeeklyCourseGrid,
-    today: LocalDate,
     onOpenCard: (CampusCard) -> Unit,
 ) {
     val colors = LocalEncoColors.current
     val days = stringArrayResource(R.array.campus_days)
-    val monday = today.minusDays((today.dayOfWeek.value - 1).toLong())
     val timeWidth = 40.dp
-    val rowHeight = 65.dp
-    val todayIndex = today.dayOfWeek.value - 1
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     Column(modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(colors.panel)) {
         Row(
-            Modifier.fillMaxWidth().height(45.dp).padding(horizontal = 1.dp),
+            Modifier.fillMaxWidth().heightIn(min = 34.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.width(timeWidth), contentAlignment = Alignment.Center) {
                 EncoText(stringResource(R.string.schedule_periods_short), color = colors.muted, size = 10.sp)
             }
-            days.forEachIndexed { index, name ->
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (index == todayIndex) colors.accentTint else colors.panel)
-                        .padding(vertical = 2.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    EncoText(
-                        name,
-                        size = 11.sp,
-                        weight = FontWeight.SemiBold,
-                        color =
-                            if (index ==
-                                todayIndex
-                            ) {
-                                colors.accent
-                            } else {
-                                colors.text
-                            },
-                    )
-                    EncoText(monday.plusDays(index.toLong()).dayOfMonth.toString(), size = 10.sp, color = colors.muted)
+            for (name in days) {
+                Box(Modifier.weight(1f).padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+                    EncoText(name, size = 11.sp, weight = FontWeight.SemiBold)
                 }
             }
         }
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val columnWidth = (maxWidth - timeWidth) / 7
+            val rowHeight = (maxHeight / grid.height).coerceIn(38.dp * fontScale, 65.dp * fontScale)
             Box(
                 Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .height(rowHeight * grid.height)
                     .drawBehind {
                         val time = timeWidth.toPx()
                         val day = columnWidth.toPx()
-                        drawRect(colors.accentTint.copy(alpha = .19f), Offset(time + day * todayIndex, 0f), Size(day, size.height))
                         for (index in 0..6) {
                             val x = time + day * index
                             drawLine(colors.line.copy(alpha = .62f), Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
@@ -230,15 +205,15 @@ private fun WeekGrid(
                             .width(timeWidth)
                             .offset(y = rowHeight * row.offset)
                             .height(rowHeight)
-                            .padding(top = 5.dp),
+                            .padding(top = 1.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        EncoText(coursePeriodLabel(checkNotNull(row.period.ref), compact = true), size = 11.sp, weight = FontWeight.Bold)
+                        EncoText(coursePeriodLabel(checkNotNull(row.period.ref), compact = true), size = 10.sp, weight = FontWeight.Bold)
                         if (row.period.start.isEmpty()) {
-                            EncoText(stringResource(R.string.schedule_period_unset), size = 9.sp, color = colors.muted)
+                            EncoText(stringResource(R.string.schedule_period_unset), size = 8.sp, color = colors.muted)
                         } else {
-                            EncoText(row.period.start, size = 9.sp, color = colors.muted)
-                            EncoText(row.period.end, size = 9.sp, color = colors.muted)
+                            EncoText(row.period.start, size = 8.sp, color = colors.muted)
+                            EncoText(row.period.end, size = 8.sp, color = colors.muted)
                         }
                     }
                 }
@@ -253,7 +228,8 @@ private fun WeekGrid(
                             .height(blockHeight),
                         block,
                         days[block.weekday - 1],
-                        showRoom = blockHeight >= 54.dp && block.lanes == 1,
+                        showRoom = blockHeight >= 52.dp * fontScale && block.lanes == 1,
+                        titleLines = if (blockHeight >= 34.dp * fontScale) 2 else 1,
                         onOpen = { onOpenCard(block.card) },
                     )
                 }
@@ -268,6 +244,7 @@ private fun CourseBlock(
     block: CourseGridBlock,
     day: String,
     showRoom: Boolean,
+    titleLines: Int,
     onOpen: () -> Unit,
 ) {
     val colors = LocalEncoColors.current
@@ -297,11 +274,11 @@ private fun CourseBlock(
             color = foreground,
             size = 10.sp,
             weight = FontWeight.Bold,
-            maxLines = 3,
+            maxLines = titleLines,
             overflow = TextOverflow.Ellipsis,
         )
         if (showRoom && course.room.isNotBlank()) {
-            EncoText(course.room, color = foreground, size = 9.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            EncoText(course.room, color = foreground, size = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

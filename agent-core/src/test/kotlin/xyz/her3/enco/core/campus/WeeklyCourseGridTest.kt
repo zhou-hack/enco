@@ -26,6 +26,33 @@ class WeeklyCourseGridTest {
     }
 
     @Test
+    fun restoresLegacyCoursesToTheirNumberedRowsOnTheSchoolPreset() {
+        val periods = coursePeriodsWithRows(defaultCoursePeriods, 12, 2)
+        val english = course("english", 3, "08:00", "09:40")
+        val sports = course("sports", 2, "10:00", "11:40")
+        val afternoon = course("afternoon", 5, "15:55", "17:35")
+        val fixed = course("fixed", 2, "12:30", "13:30")
+        val cards = listOf(english, sports, afternoon, fixed)
+        val migrated = migrateLegacyCourseCards(cards, periods)
+        assertEquals(cards.map(CampusCard::id), migrated.map(CampusCard::id))
+        assertEquals(fixed, migrated.last())
+        assertEquals(migrated, migrateLegacyCourseCards(migrated, periods))
+        assertEquals(cards, migrateLegacyCourseCards(cards, listOf(CoursePeriod("07:50", "08:40"))))
+        val grid = weeklyCourseGrid(periods, migrated)
+        val rows = grid.rows.associateBy { it.period.ref }
+        for ((id, first, last) in listOf(Triple("english", 1, 2), Triple("sports", 3, 4), Triple("afternoon", 7, 8))) {
+            val from = rows.getValue(CoursePeriodRef(first))
+            val to = rows.getValue(CoursePeriodRef(last))
+            val block = grid.blocks.single { it.card.id == id }
+            val course = block.card.content as CampusCardContent.Course
+            assertEquals(from.offset, block.offset, .001f)
+            assertEquals(to.offset + 1f, block.offset + block.height, .001f)
+            assertEquals(from.period.start, course.start)
+            assertEquals(to.period.end, course.end)
+        }
+    }
+
+    @Test
     fun insertsNoonRowsWithoutChangingRegularNumbersAndKeepsUnknownPeriodBlocks() {
         val periods = coursePeriodsWithRows(defaultCoursePeriods, 12, 2)
         val span = CoursePeriodSpan(CoursePeriodRef(9), CoursePeriodRef(12))

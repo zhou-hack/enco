@@ -92,10 +92,10 @@ class CourseImageImporter(
         fun toCard(periods: List<CoursePeriod>): CampusCard? {
             val span = span()
             val course =
-                if (start != null && end != null && minutesOfDay(start) != null && minutesOfDay(end) != null && start < end) {
-                    CampusCardContent.Course(weekday, start, end, room.trim())
-                } else if (span != null) {
+                if (span != null) {
                     CampusCardContent.Course(weekday, room = room.trim(), periodSpan = span)
+                } else if (start != null && end != null && minutesOfDay(start) != null && minutesOfDay(end) != null && start < end) {
+                    CampusCardContent.Course(weekday, start, end, room.trim())
                 } else {
                     return null
                 }

@@ -55,7 +55,7 @@ class CourseImageImporterTest {
     fun recognizesBlankRowsAndPreservesCoursesBeyondCurrentSettings() =
         runBlocking {
             val reply = """{"periodCount":12,"noonCount":2,"courses":[
-            {"title":"机械制图","weekday":3,"firstPeriod":9,"lastPeriod":12},
+            {"title":"机械制图","weekday":3,"firstPeriod":9,"lastPeriod":12,"start":"19:00","end":"20:40"},
             {"title":"午间活动","weekday":1,"firstPeriod":2,"lastPeriod":2,"firstIsNoon":true,"lastIsNoon":true}
         ]}"""
             val model =
