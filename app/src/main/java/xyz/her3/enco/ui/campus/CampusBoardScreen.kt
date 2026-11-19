@@ -81,14 +81,17 @@ internal fun CampusBoardScreen(
 ) {
     val colors = LocalEncoColors.current
     val today = rememberCampusDate()
-    var section by rememberSaveable { mutableStateOf(BoardSection.ALL) }
+    var savedSection by rememberSaveable { mutableStateOf(BoardSection.TASKS) }
+    val section = if (savedSection == BoardSection.COURSE) BoardSection.TASKS else savedSection
+    val boardCards = remember(state.cards) { state.cards.filterNot { it.content is CampusCardContent.Course } }
     val groups =
-        remember(state.cards, today, section) {
-            state.cards
+        remember(boardCards, today, section) {
+            boardCards
                 .filter(section::includes)
                 .sortedWith(compareBy<CampusCard> { it.date }.thenBy { it.time })
                 .groupBy { it.group(today) }
         }
+    val showEmptyBoard = boardCards.isEmpty() || (section == BoardSection.TASKS && groups.isEmpty())
     val datePattern = stringResource(R.string.campus_header_date_format)
     val dateLabel =
         remember(today, datePattern) {
@@ -112,7 +115,7 @@ internal fun CampusBoardScreen(
                 EncoText(dateLabel, size = 13.sp, color = colors.muted, weight = FontWeight.Medium)
                 EncoText(stringResource(R.string.campus_title), size = 32.sp, weight = FontWeight.Bold)
             }
-            BoardSections(section, onSelect = { section = it })
+            BoardSections(section, onSelect = { savedSection = it })
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(bottom = 12.dp),
@@ -150,12 +153,12 @@ internal fun CampusBoardScreen(
                     }
 
                     else -> {
-                        if (groups.isEmpty() && state.cards.isNotEmpty()) {
+                        if (groups.isEmpty() && !showEmptyBoard) {
                             item { EncoText(stringResource(R.string.campus_section_empty), color = colors.muted) }
                         }
                         CampusCardGroup.entries.forEach { group ->
                             val cards = groups[group].orEmpty()
-                            if (cards.isNotEmpty() || (state.cards.isEmpty() && group == CampusCardGroup.TODAY)) {
+                            if (cards.isNotEmpty() || (showEmptyBoard && group == CampusCardGroup.TODAY)) {
                                 item(key = group.name) {
                                     EncoText(
                                         stringResource(group.label),
@@ -191,15 +194,16 @@ private enum class BoardSection(
     ALL(R.string.campus_section_all),
     TASKS(R.string.campus_section_tasks),
     DATA(R.string.campus_section_data),
+
+    // 保留旧版已保存的筛选值，恢复时回到事项。
     COURSE(R.string.enco_tab_course),
     ;
 
     fun includes(card: CampusCard): Boolean =
         when (this) {
-            ALL -> true
+            ALL, COURSE -> true
             TASKS -> card.content == null || card.content is CampusCardContent.Checklist || card.content == CampusCardContent.Countdown
-            COURSE -> card.content is CampusCardContent.Course
-            DATA -> !TASKS.includes(card) && !COURSE.includes(card)
+            DATA -> !TASKS.includes(card)
         }
 }
 
@@ -217,7 +221,7 @@ private fun BoardSections(
             .padding(bottom = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        BoardSection.entries.forEach { section ->
+        BoardSection.entries.filterNot { it == BoardSection.COURSE }.forEach { section ->
             val active = section == selected
             val shape = RoundedCornerShape(17.dp)
             Box(
