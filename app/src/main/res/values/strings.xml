@@ -253,6 +253,8 @@
     <string name="schedule_save">保存</string>
     <string name="schedule_empty_hint">可以手动录入课程，或选择课表图片让 AI 识别。</string>
     <string name="schedule_course_description">%1$s，%2$s，%3$s</string>
+    <string name="schedule_course_drop_to_delete">拖到这里删除</string>
+    <string name="schedule_course_move_unavailable">该节次无法容纳这门课程</string>
     <string name="schedule_import_image">图片导入课表</string>
     <string name="schedule_import_working">正在用当前模型识别课表图片…</string>
     <string name="schedule_import_preview">核对识别结果</string>

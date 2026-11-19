@@ -17,12 +17,54 @@ class WeeklyCourseGridTest {
     }
 
     @Test
-    fun usesTheCampusElevenPeriodScheduleAndKeepsCustomTimes() {
-        assertEquals(11, defaultCoursePeriods.size)
+    fun usesTheCampusTwelvePeriodScheduleAndKeepsCustomTimes() {
+        assertEquals(12, defaultCoursePeriods.size)
         assertEquals(CoursePeriod("08:25", "09:10", CoursePeriodRef(1)), storedCoursePeriods(null).first())
-        assertEquals(CoursePeriod("20:20", "21:05", CoursePeriodRef(11)), defaultCoursePeriods.last())
+        assertEquals(CoursePeriod("21:10", "21:45", CoursePeriodRef(12)), defaultCoursePeriods.last())
         val custom = listOf(CoursePeriod("07:50", "08:40"))
         assertEquals("07:50", storedCoursePeriods(custom).first().start)
+    }
+
+    @Test
+    fun fillsThePreviouslyUntimedTwelfthPeriodWithoutReplacingCustomTimes() {
+        val old = defaultCoursePeriods.dropLast(1)
+        val twelfth = CoursePeriodRef(12)
+        val withNoon = coursePeriodsWithRows(old, 12, 2)
+        val lesson =
+            CampusCard("drawing", "机械制图", content = CampusCardContent.Course(3, periodSpan = CoursePeriodSpan(CoursePeriodRef(9), twelfth)))
+        val filled = withSchoolTwelfthPeriod(withNoon)
+        assertEquals("21:45", (lesson.withCourseTimes(filled).content as CampusCardContent.Course).end)
+        assertEquals(2, filled.count { it.ref?.noon == true })
+        assertEquals(defaultCoursePeriods, withSchoolTwelfthPeriod(old))
+        val custom = old + CoursePeriod("21:15", "22:00", twelfth)
+        assertEquals(custom, withSchoolTwelfthPeriod(custom))
+        val conflict = withNoon + CoursePeriod("21:35", "22:00", CoursePeriodRef(13))
+        assertEquals(conflict, withSchoolTwelfthPeriod(conflict))
+    }
+
+    @Test
+    fun movesPeriodCoursesByWeekdayAndKeepsTheirNumberOfRows() {
+        val periods = coursePeriodsWithRows(defaultCoursePeriods, 12, 2)
+        val span = CoursePeriodSpan(CoursePeriodRef(9), CoursePeriodRef(12))
+        val lesson = CampusCard("drawing", "机械制图", content = CampusCardContent.Course(3, periodSpan = span)).withCourseTimes(periods)
+        val moved = checkNotNull(lesson.moveCourse(5, CoursePeriodRef(5), periods))
+        assertEquals(lesson.id, moved.id)
+        assertEquals(
+            CampusCardContent.Course(5, "13:50", "17:10", periodSpan = CoursePeriodSpan(CoursePeriodRef(5), CoursePeriodRef(8))),
+            moved.content,
+        )
+        assertNull(lesson.moveCourse(4, CoursePeriodRef(11), periods))
+        assertEquals((lesson.content as CampusCardContent.Course).copy(weekday = 4), lesson.moveCourse(4, null, periods)?.content)
+    }
+
+    @Test
+    fun movesFixedClockCoursesWithoutChangingTheirDuration() {
+        val lesson = course("manual", 3, "10:25", "11:20")
+        assertEquals(
+            CampusCardContent.Course(6, "13:50", "14:45"),
+            lesson.moveCourse(6, CoursePeriodRef(5), defaultCoursePeriods)?.content,
+        )
+        assertEquals(CampusCardContent.Course(6, "10:25", "11:20"), lesson.moveCourse(6, null, defaultCoursePeriods)?.content)
     }
 
     @Test
@@ -54,8 +96,8 @@ class WeeklyCourseGridTest {
 
     @Test
     fun insertsNoonRowsWithoutChangingRegularNumbersAndKeepsUnknownPeriodBlocks() {
-        val periods = coursePeriodsWithRows(defaultCoursePeriods, 12, 2)
-        val span = CoursePeriodSpan(CoursePeriodRef(9), CoursePeriodRef(12))
+        val periods = coursePeriodsWithRows(defaultCoursePeriods, 13, 2)
+        val span = CoursePeriodSpan(CoursePeriodRef(9), CoursePeriodRef(13))
         val lesson = CampusCard("bounded", "机械制图", content = CampusCardContent.Course(3, periodSpan = span)).withCourseTimes(periods)
         val grid = weeklyCourseGrid(periods, listOf(lesson))
         assertEquals(
@@ -73,8 +115,8 @@ class WeeklyCourseGridTest {
         val end = grid.rows.single { it.period.ref == span.last }.offset + 1
         assertEquals(first, grid.blocks.single().offset, .001f)
         assertEquals(end, grid.blocks.single().offset + grid.blocks.single().height, .001f)
-        val edited = periods.dropLast(1) + CoursePeriod("21:10", "21:55", CoursePeriodRef(12))
-        assertEquals("21:55", (lesson.withCourseTimes(edited).content as CampusCardContent.Course).end)
+        val edited = periods.dropLast(1) + CoursePeriod("21:50", "22:35", CoursePeriodRef(13))
+        assertEquals("22:35", (lesson.withCourseTimes(edited).content as CampusCardContent.Course).end)
     }
 
     @Test

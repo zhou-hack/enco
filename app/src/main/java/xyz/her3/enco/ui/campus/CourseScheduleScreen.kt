@@ -6,6 +6,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,15 +26,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -41,19 +52,24 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import xyz.her3.enco.R
 import xyz.her3.enco.core.campus.CampusCard
 import xyz.her3.enco.core.campus.CampusCardContent
 import xyz.her3.enco.core.campus.CourseGridBlock
+import xyz.her3.enco.core.campus.CoursePeriodRef
 import xyz.her3.enco.core.campus.WeeklyCourseGrid
 import xyz.her3.enco.core.campus.weeklyCourseGrid
+import xyz.her3.enco.ui.ControlIcon
 import xyz.her3.enco.ui.ControlSymbol
 import xyz.her3.enco.ui.EncoContentPage
 import xyz.her3.enco.ui.chat.ChatIconButton
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.LocalEncoColors
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 internal fun CourseScheduleScreen(
@@ -67,6 +83,8 @@ internal fun CourseScheduleScreen(
     onUndo: () -> Unit,
     onRetry: () -> Unit,
     onOpenCard: (CampusCard) -> Unit,
+    onMoveCourse: (CampusCard, Int, CoursePeriodRef?) -> Unit,
+    onDeleteCourse: (CampusCard) -> Unit,
 ) {
     val colors = LocalEncoColors.current
     var editingPeriods by rememberSaveable { mutableStateOf(false) }
@@ -129,7 +147,16 @@ internal fun CourseScheduleScreen(
         if (!state.loading && grid.blocks.isEmpty()) {
             EncoText(stringResource(R.string.schedule_empty_hint), Modifier.padding(bottom = 8.dp), size = 12.sp, color = colors.muted)
         }
-        WeekGrid(Modifier.weight(1f), grid, onOpenCard)
+        WeekGrid(
+            Modifier.weight(1f),
+            grid,
+            canEdit =
+                state.canWrite && schedule.periodsReady && !editing && !schedule.analyzing && !schedule.savingCourses &&
+                    !schedule.savingPeriods,
+            onOpenCard = onOpenCard,
+            onMoveCourse = onMoveCourse,
+            onDeleteCourse = onDeleteCourse,
+        )
         CampusComposer(state, editing, onCloseInput, onText, onUndo, course = true)
     }
     if (editingPeriods) {
@@ -158,12 +185,22 @@ internal fun CourseScheduleScreen(
 private fun WeekGrid(
     modifier: Modifier,
     grid: WeeklyCourseGrid,
+    canEdit: Boolean,
     onOpenCard: (CampusCard) -> Unit,
+    onMoveCourse: (CampusCard, Int, CoursePeriodRef?) -> Unit,
+    onDeleteCourse: (CampusCard) -> Unit,
 ) {
     val colors = LocalEncoColors.current
     val days = stringArrayResource(R.array.campus_days)
     val timeWidth = 40.dp
-    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val fontScale = density.fontScale.coerceAtLeast(1f)
+    val moveCourse by rememberUpdatedState(onMoveCourse)
+    val deleteCourse by rememberUpdatedState(onDeleteCourse)
+    var viewportOrigin by remember { mutableStateOf(Offset.Zero) }
+    var trashBounds by remember { mutableStateOf(Rect.Zero) }
+    var drag by remember(grid, canEdit) { mutableStateOf<CourseDrag?>(null) }
     Column(modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(colors.panel)) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 34.dp),
@@ -178,13 +215,25 @@ private fun WeekGrid(
                 }
             }
         }
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+        BoxWithConstraints(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clipToBounds()
+                .onGloballyPositioned { viewportOrigin = it.positionInRoot() },
+        ) {
             val columnWidth = (maxWidth - timeWidth) / 7
             val rowHeight = (maxHeight / grid.height).coerceIn(38.dp * fontScale, 65.dp * fontScale)
+            val scroll = rememberScrollState()
+            val timeWidthPx = with(density) { timeWidth.toPx() }
+            val columnWidthPx = with(density) { columnWidth.toPx() }
+            val rowHeightPx = with(density) { rowHeight.toPx() }
+            val viewportHeight = constraints.maxHeight
+            val viewportWidth = constraints.maxWidth
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scroll)
                     .height(rowHeight * grid.height)
                     .drawBehind {
                         val time = timeWidth.toPx()
@@ -220,21 +269,120 @@ private fun WeekGrid(
                 grid.blocks.forEach { block ->
                     val laneWidth = columnWidth / block.lanes
                     val blockHeight = (rowHeight * block.height - 3.dp).coerceAtLeast(3.dp)
-                    val x = timeWidth + columnWidth * (block.weekday - 1) + laneWidth * block.lane
+                    val x = timeWidth + columnWidth * (block.weekday - 1) + laneWidth * block.lane + 1.5.dp
+                    val y = rowHeight * block.offset + 1.5.dp
+                    val gesture =
+                        if (canEdit) {
+                            Modifier.pointerInput(grid, block, x, y, columnWidthPx, rowHeightPx, viewportHeight) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { touch ->
+                                        val origin = Offset(x.roundToPx().toFloat(), y.roundToPx().toFloat() - scroll.value)
+                                        trashBounds = Rect.Zero
+                                        drag = CourseDrag(origin + touch, block)
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    },
+                                    onDragCancel = { drag = null },
+                                    onDragEnd = {
+                                        val finished = drag
+                                        drag = null
+                                        if (finished?.moved == true) {
+                                            val point = finished.position
+                                            val weekday = ((point.x - timeWidthPx) / columnWidthPx).toInt() + 1
+                                            if (trashBounds.contains(point + viewportOrigin)) {
+                                                deleteCourse(block.card)
+                                            } else if (point.x >= timeWidthPx && weekday in 1..7 && point.y >= 0 &&
+                                                point.y < viewportHeight
+                                            ) {
+                                                val start = grid.rows.minBy { abs(it.offset - block.offset) }
+                                                val movedTop = block.offset + (point.y - finished.start.y) / rowHeightPx
+                                                val target = grid.rows.minBy { abs(it.offset - movedTop) }
+                                                if (weekday != block.weekday || target != start) {
+                                                    moveCourse(block.card, weekday, target.period.ref.takeIf { target != start })
+                                                }
+                                            }
+                                        }
+                                    },
+                                ) { _, delta ->
+                                    drag =
+                                        drag?.let {
+                                            val position = it.position + delta
+                                            it.copy(
+                                                position = position,
+                                                moved =
+                                                    it.moved || (position - it.start).getDistance() >= viewConfiguration.touchSlop,
+                                            )
+                                        }
+                                }
+                            }
+                        } else {
+                            Modifier
+                        }
                     CourseBlock(
                         Modifier
-                            .offset(x = x + 1.5.dp, y = rowHeight * block.offset + 1.5.dp)
+                            .offset(x = x, y = y)
                             .width((laneWidth - 3.dp).coerceAtLeast(1.dp))
-                            .height(blockHeight),
+                            .height(blockHeight)
+                            .alpha(if (drag?.block == block) .35f else 1f),
                         block,
                         days[block.weekday - 1],
                         showRoom = blockHeight >= 52.dp * fontScale && block.lanes == 1,
                         titleLines = if (blockHeight >= 34.dp * fontScale) 2 else 1,
-                        onOpen = { onOpenCard(block.card) },
+                        dragGesture = gesture,
+                        onOpen = { if (drag == null) onOpenCard(block.card) },
                     )
                 }
             }
+            drag?.let { active ->
+                val previewWidth = 136.dp.coerceAtMost(maxWidth)
+                EncoText(
+                    active.block.card.title,
+                    Modifier
+                        .offset {
+                            val x = (active.position.x - previewWidth.toPx() / 2).roundToInt()
+                            IntOffset(
+                                x.coerceIn(0, (viewportWidth - previewWidth.roundToPx()).coerceAtLeast(0)),
+                                (active.position.y - 44.dp.toPx()).roundToInt().coerceAtLeast(0),
+                            )
+                        }.width(previewWidth)
+                        .background(colors.accent, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    size = 12.sp,
+                    weight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = colors.onAccent,
+                )
+                CourseTrash(
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp).onGloballyPositioned { trashBounds = it.boundsInRoot() },
+                    hovering = trashBounds.contains(active.position + viewportOrigin),
+                )
+            }
         }
+    }
+}
+
+private data class CourseDrag(
+    val start: Offset,
+    val block: CourseGridBlock,
+    val position: Offset = start,
+    val moved: Boolean = false,
+)
+
+@Composable
+private fun CourseTrash(
+    modifier: Modifier,
+    hovering: Boolean,
+) {
+    Row(
+        modifier
+            .background(if (hovering) Color(0xFF9F102D) else Color(0xFFBA213C), RoundedCornerShape(24.dp))
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ControlIcon(ControlSymbol.TRASH, color = Color.White)
+        EncoText(stringResource(R.string.schedule_course_drop_to_delete), size = 13.sp, color = Color.White, weight = FontWeight.SemiBold)
     }
 }
 
@@ -245,6 +393,7 @@ private fun CourseBlock(
     day: String,
     showRoom: Boolean,
     titleLines: Int,
+    dragGesture: Modifier,
     onOpen: () -> Unit,
 ) {
     val colors = LocalEncoColors.current
@@ -265,6 +414,7 @@ private fun CourseBlock(
             .clip(RoundedCornerShape(6.dp))
             .background(surface)
             .clickable(role = Role.Button, onClick = onOpen)
+            .then(dragGesture)
             .semantics { contentDescription = description }
             .padding(horizontal = 3.dp, vertical = 3.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),

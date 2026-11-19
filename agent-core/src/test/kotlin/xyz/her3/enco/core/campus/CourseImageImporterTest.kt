@@ -70,7 +70,7 @@ class CourseImageImporterTest {
             val (drawing, noon) = batch.courses.map { it.content as CampusCardContent.Course }
             assertEquals(CoursePeriodSpan(CoursePeriodRef(9), CoursePeriodRef(12)), drawing.periodSpan)
             assertEquals("18:40", drawing.start)
-            assertEquals("", drawing.end)
+            assertEquals("21:45", drawing.end)
             assertEquals(CoursePeriodSpan(CoursePeriodRef(2, noon = true)), noon.periodSpan)
             assertEquals("", noon.start)
         }

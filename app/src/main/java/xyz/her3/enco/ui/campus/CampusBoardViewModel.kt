@@ -16,10 +16,14 @@ import xyz.her3.enco.R
 import xyz.her3.enco.campus.CampusCardStore
 import xyz.her3.enco.core.campus.CampusCard
 import xyz.her3.enco.core.campus.CampusCardChange
+import xyz.her3.enco.core.campus.CampusCardContent
 import xyz.her3.enco.core.campus.CampusCardDecision
 import xyz.her3.enco.core.campus.CampusCardDetailWriter
 import xyz.her3.enco.core.campus.CampusCardDocument
 import xyz.her3.enco.core.campus.CampusCardEditor
+import xyz.her3.enco.core.campus.CoursePeriod
+import xyz.her3.enco.core.campus.CoursePeriodRef
+import xyz.her3.enco.core.campus.moveCourse
 import xyz.her3.enco.llm.ChatClient
 import xyz.her3.enco.llm.ChatLlmClient
 import xyz.her3.enco.llm.ModelSettingsStore
@@ -190,6 +194,41 @@ internal class CampusBoardViewModel(
         card.toggleItem(index)?.let { writeLocalChange(it, onFailure) }
     }
 
+    fun moveCourse(
+        card: CampusCard,
+        weekday: Int,
+        target: CoursePeriodRef?,
+    ) = editCourse {
+        val periods = store.periods.first()
+        val moved = card.moveCourse(weekday, target, periods)
+        if (moved == null) {
+            showNotice(R.string.schedule_course_move_unavailable)
+        } else if (moved != card) {
+            applyChange(CampusCardChange.Update(card, moved), periods)
+        }
+    }
+
+    fun deleteCourse(card: CampusCard) {
+        if (card.content is CampusCardContent.Course) editCourse { applyChange(CampusCardChange.Delete(card)) }
+    }
+
+    private fun editCourse(operation: suspend () -> Unit) {
+        if (!mutableState.value.canWrite) return
+        mutableState.update { it.copy(busy = true, notice = null) }
+        viewModelScope.launch {
+            try {
+                operation()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "保存课表操作失败：${error.javaClass.simpleName}")
+                showNotice(R.string.campus_card_write_failed)
+            } finally {
+                mutableState.update { it.copy(busy = false) }
+            }
+        }
+    }
+
     private fun writeLocalChange(
         change: CampusCardChange,
         onFailure: () -> Unit,
@@ -254,8 +293,11 @@ internal class CampusBoardViewModel(
         }
     }
 
-    private suspend fun applyChange(change: CampusCardChange) {
-        if (!store.apply(change)) {
+    private suspend fun applyChange(
+        change: CampusCardChange,
+        expectedPeriods: List<CoursePeriod>? = null,
+    ) {
+        if (!store.apply(change, expectedPeriods)) {
             showNotice(R.string.campus_card_changed)
             return
         }

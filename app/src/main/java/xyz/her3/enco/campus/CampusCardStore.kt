@@ -18,25 +18,36 @@ import xyz.her3.enco.core.campus.newCourseCards
 import xyz.her3.enco.core.campus.storedCoursePeriods
 import xyz.her3.enco.core.campus.validatedCoursePeriods
 import xyz.her3.enco.core.campus.withCourseTimes
+import xyz.her3.enco.core.campus.withSchoolTwelfthPeriod
 import xyz.her3.enco.core.protocol.encoJson
 
 private val cardsKey = stringPreferencesKey("cards")
 private val periodsKey = stringPreferencesKey("course_periods")
 private val legacyPeriodsMigrated = booleanPreferencesKey("legacy_course_periods_migrated")
+private val twelfthPeriodMigrated = booleanPreferencesKey("twelfth_course_period_migrated")
 
 private val Context.campusBoard by preferencesDataStore(
     name = "campus_board",
     produceMigrations = {
         listOf(
             object : DataMigration<Preferences> {
-                override suspend fun shouldMigrate(currentData: Preferences): Boolean = currentData[legacyPeriodsMigrated] != true
+                override suspend fun shouldMigrate(currentData: Preferences): Boolean =
+                    currentData[legacyPeriodsMigrated] != true || currentData[twelfthPeriodMigrated] != true
 
                 override suspend fun migrate(currentData: Preferences): Preferences {
                     val cards = decodeCards(currentData)
-                    val migrated = migrateLegacyCourseCards(cards, decodeSavedPeriods(currentData))
+                    val savedPeriods = decodeSavedPeriods(currentData)
+                    val periods = storedCoursePeriods(savedPeriods)
+                    val restored =
+                        if (currentData[legacyPeriodsMigrated] == true) cards else migrateLegacyCourseCards(cards, savedPeriods)
+                    val updatedPeriods =
+                        if (currentData[twelfthPeriodMigrated] == true) periods else withSchoolTwelfthPeriod(periods)
+                    val migrated = restored.map { it.withCourseTimes(updatedPeriods) }
                     return currentData.toMutablePreferences().apply {
                         if (migrated != cards) this[cardsKey] = encoJson.encodeToString(migrated)
+                        if (updatedPeriods != periods) this[periodsKey] = encoJson.encodeToString(updatedPeriods)
                         this[legacyPeriodsMigrated] = true
+                        this[twelfthPeriodMigrated] = true
                     }
                 }
 
@@ -96,11 +107,15 @@ internal class CampusCardStore(
         return result
     }
 
-    suspend fun apply(change: CampusCardChange): Boolean {
+    suspend fun apply(
+        change: CampusCardChange,
+        expectedPeriods: List<CoursePeriod>? = null,
+    ): Boolean {
         var applied = false
         store.edit { preferences ->
-            val next = change.applyTo(decodeCards(preferences)) ?: return@edit
             val current = decodePeriods(preferences)
+            if (expectedPeriods != null && expectedPeriods != current) return@edit
+            val next = change.applyTo(decodeCards(preferences)) ?: return@edit
             preferences[cardsKey] = encoJson.encodeToString(next.map { it.withCourseTimes(current) })
             applied = true
         }

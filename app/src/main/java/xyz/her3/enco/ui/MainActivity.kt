@@ -194,6 +194,8 @@ class MainActivity : ComponentActivity() {
                                     onUndo = campus::undo,
                                     onRetry = campus::retryLoad,
                                     onOpenCard = openDetail,
+                                    onMoveCourse = campus::moveCourse,
+                                    onDeleteCourse = campus::deleteCourse,
                                 )
                             }
 

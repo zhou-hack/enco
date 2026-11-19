@@ -35,6 +35,7 @@ internal enum class ControlSymbol {
     MIC,
     SETTINGS,
     CALENDAR,
+    TRASH,
 }
 
 @Composable
@@ -216,6 +217,14 @@ internal fun ControlIcon(
 
             ControlSymbol.STOP -> {
                 rectangle(6, 6, 12, 12, 2)
+            }
+
+            ControlSymbol.TRASH -> {
+                rectangle(6, 7, 12, 14, 2)
+                line(4, 7, 20, 7)
+                line(9, 4, 15, 4)
+                line(10, 10, 10, 17)
+                line(14, 10, 14, 17)
             }
         }
     }

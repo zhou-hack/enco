@@ -43,6 +43,7 @@ val defaultCoursePeriods: List<CoursePeriod> =
         CoursePeriod("18:40", "19:25"),
         CoursePeriod("19:30", "20:15"),
         CoursePeriod("20:20", "21:05"),
+        CoursePeriod("21:10", "21:45"),
     ).mapIndexed { index, period -> period.copy(ref = CoursePeriodRef(index + 1)) }
 
 const val MAX_COURSE_PERIODS = 24
@@ -65,12 +66,20 @@ fun validatedCoursePeriods(periods: List<CoursePeriod>): List<CoursePeriod>? {
 fun storedCoursePeriods(periods: List<CoursePeriod>?): List<CoursePeriod> =
     if (periods == legacyDefaultCoursePeriods) defaultCoursePeriods else periods?.let(::validatedCoursePeriods) ?: defaultCoursePeriods
 
+fun withSchoolTwelfthPeriod(periods: List<CoursePeriod>): List<CoursePeriod> {
+    val twelfth = defaultCoursePeriods.last()
+    val current = periods.firstOrNull { it.ref == twelfth.ref }
+    if (current?.start?.isNotEmpty() == true) return periods
+    if (current == null && !periods.containsAll(defaultCoursePeriods.dropLast(1))) return periods
+    return validatedCoursePeriods(periods.filterNot { it.ref == twelfth.ref } + twelfth) ?: periods
+}
+
 fun migrateLegacyCourseCards(
     cards: List<CampusCard>,
     savedPeriods: List<CoursePeriod>?,
 ): List<CampusCard> {
     val periods = storedCoursePeriods(savedPeriods)
-    if (!periods.containsAll(defaultCoursePeriods)) return cards
+    if (!periods.containsAll(defaultCoursePeriods.dropLast(1))) return cards
     return cards.map { card ->
         val course = card.content as? CampusCardContent.Course
         if (course == null || course.periodSpan != null) return@map card
@@ -104,6 +113,40 @@ fun CampusCard.withCourseTimes(periods: List<CoursePeriod>): CampusCard {
             end = periods.firstOrNull { it.ref == span.last }?.end.orEmpty(),
         )
     return if (updated == course) this else copy(content = updated, document = null)
+}
+
+fun CampusCard.moveCourse(
+    weekday: Int,
+    target: CoursePeriodRef?,
+    periods: List<CoursePeriod>,
+): CampusCard? {
+    val course = content as? CampusCardContent.Course ?: return null
+    if (weekday !in 1..7) return null
+    val onDay = course.copy(weekday = weekday)
+    val moved = if (target == null) onDay else onDay.moveToPeriod(target, periods) ?: return null
+    return if (moved == course) this else copy(content = moved, document = null).withCourseTimes(periods)
+}
+
+private fun CampusCardContent.Course.moveToPeriod(
+    target: CoursePeriodRef,
+    periods: List<CoursePeriod>,
+): CampusCardContent.Course? {
+    val targetIndex = periods.indexOfFirst { it.ref == target }
+    if (targetIndex == -1) return null
+    val span = periodSpan
+    if (span != null) {
+        val first = periods.indexOfFirst { it.ref == span.first }
+        val last = periods.indexOfFirst { it.ref == span.last }
+        if (first == -1 || last < first) return null
+        val newLast = periods.getOrNull(targetIndex + last - first)?.ref ?: return null
+        return copy(periodSpan = CoursePeriodSpan(target, newLast))
+    }
+    val duration = (minutesOfDay(end) ?: return null) - (minutesOfDay(start) ?: return null)
+    val period = periods[targetIndex]
+    val newStart = minutesOfDay(period.start) ?: return null
+    val newEnd = newStart + duration
+    if (duration <= 0 || newEnd >= 24 * 60) return null
+    return copy(start = period.start, end = LocalTime.of(newEnd / 60, newEnd % 60).toString())
 }
 
 private val legacyDefaultCoursePeriods =
