@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -121,78 +120,75 @@ internal fun CampusBoardScreen(
             }
             CampusCourseBanner(state.cards, onOpenSchedule)
             BoardSections(section, onSelect = { savedSection = it })
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val overviewHeight = if (task.running) 0.dp else (maxHeight - 12.dp).coerceAtLeast(0.dp)
-                LazyColumn(
-                    Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(9.dp),
-                ) {
-                    if (task.running) {
+            LazyColumn(
+                Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp),
+            ) {
+                if (task.running) {
+                    item {
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(colors.accentTint)
+                                    .clickable(role = Role.Button, onClick = onOpenChat)
+                                    .padding(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ControlIcon(ControlSymbol.PHONE, Modifier.size(20.dp), colors.accent)
+                            EncoText(task.statusText(), Modifier.weight(1f), weight = FontWeight.SemiBold)
+                            ControlIcon(ControlSymbol.NEXT, Modifier.size(16.dp), colors.accent)
+                        }
+                    }
+                }
+                when {
+                    state.loading -> {
+                        item { EncoText(stringResource(R.string.campus_loading), color = colors.muted) }
+                    }
+
+                    state.loadFailed -> {
                         item {
-                            Row(
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .background(colors.accentTint)
-                                        .clickable(role = Role.Button, onClick = onOpenChat)
-                                        .padding(14.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                ControlIcon(ControlSymbol.PHONE, Modifier.size(20.dp), colors.accent)
-                                EncoText(task.statusText(), Modifier.weight(1f), weight = FontWeight.SemiBold)
-                                ControlIcon(ControlSymbol.NEXT, Modifier.size(16.dp), colors.accent)
+                            EncoText(stringResource(R.string.campus_load_failed), color = colors.error)
+                            TextButton(R.string.campus_retry, onClick = onRetry)
+                        }
+                    }
+
+                    section == BoardSection.DATA -> {
+                        if (dataGroups.isEmpty()) {
+                            item { EncoText(stringResource(R.string.campus_section_empty), color = colors.muted) }
+                        }
+                        CampusCardGroup.entries.forEach { group ->
+                            val cards = dataGroups[group].orEmpty()
+                            if (cards.isNotEmpty()) {
+                                item(key = group.name) {
+                                    EncoText(
+                                        stringResource(group.label),
+                                        Modifier.padding(start = 3.dp, top = 6.dp),
+                                        size = 16.sp,
+                                        weight = FontWeight.Bold,
+                                    )
+                                }
+                                items(cards, key = CampusCard::id) { card ->
+                                    CampusCardView(card, today, onOpen = { onOpenCard(card) })
+                                }
                             }
                         }
                     }
-                    when {
-                        state.loading -> {
-                            item { EncoText(stringResource(R.string.campus_loading), color = colors.muted) }
-                        }
 
-                        state.loadFailed -> {
-                            item {
-                                EncoText(stringResource(R.string.campus_load_failed), color = colors.error)
-                                TextButton(R.string.campus_retry, onClick = onRetry)
-                            }
-                        }
-
-                        section == BoardSection.DATA -> {
-                            if (dataGroups.isEmpty()) {
-                                item { EncoText(stringResource(R.string.campus_section_empty), color = colors.muted) }
-                            }
-                            CampusCardGroup.entries.forEach { group ->
-                                val cards = dataGroups[group].orEmpty()
-                                if (cards.isNotEmpty()) {
-                                    item(key = group.name) {
-                                        EncoText(
-                                            stringResource(group.label),
-                                            Modifier.padding(start = 3.dp, top = 6.dp),
-                                            size = 16.sp,
-                                            weight = FontWeight.Bold,
-                                        )
-                                    }
-                                    items(cards, key = CampusCard::id) { card ->
-                                        CampusCardView(card, today, onOpen = { onOpenCard(card) })
-                                    }
-                                }
-                            }
-                        }
-
-                        else -> {
-                            item(key = "overview") {
-                                CampusBoardOverview(overview, overviewHeight) { card, isTask ->
-                                    CampusCardView(
-                                        card,
-                                        today,
-                                        onToggleItem = if (state.canWrite) ({ index -> onToggleItem(card, index) }) else null,
-                                        onOpen = { onOpenCard(card) },
-                                        compact = true,
-                                        onToggleTask = if (isTask && card.content == null) ({ onToggleTask(card) }) else null,
-                                    )
-                                }
+                    else -> {
+                        item(key = "overview") {
+                            CampusBoardOverview(overview) { card, isTask ->
+                                CampusCardView(
+                                    card,
+                                    today,
+                                    onToggleItem = if (state.canWrite) ({ index -> onToggleItem(card, index) }) else null,
+                                    onOpen = { onOpenCard(card) },
+                                    compact = !isTask,
+                                    onToggleTask = if (isTask && card.content == null) ({ onToggleTask(card) }) else null,
+                                )
                             }
                         }
                     }

@@ -20,7 +20,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import xyz.her3.enco.R
@@ -33,7 +32,6 @@ import xyz.her3.enco.ui.theme.LocalEncoColors
 @Composable
 internal fun CampusBoardOverview(
     overview: CampusOverview,
-    minHeight: Dp,
     renderCard: @Composable (CampusCard, Boolean) -> Unit,
 ) {
     val fontScale = LocalDensity.current.fontScale
@@ -43,8 +41,30 @@ internal fun CampusBoardOverview(
             for (card in overview.importantDates) key(card.id) { renderCard(card, false) }
         }
     }
-    val tasks: @Composable (Dp) -> Unit = { height ->
-        OverviewPanel(R.string.campus_board_tasks, Modifier.heightIn(min = maxOf(148.dp, height))) {
+    val inbox: @Composable (Modifier) -> Unit = { modifier ->
+        OverviewPanel(R.string.campus_inbox, modifier.heightIn(min = 118.dp)) {
+            if (overview.inbox.isEmpty()) OverviewEmpty(R.string.campus_board_empty_inbox)
+            for (card in overview.inbox) key(card.id) { renderCard(card, false) }
+        }
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth < 330.dp || fontScale > 1.5f) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    schedule(Modifier.fillMaxWidth())
+                    inbox(Modifier.fillMaxWidth())
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    schedule(Modifier.weight(.60f).fillMaxHeight())
+                    inbox(Modifier.weight(.40f).fillMaxHeight())
+                }
+            }
+        }
+        OverviewPanel(R.string.campus_board_tasks, Modifier.heightIn(min = 118.dp)) {
             if (overview.tasks.isEmpty()) {
                 OverviewEmpty(R.string.campus_empty_title)
                 OverviewEmpty(R.string.campus_empty_hint)
@@ -60,32 +80,6 @@ internal fun CampusBoardOverview(
                     weight = FontWeight.SemiBold,
                 )
                 for (card in cards) key(card.id) { renderCard(card, true) }
-            }
-        }
-    }
-    val supporting: @Composable (Modifier, Dp) -> Unit = { modifier, height ->
-        val panelHeight = (height - 10.dp).coerceAtLeast(0.dp)
-        Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            tasks(panelHeight * .58f)
-            OverviewPanel(R.string.campus_inbox, Modifier.heightIn(min = maxOf(118.dp, panelHeight * .42f))) {
-                if (overview.inbox.isEmpty()) OverviewEmpty(R.string.campus_board_empty_inbox)
-                for (card in overview.inbox) key(card.id) { renderCard(card, false) }
-            }
-        }
-    }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (maxWidth < 330.dp || fontScale > 1.5f) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                schedule(Modifier.fillMaxWidth())
-                supporting(Modifier.fillMaxWidth(), 0.dp)
-            }
-        } else {
-            Row(
-                Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                schedule(Modifier.weight(.60f).fillMaxHeight())
-                supporting(Modifier.weight(.40f), minHeight)
             }
         }
     }
