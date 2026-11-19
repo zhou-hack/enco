@@ -77,6 +77,7 @@ internal fun CourseScheduleScreen(
     schedule: CourseScheduleState,
     editor: CourseScheduleViewModel,
     editing: Boolean,
+    showDialogs: Boolean,
     onOpenInput: () -> Unit,
     onCloseInput: () -> Unit,
     onText: (String) -> Unit,
@@ -159,7 +160,7 @@ internal fun CourseScheduleScreen(
         )
         CampusComposer(state, editing, onCloseInput, onText, onUndo, course = true)
     }
-    if (editingPeriods) {
+    if (showDialogs && editingPeriods) {
         CoursePeriodsDialog(
             periods = schedule.periods,
             usedSpans = state.cards.mapNotNull { (it.content as? CampusCardContent.Course)?.periodSpan },
@@ -169,7 +170,7 @@ internal fun CourseScheduleScreen(
             onSave = { editor.savePeriods(it) { editingPeriods = false } },
         )
     }
-    schedule.preview?.let {
+    schedule.preview?.takeIf { showDialogs }?.let {
         CourseImportDialog(
             preview = it,
             saving = schedule.savingCourses,

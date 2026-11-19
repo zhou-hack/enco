@@ -1,6 +1,9 @@
 package xyz.her3.enco.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,11 +26,19 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -39,7 +50,6 @@ import xyz.her3.enco.R
 import xyz.her3.enco.ui.theme.EncoBackdrop
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.LocalEncoColors
-import xyz.her3.enco.ui.theme.glassSurface
 
 internal enum class EncoTab(
     val title: Int,
@@ -59,10 +69,15 @@ internal fun EncoShell(
     onVoice: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    val keyboardVisible by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
     EncoBackdrop {
         Column(
-            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
+            Modifier
+                .fillMaxSize()
+                .preferredFrameRate(FrameRateCategory.High)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(Modifier.weight(1f).fillMaxWidth()) { content() }
@@ -80,15 +95,16 @@ private fun EncoToolbar(
 ) {
     val colors = LocalEncoColors.current
     val keyboardLabel = stringResource(R.string.campus_open_keyboard)
-    val shape = RoundedCornerShape(32.dp)
+    val shape = RoundedCornerShape(24.dp)
     Row(
         Modifier
-            .widthIn(max = 520.dp)
+            .widthIn(max = 468.dp)
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 5.dp)
-            .glassSurface(shape)
+            .padding(horizontal = 16.dp, vertical = 5.dp)
+            .background(colors.panel.copy(alpha = .94f), shape)
+            .border(1.dp, colors.line.copy(alpha = .76f), shape)
             .selectableGroup()
-            .padding(horizontal = 6.dp, vertical = 5.dp),
+            .padding(horizontal = 5.dp, vertical = 3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -97,7 +113,7 @@ private fun EncoToolbar(
         Column(
             Modifier
                 .weight(1f)
-                .clip(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(17.dp))
                 .combinedClickable(
                     role = Role.Button,
                     onClickLabel = keyboardLabel,
@@ -105,19 +121,20 @@ private fun EncoToolbar(
                     onLongClick = onVoice,
                     onClick = onKeyboard,
                 ).semantics { contentDescription = keyboardLabel }
-                .padding(vertical = 1.dp),
+                .heightIn(min = 48.dp)
+                .padding(vertical = 2.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
         ) {
             Box(
                 Modifier
-                    .size(39.dp)
-                    .background(Brush.verticalGradient(listOf(colors.accent, colors.accent.copy(alpha = .8f))), CircleShape),
+                    .size(30.dp)
+                    .background(colors.accent, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                ControlIcon(ControlSymbol.MIC, Modifier.size(20.dp), colors.onAccent)
+                ControlIcon(ControlSymbol.MIC, Modifier.size(17.dp), colors.onAccent)
             }
-            EncoText(stringResource(R.string.enco_tab_voice), size = 10.sp, color = colors.text, weight = FontWeight.SemiBold)
+            EncoText(stringResource(R.string.enco_tab_voice), size = 10.sp, color = colors.accent, weight = FontWeight.SemiBold)
         }
         ToolbarTab(Modifier.weight(1f), EncoTab.CHAT, active, onTab)
         ToolbarTab(Modifier.weight(1f), EncoTab.SETTINGS, active, onTab)
@@ -133,19 +150,38 @@ private fun ToolbarTab(
 ) {
     val colors = LocalEncoColors.current
     val selected = tab == active
-    val color = if (selected) colors.accent else colors.text
-    val shape = RoundedCornerShape(23.dp)
+    val color = if (selected) colors.accent else colors.muted
+    val indicator =
+        animateColorAsState(
+            if (selected) colors.accentTint else colors.accentTint.copy(alpha = 0f),
+            animationSpec = tween(140),
+            label = "toolbarSelection",
+        )
     Column(
         modifier
-            .clip(shape)
-            .then(if (selected) Modifier.background(colors.accentTint.copy(alpha = .88f)) else Modifier)
+            .clip(RoundedCornerShape(17.dp))
             .selectable(selected = selected, role = Role.Tab, onClick = { onTab(tab) })
-            .heightIn(min = 52.dp)
-            .padding(vertical = 4.dp),
+            .heightIn(min = 48.dp)
+            .padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
     ) {
-        ControlIcon(tab.symbol, Modifier.size(21.dp), color)
-        EncoText(stringResource(tab.title), size = 11.sp, color = color, weight = if (selected) FontWeight.Bold else FontWeight.Medium)
+        Box(
+            Modifier
+                .size(width = 40.dp, height = 30.dp)
+                .drawBehind {
+                    val highlightHeight = 25.dp.toPx()
+                    drawRoundRect(
+                        indicator.value,
+                        topLeft = Offset(0f, (size.height - highlightHeight) / 2),
+                        size = Size(size.width, highlightHeight),
+                        cornerRadius = CornerRadius(highlightHeight / 2),
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            ControlIcon(tab.symbol, Modifier.size(19.dp), color)
+        }
+        EncoText(stringResource(tab.title), size = 10.sp, color = color, weight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
     }
 }

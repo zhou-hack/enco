@@ -13,7 +13,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -93,15 +93,18 @@ internal fun EncoTheme(content: @Composable () -> Unit) {
 internal fun EncoBackdrop(content: @Composable BoxScope.() -> Unit) {
     val colors = LocalEncoColors.current
     Box(
-        Modifier.fillMaxSize().drawBehind {
-            drawRect(Brush.verticalGradient(listOf(colors.backdrop, colors.background)))
-            drawRect(
+        Modifier.fillMaxSize().drawWithCache {
+            val background = Brush.verticalGradient(listOf(colors.backdrop, colors.background), endY = size.height)
+            val glow =
                 Brush.radialGradient(
                     colors = listOf(colors.glow, colors.glow.copy(alpha = 0f)),
                     center = Offset(size.width * .82f, size.height * .08f),
                     radius = size.width * 1.08f,
-                ),
-            )
+                )
+            onDrawBehind {
+                drawRect(background)
+                drawRect(glow)
+            }
         },
         content = content,
     )
@@ -114,23 +117,6 @@ internal fun Modifier.floatingSurface(shape: Shape = CircleShape): Modifier {
         .clip(shape)
         .background(colors.panel.copy(alpha = .88f))
         .border(1.dp, colors.panel.copy(alpha = .66f), shape)
-}
-
-@Composable
-internal fun Modifier.glassSurface(shape: Shape = CircleShape): Modifier {
-    val colors = LocalEncoColors.current
-    val dark = isSystemInDarkTheme()
-    return shadow(10.dp, shape, ambientColor = Color.Black.copy(alpha = .12f), spotColor = colors.accent.copy(alpha = .24f))
-        .clip(shape)
-        .background(
-            Brush.verticalGradient(
-                listOf(colors.panel.copy(alpha = if (dark) .87f else .78f), colors.accentTint.copy(alpha = .59f)),
-            ),
-        ).border(
-            1.dp,
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dark) .26f else .93f), colors.line.copy(alpha = .84f))),
-            shape,
-        )
 }
 
 @Composable

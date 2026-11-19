@@ -23,14 +23,24 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -165,15 +175,15 @@ class MainActivity : ComponentActivity() {
                     },
                     onVoice = { Toast.makeText(this, R.string.campus_voice_pending, Toast.LENGTH_SHORT).show() },
                 ) {
-                    pageStates.SaveableStateProvider(page.name) {
-                        when (page) {
+                    RetainedPages(page, pageStates) { screen, visible ->
+                        when (screen) {
                             Page.CAMPUS -> {
                                 CampusBoardScreen(
                                     state = board,
                                     task = task,
                                     onOpenChat = { page = Page.CHAT },
                                     onOpenSchedule = { openTab(EncoTab.COURSE) },
-                                    editing = commandOpen,
+                                    editing = visible && commandOpen,
                                     onCloseInput = { commandOpen = false },
                                     onText = campus::submit,
                                     onUndo = campus::undo,
@@ -190,7 +200,8 @@ class MainActivity : ComponentActivity() {
                                     state = board,
                                     schedule = schedule,
                                     editor = scheduleEditor,
-                                    editing = commandOpen,
+                                    editing = visible && commandOpen,
+                                    showDialogs = visible,
                                     onOpenInput = { commandOpen = true },
                                     onCloseInput = { commandOpen = false },
                                     onText = { campus.submit("课表：$it") },
@@ -364,6 +375,36 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @Composable
+    private fun RetainedPages(
+        page: Page,
+        pageStates: SaveableStateHolder,
+        content: @Composable (screen: Page, visible: Boolean) -> Unit,
+    ) {
+        val visited = remember { mutableStateListOf<Page>() }
+        if (page.tab != null && page != Page.CHAT && page !in visited) {
+            SideEffect { if (page !in visited) visited.add(page) }
+        }
+        val pages = visited.toList().let { if (page in it) it else it + page }
+        val activeIndex = pages.indexOf(page)
+        Layout(
+            content = {
+                for (screen in pages) {
+                    key(screen) {
+                        Box(Modifier.fillMaxSize()) {
+                            pageStates.SaveableStateProvider(screen.name) { content(screen, screen == page) }
+                        }
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        ) { children, constraints ->
+            // 保留已访问标签的布局节点，只有当前页参与测量、放置和绘制。
+            val active = children[activeIndex].measure(constraints)
+            layout(active.width, active.height) { active.placeRelative(0, 0) }
+        }
+    }
+
     private fun startPhoneTask(
         approved: ApprovedTask,
         taskId: String,
@@ -419,10 +460,28 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        preferHighRefreshRate()
         activityResumed = true
         acceptScreenshot()
         refreshPermissionState()
         PhoneTaskOverlayService.startIfAllowed(this)
+    }
+
+    private fun preferHighRefreshRate() {
+        val screen = display ?: return
+        val current = screen.mode
+        val refreshRate =
+            screen.supportedModes
+                .firstOrNull {
+                    it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight &&
+                        it.refreshRate in 119f..121f
+                }?.refreshRate ?: 0f
+        val attributes = window.attributes
+        if (attributes.preferredRefreshRate != refreshRate) {
+            // 只投票给同分辨率的高刷模式，由系统结合显示策略决定实际刷新率。
+            attributes.preferredRefreshRate = refreshRate
+            window.attributes = attributes
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
