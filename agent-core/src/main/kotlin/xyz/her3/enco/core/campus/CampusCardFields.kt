@@ -10,7 +10,6 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import xyz.her3.enco.core.protocol.encoJson
 import java.time.DateTimeException
 import java.time.LocalDate
-import java.time.LocalTime
 import java.util.UUID
 
 internal fun createCampusCard(fields: JsonObject): CampusCard? = mergeCampusCard(CampusCard(UUID.randomUUID().toString(), ""), fields)
@@ -108,12 +107,7 @@ private fun CampusCardContent.isValid(date: String?): Boolean =
 
 private fun String.validLabel(max: Int = 80): Boolean = isNotBlank() && length <= max
 
-private fun String.validTime(): Boolean =
-    try {
-        length == 5 && LocalTime.parse(this).toString() == this
-    } catch (_: DateTimeException) {
-        false
-    }
+private fun String.validTime(): Boolean = minutesOfDay(this) != null
 
 private val cardFields = setOf("title", "detail", "date", "time", "content")
 private val contentJson = Json(encoJson) { ignoreUnknownKeys = false }

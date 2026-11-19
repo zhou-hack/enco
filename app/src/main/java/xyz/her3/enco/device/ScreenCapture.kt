@@ -85,14 +85,22 @@ internal object ScreenCapture {
         }
     }
 
-    suspend fun imageDataUrl(bitmap: Bitmap): String =
+    suspend fun imageDataUrl(
+        bitmap: Bitmap,
+        maxLongSide: Int = 1280,
+    ): String =
         withContext(Dispatchers.Default) {
-            val scale = 1280f / maxOf(bitmap.width, bitmap.height)
+            val scale = maxLongSide.toFloat() / maxOf(bitmap.width, bitmap.height)
             val image =
                 if (scale >= 1) {
                     bitmap
                 } else {
-                    Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).roundToInt(), (bitmap.height * scale).roundToInt(), true)
+                    Bitmap.createScaledBitmap(
+                        bitmap,
+                        (bitmap.width * scale).roundToInt().coerceAtLeast(1),
+                        (bitmap.height * scale).roundToInt().coerceAtLeast(1),
+                        true,
+                    )
                 }
             try {
                 val bytes = ByteArrayOutputStream()

@@ -11,10 +11,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun EncoContentPage(content: @Composable ColumnScope.() -> Unit) {
+internal fun EncoContentPage(
+    horizontalPadding: Dp = 18.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Box(Modifier.fillMaxSize()) {
         Column(
             Modifier
@@ -23,7 +27,7 @@ internal fun EncoContentPage(content: @Composable ColumnScope.() -> Unit) {
                 .imePadding()
                 .widthIn(max = 560.dp)
                 .fillMaxSize()
-                .padding(horizontal = 18.dp, vertical = 10.dp),
+                .padding(horizontal = horizontalPadding, vertical = 10.dp),
             content = content,
         )
     }

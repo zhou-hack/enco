@@ -53,6 +53,7 @@ import xyz.her3.enco.ui.campus.CampusBoardScreen
 import xyz.her3.enco.ui.campus.CampusBoardViewModel
 import xyz.her3.enco.ui.campus.CampusCardDetailScreen
 import xyz.her3.enco.ui.campus.CourseScheduleScreen
+import xyz.her3.enco.ui.campus.CourseScheduleViewModel
 import xyz.her3.enco.ui.chat.ChatScreen
 import xyz.her3.enco.ui.chat.ChatViewModel
 import xyz.her3.enco.ui.confirm.PhoneTaskPermissionDialog
@@ -70,6 +71,7 @@ class MainActivity : ComponentActivity() {
     private var openedScreenshot by mutableStateOf(false)
     private val chat by viewModels<ChatViewModel>()
     private val campus by viewModels<CampusBoardViewModel>()
+    private val scheduleEditor by viewModels<CourseScheduleViewModel>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -180,8 +182,11 @@ class MainActivity : ComponentActivity() {
                             }
 
                             Page.COURSE -> {
+                                val schedule by scheduleEditor.state.collectAsState()
                                 CourseScheduleScreen(
                                     state = board,
+                                    schedule = schedule,
+                                    editor = scheduleEditor,
                                     editing = commandOpen,
                                     onOpenInput = { commandOpen = true },
                                     onCloseInput = { commandOpen = false },
