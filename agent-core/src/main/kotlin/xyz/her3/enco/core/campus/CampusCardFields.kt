@@ -50,12 +50,13 @@ internal fun mergeCampusCard(
     if ((date != null && date.length != 10) || (time != null && time.length != 5)) return null
     try {
         if (date != null && LocalDate.parse(date).toString() != date) return null
-        if (time != null && LocalTime.parse(time).toString() != time) return null
+        if (time != null && !time.validTime()) return null
     } catch (_: DateTimeException) {
         return null
     }
     if (content != null && !content.isValid(date)) return null
-    return card.copy(title = title, detail = detail, date = date, time = time, content = content)
+    val updated = card.copy(title = title, detail = detail, date = date, time = time, content = content)
+    return if (updated == card) card else updated.copy(document = null)
 }
 
 internal fun JsonElement?.stringValue(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -69,6 +70,10 @@ private fun decodeContent(value: JsonElement): CampusCardContent? =
 
 private fun CampusCardContent.isValid(date: String?): Boolean =
     when (this) {
+        is CampusCardContent.Course -> {
+            weekday in 1..7 && start.validTime() && end.validTime() && start < end && room.length <= 80
+        }
+
         is CampusCardContent.Checklist -> {
             items.size in 1..12 && items.all { it.label.validLabel() } && items.map { it.label.trim() }.distinct().size == items.size
         }
@@ -102,6 +107,13 @@ private fun CampusCardContent.isValid(date: String?): Boolean =
     }
 
 private fun String.validLabel(max: Int = 80): Boolean = isNotBlank() && length <= max
+
+private fun String.validTime(): Boolean =
+    try {
+        length == 5 && LocalTime.parse(this).toString() == this
+    } catch (_: DateTimeException) {
+        false
+    }
 
 private val cardFields = setOf("title", "detail", "date", "time", "content")
 private val contentJson = Json(encoJson) { ignoreUnknownKeys = false }

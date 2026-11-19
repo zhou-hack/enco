@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -16,6 +17,8 @@ import xyz.her3.enco.campus.CampusCardStore
 import xyz.her3.enco.core.campus.CampusCard
 import xyz.her3.enco.core.campus.CampusCardChange
 import xyz.her3.enco.core.campus.CampusCardDecision
+import xyz.her3.enco.core.campus.CampusCardDetailWriter
+import xyz.her3.enco.core.campus.CampusCardDocument
 import xyz.her3.enco.core.campus.CampusCardEditor
 import xyz.her3.enco.llm.ChatClient
 import xyz.her3.enco.llm.ChatLlmClient
@@ -34,6 +37,12 @@ internal data class CampusBoardState(
     val canWrite: Boolean get() = !loading && !loadFailed && !busy
 }
 
+internal data class CampusDetailState(
+    val cardId: String? = null,
+    val loading: Boolean = false,
+    val error: Int? = null,
+)
+
 internal class CampusBoardViewModel(
     application: Application,
 ) : AndroidViewModel(application) {
@@ -42,6 +51,9 @@ internal class CampusBoardViewModel(
     private val client = ChatClient()
     private val mutableState = MutableStateFlow(CampusBoardState())
     val state = mutableState.asStateFlow()
+    private val mutableDetail = MutableStateFlow(CampusDetailState())
+    val detail = mutableDetail.asStateFlow()
+    private var detailJob: Job? = null
     private var previousInstruction: String? = null
     private var deletedCard: CampusCard? = null
 
@@ -101,8 +113,66 @@ internal class CampusBoardViewModel(
         }
     }
 
-    fun openVoice() {
-        showNotice(R.string.campus_voice_pending)
+    fun generateDetail(
+        card: CampusCard,
+        saved: Boolean,
+        onPreview: (CampusCard, CampusCardDocument) -> Boolean,
+    ) {
+        if (mutableDetail.value.let { it.cardId == card.id && it.loading }) return
+        detailJob?.cancel()
+        mutableDetail.value = CampusDetailState(card.id, loading = true)
+        detailJob =
+            viewModelScope.launch {
+                val error =
+                    try {
+                        val config = settings.load()
+                        if (config == null) {
+                            R.string.campus_model_required
+                        } else {
+                            val document = withTimeoutOrNull(60_000L) { CampusCardDetailWriter(ChatLlmClient(config, client)).write(card) }
+                            if (document == null) {
+                                R.string.campus_detail_failed
+                            } else if (applyDocument(card, document, saved, onPreview)) {
+                                null
+                            } else {
+                                R.string.campus_card_changed
+                            }
+                        }
+                    } catch (failure: CancellationException) {
+                        throw failure
+                    } catch (failure: Exception) {
+                        Log.w(TAG, "整理卡片详情失败：${failure.javaClass.simpleName}")
+                        R.string.campus_detail_failed
+                    }
+                mutableDetail.value = CampusDetailState(card.id, error = error)
+            }
+    }
+
+    fun closeDetail() {
+        detailJob?.cancel()
+        mutableDetail.value = CampusDetailState()
+    }
+
+    private suspend fun applyDocument(
+        card: CampusCard,
+        document: CampusCardDocument,
+        saved: Boolean,
+        onPreview: (CampusCard, CampusCardDocument) -> Boolean,
+    ): Boolean {
+        val latest = store.cards.first().firstOrNull { it.id == card.id }
+        return when {
+            latest == null -> {
+                !saved && onPreview(card, document)
+            }
+
+            latest.detailSource() == card.detailSource() -> {
+                store.apply(CampusCardChange.Update(latest, latest.copy(document = document)))
+            }
+
+            else -> {
+                false
+            }
+        }
     }
 
     fun saveChatCard(

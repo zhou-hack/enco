@@ -23,6 +23,7 @@ import xyz.her3.enco.R
 import xyz.her3.enco.core.agent.PhoneTaskRequest
 import xyz.her3.enco.core.agent.PhoneTaskTool
 import xyz.her3.enco.core.campus.CampusCard
+import xyz.her3.enco.core.campus.CampusCardDocument
 import xyz.her3.enco.core.campus.CampusCardTool
 import xyz.her3.enco.core.protocol.encoJson
 import xyz.her3.enco.device.ScreenCapture
@@ -229,6 +230,17 @@ internal class ChatViewModel(
             val change = current.cardPreviews[message]?.toggleItem(index) ?: return@update current
             current.copy(cardPreviews = current.cardPreviews + (message to change.after))
         }
+    }
+
+    fun updateCardPreviewDocument(
+        card: CampusCard,
+        document: CampusCardDocument,
+    ): Boolean {
+        val current = mutableState.value
+        val entry = current.cardPreviews.entries.firstOrNull { it.value.id == card.id } ?: return false
+        if (entry.value.detailSource() != card.detailSource()) return false
+        mutableState.value = current.copy(cardPreviews = current.cardPreviews + (entry.key to entry.value.copy(document = document)))
+        return true
     }
 
     fun showCardWriteError() {

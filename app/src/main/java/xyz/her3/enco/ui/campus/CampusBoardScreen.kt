@@ -3,7 +3,7 @@ package xyz.her3.enco.ui.campus
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -51,13 +53,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import xyz.her3.enco.R
 import xyz.her3.enco.core.campus.CampusCard
+import xyz.her3.enco.core.campus.CampusCardContent
 import xyz.her3.enco.core.campus.CampusCardGroup
 import xyz.her3.enco.device.service.PhoneTaskStatus
 import xyz.her3.enco.ui.ControlIcon
 import xyz.her3.enco.ui.ControlSymbol
 import xyz.her3.enco.ui.chat.ChatIconButton
 import xyz.her3.enco.ui.statusText
-import xyz.her3.enco.ui.theme.EncoBackdrop
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.LocalEncoColors
 import xyz.her3.enco.ui.theme.floatingSurface
@@ -69,18 +71,21 @@ internal fun CampusBoardScreen(
     state: CampusBoardState,
     task: PhoneTaskStatus,
     onOpenChat: () -> Unit,
-    onOpenSettings: () -> Unit,
+    editing: Boolean,
+    onCloseInput: () -> Unit,
     onText: (String) -> Unit,
-    onVoice: () -> Unit,
     onUndo: () -> Unit,
     onRetry: () -> Unit,
     onToggleItem: (CampusCard, Int) -> Unit,
+    onOpenCard: (CampusCard) -> Unit,
 ) {
     val colors = LocalEncoColors.current
     val today = rememberCampusDate()
+    var section by rememberSaveable { mutableStateOf(BoardSection.ALL) }
     val groups =
-        remember(state.cards, today) {
+        remember(state.cards, today, section) {
             state.cards
+                .filter(section::includes)
                 .sortedWith(compareBy<CampusCard> { it.date }.thenBy { it.time })
                 .groupBy { it.group(today) }
         }
@@ -89,7 +94,7 @@ internal fun CampusBoardScreen(
         remember(today, datePattern) {
             today.format(DateTimeFormatter.ofPattern(datePattern, Locale.SIMPLIFIED_CHINESE))
         }
-    EncoBackdrop {
+    Box(Modifier.fillMaxSize()) {
         Column(
             modifier =
                 Modifier
@@ -100,18 +105,14 @@ internal fun CampusBoardScreen(
                     .fillMaxSize()
                     .padding(horizontal = 18.dp, vertical = 10.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Column(
+                Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    EncoText(dateLabel, size = 13.sp, color = colors.muted, weight = FontWeight.Medium)
-                    EncoText(stringResource(R.string.campus_title), size = 29.sp, weight = FontWeight.Bold)
-                }
-                ChatIconButton(ControlSymbol.CHAT, R.string.chat_title, onClick = onOpenChat)
-                ChatIconButton(ControlSymbol.SETTINGS, R.string.model_settings, onClick = onOpenSettings)
+                EncoText(dateLabel, size = 13.sp, color = colors.muted, weight = FontWeight.Medium)
+                EncoText(stringResource(R.string.campus_title), size = 32.sp, weight = FontWeight.Bold)
             }
+            BoardSections(section, onSelect = { section = it })
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(bottom = 12.dp),
@@ -149,6 +150,9 @@ internal fun CampusBoardScreen(
                     }
 
                     else -> {
+                        if (groups.isEmpty() && state.cards.isNotEmpty()) {
+                            item { EncoText(stringResource(R.string.campus_section_empty), color = colors.muted) }
+                        }
                         CampusCardGroup.entries.forEach { group ->
                             val cards = groups[group].orEmpty()
                             if (cards.isNotEmpty() || (state.cards.isEmpty() && group == CampusCardGroup.TODAY)) {
@@ -168,6 +172,7 @@ internal fun CampusBoardScreen(
                                         card,
                                         today,
                                         onToggleItem = if (state.canWrite) ({ index -> onToggleItem(card, index) }) else null,
+                                        onOpen = { onOpenCard(card) },
                                     )
                                 }
                             }
@@ -175,7 +180,62 @@ internal fun CampusBoardScreen(
                     }
                 }
             }
-            CampusComposer(state, onText, onVoice, onUndo)
+            CampusComposer(state, editing, onCloseInput, onText, onUndo)
+        }
+    }
+}
+
+private enum class BoardSection(
+    val title: Int,
+) {
+    ALL(R.string.campus_section_all),
+    TASKS(R.string.campus_section_tasks),
+    DATA(R.string.campus_section_data),
+    COURSE(R.string.enco_tab_course),
+    ;
+
+    fun includes(card: CampusCard): Boolean =
+        when (this) {
+            ALL -> true
+            TASKS -> card.content == null || card.content is CampusCardContent.Checklist || card.content == CampusCardContent.Countdown
+            COURSE -> card.content is CampusCardContent.Course
+            DATA -> !TASKS.includes(card) && !COURSE.includes(card)
+        }
+}
+
+@Composable
+private fun BoardSections(
+    selected: BoardSection,
+    onSelect: (BoardSection) -> Unit,
+) {
+    val colors = LocalEncoColors.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .selectableGroup()
+            .padding(bottom = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        BoardSection.entries.forEach { section ->
+            val active = section == selected
+            val shape = RoundedCornerShape(17.dp)
+            Box(
+                Modifier
+                    .clip(shape)
+                    .background(if (active) colors.accentTint else colors.panel.copy(alpha = .57f))
+                    .selectable(active, role = Role.Tab, onClick = { onSelect(section) })
+                    .heightIn(min = 44.dp)
+                    .padding(horizontal = 15.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                EncoText(
+                    stringResource(section.title),
+                    color = if (active) colors.accent else colors.muted,
+                    weight = if (active) FontWeight.Bold else FontWeight.Medium,
+                    size = 13.sp,
+                )
+            }
         }
     }
 }
@@ -193,19 +253,20 @@ private fun EmptyBoardCard() {
 }
 
 @Composable
-private fun CampusComposer(
+internal fun CampusComposer(
     state: CampusBoardState,
+    editing: Boolean,
+    onClose: () -> Unit,
     onText: (String) -> Unit,
-    onVoice: () -> Unit,
     onUndo: () -> Unit,
+    course: Boolean = false,
 ) {
     val colors = LocalEncoColors.current
     val keyboard = LocalSoftwareKeyboardController.current
-    var editing by rememberSaveable { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     val enabled = state.canWrite
-    BackHandler(enabled = editing) { editing = false }
+    BackHandler(enabled = editing, onBack = onClose)
     LaunchedEffect(editing) {
         if (editing) {
             focus.requestFocus()
@@ -217,7 +278,7 @@ private fun CampusComposer(
             onText(draft)
             draft = ""
             keyboard?.hide()
-            editing = false
+            onClose()
         }
     }
     Column(
@@ -248,7 +309,14 @@ private fun CampusComposer(
             }
         }
         if (editing) {
-            val hint = stringResource(if (state.question == null) R.string.campus_input_hint else R.string.campus_reply_hint)
+            val hint =
+                stringResource(
+                    when {
+                        state.question != null -> R.string.campus_reply_hint
+                        course -> R.string.campus_course_input_hint
+                        else -> R.string.campus_input_hint
+                    },
+                )
             Row(
                 Modifier.fillMaxWidth().floatingSurface(RoundedCornerShape(23.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -256,7 +324,7 @@ private fun CampusComposer(
             ) {
                 ChatIconButton(ControlSymbol.CLOSE, R.string.campus_close_input, floating = false) {
                     keyboard?.hide()
-                    editing = false
+                    onClose()
                 }
                 BasicTextField(
                     value = draft,
@@ -282,27 +350,6 @@ private fun CampusComposer(
                     onClick = submit,
                 )
             }
-        } else {
-            val label = stringResource(R.string.campus_open_keyboard)
-            Box(
-                modifier =
-                    Modifier
-                        .size(58.dp)
-                        .clip(CircleShape)
-                        .background(if (enabled) colors.accent else colors.inset)
-                        .combinedClickable(
-                            enabled = enabled,
-                            role = Role.Button,
-                            onClickLabel = label,
-                            onLongClickLabel = stringResource(R.string.campus_open_voice),
-                            onLongClick = onVoice,
-                            onClick = { editing = true },
-                        ).semantics { contentDescription = label },
-                contentAlignment = Alignment.Center,
-            ) {
-                ControlIcon(ControlSymbol.MIC, Modifier.size(25.dp), if (enabled) colors.onAccent else colors.muted)
-            }
-            EncoText(stringResource(R.string.campus_input_gestures), size = 11.sp, color = colors.muted)
         }
     }
 }

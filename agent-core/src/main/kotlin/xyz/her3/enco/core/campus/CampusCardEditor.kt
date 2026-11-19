@@ -38,7 +38,7 @@ class CampusCardEditor(
                 put("week_ends_on", now.toLocalDate().with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY)).toString())
                 previousInstruction?.let { put("previous_instruction", it) }
                 previousQuestion?.let { put("previous_question", it) }
-                put("cards", encoJson.encodeToJsonElement(cards))
+                put("cards", encoJson.encodeToJsonElement(cards.map { it.copy(document = null) }))
             }.toString()
         var correction = ""
         repeat(3) {

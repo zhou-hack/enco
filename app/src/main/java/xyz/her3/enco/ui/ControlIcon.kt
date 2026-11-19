@@ -34,6 +34,7 @@ internal enum class ControlSymbol {
     STOP,
     MIC,
     SETTINGS,
+    CALENDAR,
 }
 
 @Composable
@@ -156,6 +157,15 @@ internal fun ControlIcon(
                 line(9, 4, 9, 8)
                 line(15, 10, 15, 14)
                 line(10, 16, 10, 20)
+            }
+
+            ControlSymbol.CALENDAR -> {
+                rectangle(3, 5, 18, 16, 4)
+                line(7, 3, 7, 7)
+                line(17, 3, 17, 7)
+                line(4, 10, 20, 10)
+                line(8, 15, 10, 15)
+                line(14, 15, 16, 15)
             }
 
             ControlSymbol.MENU -> {

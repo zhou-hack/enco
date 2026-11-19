@@ -2,6 +2,7 @@ package xyz.her3.enco.ui.campus
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -71,6 +73,7 @@ internal fun CampusCardView(
     card: CampusCard,
     today: LocalDate,
     onToggleItem: ((Int) -> Unit)? = null,
+    onOpen: (() -> Unit)? = null,
     footer: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalEncoColors.current
@@ -84,10 +87,18 @@ internal fun CampusCardView(
         when (card.content) {
             is CampusCardContent.Checklist, is CampusCardContent.Goal -> ControlSymbol.CHECK
             is CampusCardContent.Comparison, is CampusCardContent.BarChart -> ControlSymbol.LAYERS
+            is CampusCardContent.Course -> ControlSymbol.CALENDAR
             else -> ControlSymbol.PLAN
         }
+    val shape = RoundedCornerShape(18.dp)
+    val openLabel = stringResource(R.string.campus_card_open)
     Column(
-        Modifier.fillMaxWidth().background(colors.panel, RoundedCornerShape(18.dp)).padding(14.dp),
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.panel)
+            .then(if (onOpen == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = openLabel, onClick = onOpen))
+            .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -101,9 +112,11 @@ internal fun CampusCardView(
                 EncoText(card.title, size = 16.sp, weight = FontWeight.SemiBold)
                 if (dateLabel != null) EncoText(stringResource(R.string.campus_card_due, dateLabel), size = 12.sp, color = colors.accent)
             }
+            if (onOpen != null) ControlIcon(ControlSymbol.NEXT, Modifier.size(16.dp), colors.muted)
         }
         if (card.detail.isNotBlank()) EncoText(card.detail, size = 13.sp, color = colors.muted)
         when (val content = card.content) {
+            is CampusCardContent.Course -> CourseSummary(content)
             is CampusCardContent.Checklist -> Checklist(content, onToggleItem)
             CampusCardContent.Countdown -> if (date != null) Countdown(ChronoUnit.DAYS.between(today, date))
             is CampusCardContent.Comparison -> Comparison(content)
@@ -114,6 +127,14 @@ internal fun CampusCardView(
         }
         footer?.invoke()
     }
+}
+
+@Composable
+private fun CourseSummary(course: CampusCardContent.Course) {
+    val colors = LocalEncoColors.current
+    val weekday = stringArrayResource(R.array.campus_days)[course.weekday - 1]
+    EncoText(stringResource(R.string.campus_course_slot, weekday, course.start, course.end), size = 13.sp, color = colors.accent)
+    if (course.room.isNotBlank()) EncoText(course.room, size = 13.sp, color = colors.muted)
 }
 
 @Composable

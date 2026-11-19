@@ -14,7 +14,7 @@
       "properties": {
         "type": {
           "type": "string",
-          "enum": ["checklist", "countdown", "comparison", "bar_chart", "goal", "timeline"]
+          "enum": ["checklist", "countdown", "comparison", "bar_chart", "goal", "timeline", "course"]
         },
         "items": {
           "type": "array",
@@ -41,6 +41,10 @@
         "current": {"type": "number", "description": "目标当前进度，非负"},
         "target": {"type": "number", "description": "目标总量，大于零"},
         "unit": {"type": "string", "description": "数值单位"},
+        "weekday": {"type": "integer", "description": "每周上课日，周一为 1，周日为 7"},
+        "start": {"type": "string", "description": "课程开始时间 HH:mm"},
+        "end": {"type": "string", "description": "课程结束时间 HH:mm"},
+        "room": {"type": "string", "description": "教室，可选"},
         "steps": {
           "type": "array",
           "items": {

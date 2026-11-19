@@ -6,6 +6,15 @@ import kotlinx.serialization.Serializable
 @Serializable
 sealed interface CampusCardContent {
     @Serializable
+    @SerialName("course")
+    data class Course(
+        val weekday: Int,
+        val start: String,
+        val end: String,
+        val room: String = "",
+    ) : CampusCardContent
+
+    @Serializable
     @SerialName("checklist")
     data class Checklist(
         val items: List<CheckItem>,

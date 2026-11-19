@@ -117,6 +117,23 @@ internal fun Modifier.floatingSurface(shape: Shape = CircleShape): Modifier {
 }
 
 @Composable
+internal fun Modifier.glassSurface(shape: Shape = CircleShape): Modifier {
+    val colors = LocalEncoColors.current
+    val dark = isSystemInDarkTheme()
+    return shadow(10.dp, shape, ambientColor = Color.Black.copy(alpha = .12f), spotColor = colors.accent.copy(alpha = .24f))
+        .clip(shape)
+        .background(
+            Brush.verticalGradient(
+                listOf(colors.panel.copy(alpha = if (dark) .87f else .78f), colors.accentTint.copy(alpha = .59f)),
+            ),
+        ).border(
+            1.dp,
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dark) .26f else .93f), colors.line.copy(alpha = .84f))),
+            shape,
+        )
+}
+
+@Composable
 internal fun EncoText(
     text: String,
     modifier: Modifier = Modifier,

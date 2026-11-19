@@ -66,7 +66,6 @@ import xyz.her3.enco.ui.campus.rememberCampusDate
 import xyz.her3.enco.ui.confirm.PhoneTaskPreview
 import xyz.her3.enco.ui.phaseText
 import xyz.her3.enco.ui.statusText
-import xyz.her3.enco.ui.theme.EncoBackdrop
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.LocalEncoColors
 import xyz.her3.enco.ui.theme.floatingSurface
@@ -81,6 +80,7 @@ internal fun ChatScreen(
     onOpenChat: (Long) -> Unit,
     onOpenCampus: () -> Unit,
     board: CampusBoardState,
+    onOpenCard: (CampusCard) -> Unit,
     onSaveCard: (CampusCard) -> Unit,
     onToggleSavedItem: (CampusCard, Int) -> Unit,
     onTogglePreviewItem: (Int, Int) -> Unit,
@@ -229,7 +229,12 @@ internal fun ChatScreen(
                                             board.canWrite -> { item -> onToggleSavedItem(saved, item) }
                                             else -> null
                                         }
-                                    CampusCardView(saved ?: preview, today, onToggleItem = onToggle) {
+                                    CampusCardView(
+                                        saved ?: preview,
+                                        today,
+                                        onToggleItem = onToggle,
+                                        onOpen = { onOpenCard(saved ?: preview) },
+                                    ) {
                                         ChatCardSave(
                                             saved = saved != null,
                                             enabled = board.canWrite,
@@ -600,7 +605,7 @@ private fun Composer(
 
 @Composable
 internal fun ChatPage(content: @Composable ColumnScope.() -> Unit) {
-    EncoBackdrop {
+    Box(Modifier.fillMaxSize()) {
         Column(
             modifier =
                 Modifier

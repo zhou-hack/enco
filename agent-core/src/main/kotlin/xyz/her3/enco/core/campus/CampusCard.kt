@@ -13,6 +13,7 @@ data class CampusCard(
     val date: String? = null,
     val time: String? = null,
     val content: CampusCardContent? = null,
+    val document: CampusCardDocument? = null,
 ) {
     fun group(today: LocalDate): CampusCardGroup {
         val day = date?.let(LocalDate::parse) ?: return CampusCardGroup.INBOX
@@ -29,6 +30,11 @@ data class CampusCard(
         val items = checklist.items.toMutableList()
         items[index] = item.copy(done = !item.done)
         return CampusCardChange.Update(this, copy(content = checklist.copy(items = items)))
+    }
+
+    fun detailSource(): CampusCard {
+        val checklist = content as? CampusCardContent.Checklist
+        return copy(document = null, content = checklist?.copy(items = checklist.items.map { it.copy(done = false) }) ?: content)
     }
 }
 

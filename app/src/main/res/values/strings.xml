@@ -183,7 +183,6 @@
     <string name="campus_retry">重试</string>
     <string name="campus_open_keyboard">打开卡片指令键盘</string>
     <string name="campus_open_voice">使用语音输入</string>
-    <string name="campus_input_gestures">长按语音 · 短按键盘</string>
     <string name="campus_voice_pending">语音暂未接入，短按可用键盘输入。</string>
     <string name="campus_close_input">收起输入</string>
     <string name="campus_input_hint">告诉 AI 怎么调整卡片</string>
@@ -210,4 +209,36 @@
     <string name="campus_step_done">已完成</string>
     <string name="campus_step_active">进行中</string>
     <string name="campus_step_planned">计划中</string>
+    <string name="enco_tab_home">主页</string>
+    <string name="enco_tab_course">课表</string>
+    <string name="enco_tab_voice">语音</string>
+    <string name="enco_tab_settings">设置</string>
+    <string name="enco_settings_phone_hint">设备连接、悬浮球与权限</string>
+    <string name="campus_section_all">全部</string>
+    <string name="campus_section_tasks">事项</string>
+    <string name="campus_section_data">数据</string>
+    <string name="campus_section_empty">这个分区暂时没有卡片。</string>
+    <string name="campus_card_open">卡片详情</string>
+    <string name="campus_detail_back">返回</string>
+    <string name="campus_detail_ai_title">AI 整理</string>
+    <string name="campus_detail_loading">正在整理卡片里的信息…</string>
+    <string name="campus_detail_failed">详情整理失败，请重试。</string>
+    <string name="campus_detail_missing">找不到这张卡片。</string>
+    <string name="campus_detail_generate">生成详情</string>
+    <string name="campus_detail_regenerate">重新整理</string>
+    <string name="campus_detail_summary">摘要</string>
+    <string name="campus_course_slot">%1$s · %2$s–%3$s</string>
+    <string name="campus_course_empty">这一天没有课程</string>
+    <string name="campus_course_example">例如「每周一 08:00 到 09:45，高等数学，A302」。</string>
+    <string name="campus_course_add">录入课程</string>
+    <string name="campus_course_input_hint">输入课程、星期、时间和教室</string>
+    <string-array name="campus_days">
+        <item>周一</item>
+        <item>周二</item>
+        <item>周三</item>
+        <item>周四</item>
+        <item>周五</item>
+        <item>周六</item>
+        <item>周日</item>
+    </string-array>
 </resources>

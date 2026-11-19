@@ -29,6 +29,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
@@ -39,6 +40,7 @@ import kotlinx.coroutines.launch
 import xyz.her3.enco.R
 import xyz.her3.enco.core.agent.PhoneTaskRequest
 import xyz.her3.enco.core.api.StageKind
+import xyz.her3.enco.core.campus.CampusCard
 import xyz.her3.enco.device.a11y.ScreenCaptureAccessibilityService
 import xyz.her3.enco.device.a11y.ScreenshotAccessibilityRecovery
 import xyz.her3.enco.device.overlay.PhoneTaskOverlayService
@@ -49,6 +51,8 @@ import xyz.her3.enco.device.shizuku.ShizukuConnection
 import xyz.her3.enco.device.shizuku.ShizukuStatus
 import xyz.her3.enco.ui.campus.CampusBoardScreen
 import xyz.her3.enco.ui.campus.CampusBoardViewModel
+import xyz.her3.enco.ui.campus.CampusCardDetailScreen
+import xyz.her3.enco.ui.campus.CourseScheduleScreen
 import xyz.her3.enco.ui.chat.ChatScreen
 import xyz.her3.enco.ui.chat.ChatViewModel
 import xyz.her3.enco.ui.confirm.PhoneTaskPermissionDialog
@@ -75,21 +79,29 @@ class MainActivity : ComponentActivity() {
         setContent {
             EncoTheme {
                 var page by rememberSaveable { mutableStateOf(Page.CAMPUS) }
-                var settingsBack by rememberSaveable { mutableStateOf(Page.CAMPUS) }
+                var settingsBack by rememberSaveable { mutableStateOf(Page.SETTINGS) }
+                var phoneBack by rememberSaveable { mutableStateOf(Page.CHAT) }
+                var detailBack by rememberSaveable { mutableStateOf(Page.CAMPUS) }
+                var detailId by rememberSaveable { mutableStateOf<String?>(null) }
+                var commandOpen by rememberSaveable { mutableStateOf(false) }
+                val pageStates = rememberSaveableStateHolder()
                 var waitingForShizuku by rememberSaveable { mutableStateOf<ApprovedTask?>(null) }
                 var waitingForAppListPermission by rememberSaveable { mutableStateOf<ApprovedTask?>(null) }
                 val state by chat.state.collectAsState()
                 val board by campus.state.collectAsState()
+                val detail by campus.detail.collectAsState()
                 val task by PhoneTaskService.status.collectAsState()
                 LaunchedEffect(openedScreenshot) {
                     if (openedScreenshot) {
                         page = Page.CHAT
+                        commandOpen = false
                         openedScreenshot = false
                     }
                 }
                 LaunchedEffect(openedResult) {
                     openedResult?.let { taskId ->
                         page = Page.CHAT
+                        commandOpen = false
                         chat.openTaskResult(taskId)
                         PhoneTaskOverlayService.dismissResult(taskId)
                         openedResult = null
@@ -103,6 +115,7 @@ class MainActivity : ComponentActivity() {
                         runTask(approved)
                     } else {
                         waitingForShizuku = approved
+                        phoneBack = Page.CHAT
                         page = Page.PHONE
                         ShizukuConnection.refresh(requestPermission = true)
                         Toast.makeText(this, R.string.phone_task_setup, Toast.LENGTH_LONG).show()
@@ -123,108 +136,195 @@ class MainActivity : ComponentActivity() {
                     page =
                         when (page) {
                             Page.MODELS -> settingsBack
-                            Page.PHONE -> Page.CHAT
+                            Page.PHONE -> phoneBack
+                            Page.DETAIL -> detailBack
                             else -> Page.CAMPUS
                         }
                 }
                 BackHandler(enabled = page != Page.CAMPUS, onBack = back)
-                when (page) {
-                    Page.CAMPUS -> {
-                        CampusBoardScreen(
-                            state = board,
-                            task = task,
-                            onOpenChat = { page = Page.CHAT },
-                            onOpenSettings = {
-                                chat.clearSettingsNotice()
-                                settingsBack = Page.CAMPUS
-                                page = Page.MODELS
-                            },
-                            onText = campus::submit,
-                            onVoice = campus::openVoice,
-                            onUndo = campus::undo,
-                            onRetry = campus::retryLoad,
-                            onToggleItem = { card, index -> campus.toggleItem(card, index) },
-                        )
-                    }
+                val openDetail: (CampusCard) -> Unit = { card ->
+                    commandOpen = false
+                    detailId = card.id
+                    detailBack = page
+                    page = Page.DETAIL
+                }
+                EncoShell(
+                    active = (if (page == Page.DETAIL) detailBack else page).tab,
+                    onTab = { tab ->
+                        if (waitingForShizuku != null) chat.declinePhoneRequest()
+                        waitingForShizuku = null
+                        commandOpen = false
+                        page = Page.entries.first { it.tab == tab }
+                    },
+                    onKeyboard = {
+                        page = if (page == Page.COURSE) Page.COURSE else Page.CAMPUS
+                        commandOpen = true
+                    },
+                    onVoice = { Toast.makeText(this, R.string.campus_voice_pending, Toast.LENGTH_SHORT).show() },
+                ) {
+                    pageStates.SaveableStateProvider(page.name) {
+                        when (page) {
+                            Page.CAMPUS -> {
+                                CampusBoardScreen(
+                                    state = board,
+                                    task = task,
+                                    onOpenChat = { page = Page.CHAT },
+                                    editing = commandOpen,
+                                    onCloseInput = { commandOpen = false },
+                                    onText = campus::submit,
+                                    onUndo = campus::undo,
+                                    onRetry = campus::retryLoad,
+                                    onToggleItem = { card, index -> campus.toggleItem(card, index) },
+                                    onOpenCard = openDetail,
+                                )
+                            }
 
-                    Page.CHAT -> {
-                        ChatScreen(
-                            state = state,
-                            onEditDraft = chat::editDraft,
-                            onSend = chat::send,
-                            onRemoveScreenshot = chat::removeScreenshot,
-                            onNewChat = chat::newChat,
-                            onOpenChat = chat::openChat,
-                            onOpenCampus = { page = Page.CAMPUS },
-                            board = board,
-                            onSaveCard = { card -> campus.saveChatCard(card, chat::showCardWriteError) },
-                            onToggleSavedItem = { card, index -> campus.toggleItem(card, index, chat::showCardWriteError) },
-                            onTogglePreviewItem = chat::toggleCardPreview,
-                            onStop = chat::stop,
-                            onModelSettings = {
-                                chat.clearSettingsNotice()
-                                settingsBack = Page.CHAT
-                                page = Page.MODELS
-                            },
-                            onPhoneControl = { page = Page.PHONE },
-                            task = task,
-                            onStopPhoneTask = ::stopPhoneTask,
-                        )
-                    }
+                            Page.COURSE -> {
+                                CourseScheduleScreen(
+                                    state = board,
+                                    editing = commandOpen,
+                                    onOpenInput = { commandOpen = true },
+                                    onCloseInput = { commandOpen = false },
+                                    onText = { campus.submit("课表：$it") },
+                                    onUndo = campus::undo,
+                                    onRetry = campus::retryLoad,
+                                    onOpenCard = openDetail,
+                                )
+                            }
 
-                    Page.MODELS -> {
-                        ModelSettingsScreen(
-                            state = state,
-                            onBack = back,
-                            onSubmit = { endpoint, model, key, testOnly ->
-                                chat.submitSettings(endpoint, model, key, testOnly) { page = settingsBack }
-                            },
-                        )
-                    }
+                            Page.SETTINGS -> {
+                                EncoSettingsPage(
+                                    model = state.model,
+                                    onModels = {
+                                        chat.clearSettingsNotice()
+                                        settingsBack = Page.SETTINGS
+                                        page = Page.MODELS
+                                    },
+                                    onPhone = {
+                                        phoneBack = Page.SETTINGS
+                                        page = Page.PHONE
+                                    },
+                                )
+                            }
 
-                    Page.PHONE -> {
-                        DisposableEffect(Unit) {
-                            val observer =
-                                LifecycleEventObserver { _, event ->
-                                    if (event == Lifecycle.Event.ON_RESUME) ShizukuConnection.refresh()
+                            Page.DETAIL -> {
+                                val saved = board.cards.firstOrNull { it.id == detailId }
+                                val preview = state.cardPreviews.entries.firstOrNull { it.value.id == detailId }
+                                val card = saved ?: preview?.value
+                                DisposableEffect(detailId) {
+                                    onDispose { campus.closeDetail() }
                                 }
-                            lifecycle.addObserver(observer)
-                            onDispose { lifecycle.removeObserver(observer) }
-                        }
-                        val status by ShizukuConnection.status.collectAsState()
-                        val accessibility by ScreenCaptureAccessibilityService.service.collectAsState()
-                        LaunchedEffect(status, waitingForShizuku, activityResumed) {
-                            if (status == ShizukuStatus.CONNECTED && activityResumed) {
-                                waitingForShizuku?.let { approved ->
-                                    waitingForShizuku = null
-                                    page = Page.CHAT
-                                    runTask(approved)
+                                CampusCardDetailScreen(
+                                    card = card,
+                                    state = detail,
+                                    boardLoading = board.loading,
+                                    onBack = back,
+                                    onGenerate = {
+                                        if (card != null) campus.generateDetail(card, saved != null, chat::updateCardPreviewDocument)
+                                    },
+                                    onToggleItem =
+                                        when {
+                                            saved != null && board.canWrite -> { index -> campus.toggleItem(saved, index) }
+                                            saved == null && preview != null -> { index -> chat.toggleCardPreview(preview.key, index) }
+                                            else -> null
+                                        },
+                                    onSave =
+                                        if (saved == null && card != null && board.canWrite) {
+                                            {
+                                                campus.saveChatCard(card) {
+                                                    Toast.makeText(this, R.string.campus_card_write_failed, Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        } else {
+                                            null
+                                        },
+                                )
+                            }
+
+                            Page.CHAT -> {
+                                ChatScreen(
+                                    state = state,
+                                    onEditDraft = chat::editDraft,
+                                    onSend = chat::send,
+                                    onRemoveScreenshot = chat::removeScreenshot,
+                                    onNewChat = chat::newChat,
+                                    onOpenChat = chat::openChat,
+                                    onOpenCampus = { page = Page.CAMPUS },
+                                    board = board,
+                                    onOpenCard = openDetail,
+                                    onSaveCard = { card -> campus.saveChatCard(card, chat::showCardWriteError) },
+                                    onToggleSavedItem = { card, index -> campus.toggleItem(card, index, chat::showCardWriteError) },
+                                    onTogglePreviewItem = chat::toggleCardPreview,
+                                    onStop = chat::stop,
+                                    onModelSettings = {
+                                        chat.clearSettingsNotice()
+                                        settingsBack = Page.CHAT
+                                        page = Page.MODELS
+                                    },
+                                    onPhoneControl = {
+                                        phoneBack = Page.CHAT
+                                        page = Page.PHONE
+                                    },
+                                    task = task,
+                                    onStopPhoneTask = ::stopPhoneTask,
+                                )
+                            }
+
+                            Page.MODELS -> {
+                                ModelSettingsScreen(
+                                    state = state,
+                                    onBack = back,
+                                    onSubmit = { endpoint, model, key, testOnly ->
+                                        chat.submitSettings(endpoint, model, key, testOnly) { page = settingsBack }
+                                    },
+                                )
+                            }
+
+                            Page.PHONE -> {
+                                DisposableEffect(Unit) {
+                                    val observer =
+                                        LifecycleEventObserver { _, event ->
+                                            if (event == Lifecycle.Event.ON_RESUME) ShizukuConnection.refresh()
+                                        }
+                                    lifecycle.addObserver(observer)
+                                    onDispose { lifecycle.removeObserver(observer) }
                                 }
+                                val status by ShizukuConnection.status.collectAsState()
+                                val accessibility by ScreenCaptureAccessibilityService.service.collectAsState()
+                                LaunchedEffect(status, waitingForShizuku, activityResumed) {
+                                    if (status == ShizukuStatus.CONNECTED && activityResumed) {
+                                        waitingForShizuku?.let { approved ->
+                                            waitingForShizuku = null
+                                            page = Page.CHAT
+                                            runTask(approved)
+                                        }
+                                    }
+                                }
+                                EncoHome(
+                                    status = status,
+                                    overlayAllowed = overlayAllowed,
+                                    notificationsAllowed = notificationsAllowed,
+                                    accessibilityReady = accessibility != null,
+                                    permissionsGranting = permissionsGranting,
+                                    onOpenChat = back,
+                                    onGrantPermissions = ::grantPermissions,
+                                    onOverlaySettings = ::openOverlaySettings,
+                                    onNotificationSettings = ::openNotificationSettings,
+                                    onAccessibilitySettings = ::openAccessibilitySettings,
+                                    onOpenShizuku = ::openShizuku,
+                                    onRetry = { ShizukuConnection.refresh(requestPermission = true) },
+                                    onOpenScreenControl = ::openScreenControl,
+                                    task = task,
+                                    modelReady = state.model.isNotBlank() && !state.generating && !state.phoneTurn,
+                                    onStartTask = {
+                                        page = Page.CHAT
+                                        chat.editDraft(it)
+                                        chat.send()
+                                    },
+                                    onStopTask = ::stopPhoneTask,
+                                )
                             }
                         }
-                        EncoHome(
-                            status = status,
-                            overlayAllowed = overlayAllowed,
-                            notificationsAllowed = notificationsAllowed,
-                            accessibilityReady = accessibility != null,
-                            permissionsGranting = permissionsGranting,
-                            onOpenChat = back,
-                            onGrantPermissions = ::grantPermissions,
-                            onOverlaySettings = ::openOverlaySettings,
-                            onNotificationSettings = ::openNotificationSettings,
-                            onAccessibilitySettings = ::openAccessibilitySettings,
-                            onOpenShizuku = ::openShizuku,
-                            onRetry = { ShizukuConnection.refresh(requestPermission = true) },
-                            onOpenScreenControl = ::openScreenControl,
-                            task = task,
-                            modelReady = state.model.isNotBlank() && !state.generating && !state.phoneTurn,
-                            onStartTask = {
-                                page = Page.CHAT
-                                chat.editDraft(it)
-                                chat.send()
-                            },
-                            onStopTask = ::stopPhoneTask,
-                        )
                     }
                 }
                 val request = state.phoneRequest
@@ -414,7 +514,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private enum class Page { CAMPUS, CHAT, MODELS, PHONE }
+    private enum class Page(
+        val tab: EncoTab? = null,
+    ) {
+        CAMPUS(EncoTab.HOME),
+        COURSE(EncoTab.COURSE),
+        CHAT(EncoTab.CHAT),
+        SETTINGS(EncoTab.SETTINGS),
+        DETAIL,
+        MODELS,
+        PHONE,
+    }
 
     private data class ApprovedTask(
         val request: PhoneTaskRequest,

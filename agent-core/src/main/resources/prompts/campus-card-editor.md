@@ -15,6 +15,7 @@
 - 柱状图 `{"type":"bar_chart","unit":"小时","points":[{"label":"周一","value":3.5}]}`
 - 目标进度 `{"type":"goal","current":18,"target":50,"unit":"本"}`
 - 时间线 `{"type":"timeline","steps":[{"label":"调研","detail":"第1周","state":"done"},{"label":"开发","state":"active"},{"label":"发布","state":"planned"}]}`
+- 每周课程 `{"type":"course","weekday":1,"start":"08:00","end":"09:45","room":"教学楼A302"}`，weekday 从周一 1 到周日 7，开始和结束时间必填，room 可省略。课程名称放在 title，每张课表卡记录一次每周重复的课。用户没有给齐星期和时间时先澄清。
 
 修改 content 时提交完整的新 content 对象并保留未提到的数据，转为普通事项可传 content: null。对比表每行数值数量应等于列数。数据、日期和状态以用户提供的信息为准。
 

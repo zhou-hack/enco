@@ -85,7 +85,7 @@ internal fun EncoHome(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ChatIconButton(ControlSymbol.BACK, R.string.chat_title, onClick = onOpenChat)
+                ChatIconButton(ControlSymbol.BACK, R.string.campus_detail_back, onClick = onOpenChat)
                 StatusLabel(
                     if (ready) R.string.screen_control_ready else R.string.screen_control_setup_needed,
                     ready,
