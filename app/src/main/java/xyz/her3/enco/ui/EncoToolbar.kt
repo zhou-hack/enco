@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -19,6 +20,8 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
@@ -64,6 +67,7 @@ internal enum class EncoTab(
 @Composable
 internal fun EncoShell(
     active: EncoTab?,
+    pageHandlesIme: Boolean,
     onTab: (EncoTab) -> Unit,
     onKeyboard: () -> Unit,
     onVoice: () -> Unit,
@@ -72,12 +76,13 @@ internal fun EncoShell(
     val ime = WindowInsets.ime
     val density = LocalDensity.current
     val keyboardVisible by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
+    val bottomInsets = if (pageHandlesIme) WindowInsets.systemBars.union(WindowInsets.displayCutout) else WindowInsets.safeDrawing
     EncoBackdrop {
         Column(
             Modifier
                 .fillMaxSize()
                 .preferredFrameRate(FrameRateCategory.High)
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
+                .windowInsetsPadding(bottomInsets.only(WindowInsetsSides.Bottom)),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(Modifier.weight(1f).fillMaxWidth()) { content() }

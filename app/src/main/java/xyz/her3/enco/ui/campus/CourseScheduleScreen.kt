@@ -95,7 +95,10 @@ internal fun CourseScheduleScreen(
         }
     val grid = remember(schedule.periods, state.cards) { weeklyCourseGrid(schedule.periods, state.cards) }
     val notice = schedule.notice
-    EncoContentPage(horizontalPadding = 12.dp) {
+    EncoContentPage(
+        horizontalPadding = 12.dp,
+        footer = { CampusComposer(state, editing, onCloseInput, onText, onUndo, course = true) },
+    ) {
         Row(
             Modifier.fillMaxWidth().padding(bottom = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -158,7 +161,6 @@ internal fun CourseScheduleScreen(
             onMoveCourse = onMoveCourse,
             onDeleteCourse = onDeleteCourse,
         )
-        CampusComposer(state, editing, onCloseInput, onText, onUndo, course = true)
     }
     if (showDialogs && editingPeriods) {
         CoursePeriodsDialog(

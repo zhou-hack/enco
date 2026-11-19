@@ -9,14 +9,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -33,12 +29,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -59,6 +58,7 @@ import xyz.her3.enco.core.campus.campusOverview
 import xyz.her3.enco.device.service.PhoneTaskStatus
 import xyz.her3.enco.ui.ControlIcon
 import xyz.her3.enco.ui.ControlSymbol
+import xyz.her3.enco.ui.EncoContentPage
 import xyz.her3.enco.ui.chat.ChatIconButton
 import xyz.her3.enco.ui.statusText
 import xyz.her3.enco.ui.theme.EncoText
@@ -100,101 +100,89 @@ internal fun CampusBoardScreen(
         remember(today, datePattern) {
             today.format(DateTimeFormatter.ofPattern(datePattern, Locale.SIMPLIFIED_CHINESE))
         }
-    Box(Modifier.fillMaxSize()) {
+    EncoContentPage(footer = { CampusComposer(state, editing, onCloseInput, onText, onUndo) }) {
         Column(
-            modifier =
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .safeDrawingPadding()
-                    .imePadding()
-                    .widthIn(max = 560.dp)
-                    .fillMaxSize()
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().padding(bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            Column(
-                Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                EncoText(dateLabel, size = 13.sp, color = colors.muted, weight = FontWeight.Medium)
-                EncoText(stringResource(R.string.campus_title), size = 32.sp, weight = FontWeight.Bold)
-            }
-            CampusCourseBanner(state.cards, onOpenSchedule)
-            BoardSections(section, onSelect = { savedSection = it })
-            LazyColumn(
-                Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp),
-            ) {
-                if (task.running) {
-                    item {
-                        Row(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(colors.accentTint)
-                                    .clickable(role = Role.Button, onClick = onOpenChat)
-                                    .padding(14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            ControlIcon(ControlSymbol.PHONE, Modifier.size(20.dp), colors.accent)
-                            EncoText(task.statusText(), Modifier.weight(1f), weight = FontWeight.SemiBold)
-                            ControlIcon(ControlSymbol.NEXT, Modifier.size(16.dp), colors.accent)
-                        }
+            EncoText(dateLabel, size = 13.sp, color = colors.muted, weight = FontWeight.Medium)
+            EncoText(stringResource(R.string.campus_title), size = 32.sp, weight = FontWeight.Bold)
+        }
+        CampusCourseBanner(state.cards, onOpenSchedule)
+        BoardSections(section, onSelect = { savedSection = it })
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            if (task.running) {
+                item {
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(colors.accentTint)
+                                .clickable(role = Role.Button, onClick = onOpenChat)
+                                .padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ControlIcon(ControlSymbol.PHONE, Modifier.size(20.dp), colors.accent)
+                        EncoText(task.statusText(), Modifier.weight(1f), weight = FontWeight.SemiBold)
+                        ControlIcon(ControlSymbol.NEXT, Modifier.size(16.dp), colors.accent)
                     }
                 }
-                when {
-                    state.loading -> {
-                        item { EncoText(stringResource(R.string.campus_loading), color = colors.muted) }
-                    }
+            }
+            when {
+                state.loading -> {
+                    item { EncoText(stringResource(R.string.campus_loading), color = colors.muted) }
+                }
 
-                    state.loadFailed -> {
-                        item {
-                            EncoText(stringResource(R.string.campus_load_failed), color = colors.error)
-                            TextButton(R.string.campus_retry, onClick = onRetry)
-                        }
+                state.loadFailed -> {
+                    item {
+                        EncoText(stringResource(R.string.campus_load_failed), color = colors.error)
+                        TextButton(R.string.campus_retry, onClick = onRetry)
                     }
+                }
 
-                    section == BoardSection.DATA -> {
-                        if (dataGroups.isEmpty()) {
-                            item { EncoText(stringResource(R.string.campus_section_empty), color = colors.muted) }
-                        }
-                        CampusCardGroup.entries.forEach { group ->
-                            val cards = dataGroups[group].orEmpty()
-                            if (cards.isNotEmpty()) {
-                                item(key = group.name) {
-                                    EncoText(
-                                        stringResource(group.label),
-                                        Modifier.padding(start = 3.dp, top = 6.dp),
-                                        size = 16.sp,
-                                        weight = FontWeight.Bold,
-                                    )
-                                }
-                                items(cards, key = CampusCard::id) { card ->
-                                    CampusCardView(card, today, onOpen = { onOpenCard(card) })
-                                }
-                            }
-                        }
+                section == BoardSection.DATA -> {
+                    if (dataGroups.isEmpty()) {
+                        item { EncoText(stringResource(R.string.campus_section_empty), color = colors.muted) }
                     }
-
-                    else -> {
-                        item(key = "overview") {
-                            CampusBoardOverview(overview) { card, isTask ->
-                                CampusCardView(
-                                    card,
-                                    today,
-                                    onToggleItem = if (state.canWrite) ({ index -> onToggleItem(card, index) }) else null,
-                                    onOpen = { onOpenCard(card) },
-                                    compact = !isTask,
-                                    onToggleTask = if (isTask && card.content == null) ({ onToggleTask(card) }) else null,
+                    CampusCardGroup.entries.forEach { group ->
+                        val cards = dataGroups[group].orEmpty()
+                        if (cards.isNotEmpty()) {
+                            item(key = group.name) {
+                                EncoText(
+                                    stringResource(group.label),
+                                    Modifier.padding(start = 3.dp, top = 6.dp),
+                                    size = 16.sp,
+                                    weight = FontWeight.Bold,
                                 )
                             }
+                            items(cards, key = CampusCard::id) { card ->
+                                CampusCardView(card, today, onOpen = { onOpenCard(card) })
+                            }
+                        }
+                    }
+                }
+
+                else -> {
+                    item(key = "overview") {
+                        CampusBoardOverview(overview) { card, isTask ->
+                            CampusCardView(
+                                card,
+                                today,
+                                onToggleItem = if (state.canWrite) ({ index -> onToggleItem(card, index) }) else null,
+                                onOpen = { onOpenCard(card) },
+                                compact = !isTask,
+                                onToggleTask = if (isTask && card.content == null) ({ onToggleTask(card) }) else null,
+                            )
                         }
                     }
                 }
             }
-            CampusComposer(state, editing, onCloseInput, onText, onUndo)
         }
     }
 }
@@ -280,7 +268,14 @@ internal fun CampusComposer(
     var draft by rememberSaveable { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     val enabled = state.canWrite
+    var editorReady by remember { mutableStateOf(false) }
     BackHandler(enabled = editing, onBack = onClose)
+    LaunchedEffect(Unit) {
+        // 先显示页面，再准备文本控件，避免首次点按同时加载文本编辑器。
+        withFrameNanos { }
+        withFrameNanos { }
+        editorReady = true
+    }
     LaunchedEffect(editing) {
         if (editing) {
             focus.requestFocus()
@@ -298,7 +293,6 @@ internal fun CampusComposer(
     Column(
         Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         val message = if (state.busy) R.string.campus_working else state.notice
         if (state.question != null || message != null || state.canUndo) {
@@ -306,6 +300,7 @@ internal fun CampusComposer(
                 modifier =
                     Modifier
                         .fillMaxWidth()
+                        .padding(bottom = if (editing) 6.dp else 0.dp)
                         .background(colors.panel, RoundedCornerShape(16.dp))
                         .semantics { liveRegion = LiveRegionMode.Polite }
                         .padding(horizontal = 13.dp, vertical = 9.dp),
@@ -322,7 +317,7 @@ internal fun CampusComposer(
                 }
             }
         }
-        if (editing) {
+        if (editorReady || editing) {
             val hint =
                 stringResource(
                     when {
@@ -331,38 +326,50 @@ internal fun CampusComposer(
                         else -> R.string.campus_input_hint
                     },
                 )
-            Row(
-                Modifier.fillMaxWidth().floatingSurface(RoundedCornerShape(23.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ChatIconButton(ControlSymbol.CLOSE, R.string.campus_close_input, floating = false) {
-                    keyboard?.hide()
-                    onClose()
+            Layout(content = {
+                Row(
+                    Modifier.fillMaxWidth().floatingSurface(RoundedCornerShape(23.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ChatIconButton(ControlSymbol.CLOSE, R.string.campus_close_input, floating = false) {
+                        keyboard?.hide()
+                        onClose()
+                    }
+                    BasicTextField(
+                        value = draft,
+                        onValueChange = { draft = it.take(500) },
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .focusRequester(focus)
+                                .focusProperties { canFocus = editing }
+                                .semantics { contentDescription = hint },
+                        textStyle = TextStyle(color = colors.text, fontSize = 15.sp),
+                        cursorBrush = SolidColor(colors.accent),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(onSend = { submit() }),
+                        decorationBox = { input ->
+                            Box {
+                                if (draft.isEmpty()) EncoText(hint, color = colors.muted)
+                                input()
+                            }
+                        },
+                    )
+                    ChatIconButton(
+                        ControlSymbol.SEND,
+                        R.string.chat_send,
+                        primary = true,
+                        enabled = enabled && draft.isNotBlank(),
+                        onClick = submit,
+                    )
                 }
-                BasicTextField(
-                    value = draft,
-                    onValueChange = { draft = it.take(500) },
-                    modifier = Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = hint },
-                    textStyle = TextStyle(color = colors.text, fontSize = 15.sp),
-                    cursorBrush = SolidColor(colors.accent),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { submit() }),
-                    decorationBox = { input ->
-                        Box {
-                            if (draft.isEmpty()) EncoText(hint, color = colors.muted)
-                            input()
-                        }
-                    },
-                )
-                ChatIconButton(
-                    ControlSymbol.SEND,
-                    R.string.chat_send,
-                    primary = true,
-                    enabled = enabled && draft.isNotBlank(),
-                    onClick = submit,
-                )
+            }) { children, constraints ->
+                val editor = children.single().measure(constraints)
+                layout(editor.width, if (editing) editor.height else 0) {
+                    if (editing) editor.placeRelative(0, 0)
+                }
             }
         }
     }

@@ -168,6 +168,7 @@ class MainActivity : ComponentActivity() {
                 }
                 EncoShell(
                     active = (if (page == Page.DETAIL) detailBack else page).tab,
+                    pageHandlesIme = page == Page.CAMPUS || page == Page.COURSE,
                     onTab = openTab,
                     onKeyboard = {
                         page = if (page == Page.COURSE) Page.COURSE else Page.CAMPUS
