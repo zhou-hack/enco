@@ -194,6 +194,10 @@ internal class CampusBoardViewModel(
         card.toggleItem(index)?.let { writeLocalChange(it, onFailure) }
     }
 
+    fun toggleTask(card: CampusCard) {
+        card.toggleTask()?.let { writeLocalChange(it) {} }
+    }
+
     fun moveCourse(
         card: CampusCard,
         weekday: Int,

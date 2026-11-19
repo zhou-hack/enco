@@ -177,6 +177,7 @@ class MainActivity : ComponentActivity() {
                                     onUndo = campus::undo,
                                     onRetry = campus::retryLoad,
                                     onToggleItem = { card, index -> campus.toggleItem(card, index) },
+                                    onToggleTask = campus::toggleTask,
                                     onOpenCard = openDetail,
                                 )
                             }

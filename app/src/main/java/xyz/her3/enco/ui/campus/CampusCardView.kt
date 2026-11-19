@@ -31,6 +31,7 @@ import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -75,6 +76,8 @@ internal fun CampusCardView(
     today: LocalDate,
     onToggleItem: ((Int) -> Unit)? = null,
     onOpen: (() -> Unit)? = null,
+    compact: Boolean = false,
+    onToggleTask: (() -> Unit)? = null,
     footer: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalEncoColors.current
@@ -91,7 +94,7 @@ internal fun CampusCardView(
             is CampusCardContent.Course -> ControlSymbol.CALENDAR
             else -> ControlSymbol.PLAN
         }
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(if (compact) 14.dp else 18.dp)
     val openLabel = stringResource(R.string.campus_card_open)
     Column(
         Modifier
@@ -99,31 +102,68 @@ internal fun CampusCardView(
             .clip(shape)
             .background(colors.panel)
             .then(if (onOpen == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = openLabel, onClick = onOpen))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp),
+            .padding(if (compact) 9.dp else 14.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 9.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(36.dp).background(colors.accentTint, RoundedCornerShape(11.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                ControlIcon(symbol, Modifier.size(18.dp), colors.accent)
+        Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 11.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (onToggleTask != null) {
+                val label = stringResource(R.string.campus_task_toggle, card.title)
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .toggleable(card.completed, role = Role.Checkbox) { onToggleTask() }
+                        .semantics { contentDescription = label },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier.size(18.dp).background(if (card.completed) colors.accent else colors.inset, RoundedCornerShape(5.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (card.completed) ControlIcon(ControlSymbol.CHECK, Modifier.size(13.dp), colors.onAccent)
+                    }
+                }
+            } else if (!compact) {
+                Box(
+                    Modifier.size(36.dp).background(colors.accentTint, RoundedCornerShape(11.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ControlIcon(symbol, Modifier.size(18.dp), colors.accent)
+                }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                EncoText(card.title, size = 16.sp, weight = FontWeight.SemiBold)
-                if (dateLabel != null) EncoText(stringResource(R.string.campus_card_due, dateLabel), size = 12.sp, color = colors.accent)
+                EncoText(
+                    card.title,
+                    size = if (compact) 14.sp else 16.sp,
+                    color = if (card.completed) colors.muted else colors.text,
+                    weight = FontWeight.SemiBold,
+                    maxLines = if (compact) 2 else Int.MAX_VALUE,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (dateLabel != null) {
+                    val label = if (compact) dateLabel else stringResource(R.string.campus_card_due, dateLabel)
+                    EncoText(label, size = if (compact) 11.sp else 12.sp, color = colors.accent)
+                }
             }
-            if (onOpen != null) ControlIcon(ControlSymbol.NEXT, Modifier.size(16.dp), colors.muted)
+            if (onOpen != null && !compact) ControlIcon(ControlSymbol.NEXT, Modifier.size(16.dp), colors.muted)
         }
-        if (card.detail.isNotBlank()) EncoText(card.detail, size = 13.sp, color = colors.muted)
+        if (card.detail.isNotBlank()) {
+            EncoText(
+                card.detail,
+                size = if (compact) 11.sp else 13.sp,
+                color = colors.muted,
+                maxLines = if (compact) 2 else Int.MAX_VALUE,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         when (val content = card.content) {
             is CampusCardContent.Course -> CourseSummary(content)
-            is CampusCardContent.Checklist -> Checklist(content, onToggleItem)
-            CampusCardContent.Countdown -> if (date != null) Countdown(ChronoUnit.DAYS.between(today, date))
-            is CampusCardContent.Comparison -> Comparison(content)
-            is CampusCardContent.BarChart -> BarChart(content)
-            is CampusCardContent.Goal -> Goal(content)
-            is CampusCardContent.Timeline -> Timeline(content)
+            is CampusCardContent.Checklist -> Checklist(content, onToggleItem, compact)
+            CampusCardContent.Countdown -> if (date != null) Countdown(ChronoUnit.DAYS.between(today, date), compact)
+            is CampusCardContent.Comparison -> if (!compact) Comparison(content)
+            is CampusCardContent.BarChart -> if (!compact) BarChart(content)
+            is CampusCardContent.Goal -> if (!compact) Goal(content)
+            is CampusCardContent.Timeline -> if (!compact) Timeline(content)
             null -> Unit
         }
         footer?.invoke()
@@ -179,6 +219,7 @@ internal fun courseScheduleLabel(
 private fun Checklist(
     content: CampusCardContent.Checklist,
     onToggle: ((Int) -> Unit)?,
+    compact: Boolean,
 ) {
     val colors = LocalEncoColors.current
     val done = content.items.count { it.done }
@@ -192,8 +233,8 @@ private fun Checklist(
                     .clip(RoundedCornerShape(12.dp))
                     .toggleable(item.done, onToggle != null, Role.Checkbox) { onToggle?.invoke(index) }
                     .heightIn(min = 44.dp)
-                    .padding(horizontal = 5.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(horizontal = if (compact) 2.dp else 5.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
@@ -202,14 +243,22 @@ private fun Checklist(
                 ) {
                     if (item.done) ControlIcon(ControlSymbol.CHECK, Modifier.size(15.dp), colors.onAccent)
                 }
-                EncoText(item.label, Modifier.weight(1f), color = if (item.done) colors.muted else colors.text)
+                EncoText(
+                    item.label,
+                    Modifier.weight(1f),
+                    size = if (compact) 12.sp else 14.sp,
+                    color = if (item.done) colors.muted else colors.text,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun Countdown(days: Long) {
+private fun Countdown(
+    days: Long,
+    compact: Boolean,
+) {
     val colors = LocalEncoColors.current
     val label =
         when {
@@ -217,7 +266,7 @@ private fun Countdown(days: Long) {
             days == 0L -> stringResource(R.string.campus_countdown_today)
             else -> stringResource(R.string.campus_countdown_remaining, days)
         }
-    EncoText(label, color = colors.accent, size = 30.sp, weight = FontWeight.Bold)
+    EncoText(label, color = colors.accent, size = if (compact) 20.sp else 30.sp, weight = FontWeight.Bold)
 }
 
 @Composable

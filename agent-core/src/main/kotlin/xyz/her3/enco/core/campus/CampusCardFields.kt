@@ -54,7 +54,15 @@ internal fun mergeCampusCard(
         return null
     }
     if (content != null && !content.isValid(date)) return null
-    val updated = card.copy(title = title, detail = detail, date = date, time = time, content = content)
+    val updated =
+        card.copy(
+            title = title,
+            detail = detail,
+            date = date,
+            time = time,
+            content = content,
+            completed = card.completed && content == null && date != null,
+        )
     return if (updated == card) card else updated.copy(document = null)
 }
 

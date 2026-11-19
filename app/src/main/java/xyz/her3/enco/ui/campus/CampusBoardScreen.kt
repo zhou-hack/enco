@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -55,6 +56,7 @@ import xyz.her3.enco.R
 import xyz.her3.enco.core.campus.CampusCard
 import xyz.her3.enco.core.campus.CampusCardContent
 import xyz.her3.enco.core.campus.CampusCardGroup
+import xyz.her3.enco.core.campus.campusOverview
 import xyz.her3.enco.device.service.PhoneTaskStatus
 import xyz.her3.enco.ui.ControlIcon
 import xyz.her3.enco.ui.ControlSymbol
@@ -77,21 +79,22 @@ internal fun CampusBoardScreen(
     onUndo: () -> Unit,
     onRetry: () -> Unit,
     onToggleItem: (CampusCard, Int) -> Unit,
+    onToggleTask: (CampusCard) -> Unit,
     onOpenCard: (CampusCard) -> Unit,
 ) {
     val colors = LocalEncoColors.current
     val today = rememberCampusDate()
-    var savedSection by rememberSaveable { mutableStateOf(BoardSection.TASKS) }
+    var savedSection by rememberSaveable { mutableStateOf(BoardSection.ALL) }
     val section = if (savedSection == BoardSection.COURSE) BoardSection.TASKS else savedSection
-    val boardCards = remember(state.cards) { state.cards.filterNot { it.content is CampusCardContent.Course } }
-    val groups =
+    val boardCards = remember(state.cards, section) { state.cards.filter(section::includes) }
+    val overview = remember(boardCards, today) { campusOverview(boardCards, today) }
+    val dataGroups =
         remember(boardCards, today, section) {
+            if (section != BoardSection.DATA) return@remember emptyMap()
             boardCards
-                .filter(section::includes)
                 .sortedWith(compareBy<CampusCard> { it.date }.thenBy { it.time })
                 .groupBy { it.group(today) }
         }
-    val showEmptyBoard = boardCards.isEmpty() || (section == BoardSection.TASKS && groups.isEmpty())
     val datePattern = stringResource(R.string.campus_header_date_format)
     val dateLabel =
         remember(today, datePattern) {
@@ -116,66 +119,76 @@ internal fun CampusBoardScreen(
                 EncoText(stringResource(R.string.campus_title), size = 32.sp, weight = FontWeight.Bold)
             }
             BoardSections(section, onSelect = { savedSection = it })
-            LazyColumn(
-                Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp),
-            ) {
-                if (task.running) {
-                    item {
-                        Row(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(colors.accentTint)
-                                    .clickable(role = Role.Button, onClick = onOpenChat)
-                                    .padding(14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            ControlIcon(ControlSymbol.PHONE, Modifier.size(20.dp), colors.accent)
-                            EncoText(task.statusText(), Modifier.weight(1f), weight = FontWeight.SemiBold)
-                            ControlIcon(ControlSymbol.NEXT, Modifier.size(16.dp), colors.accent)
-                        }
-                    }
-                }
-                when {
-                    state.loading -> {
-                        item { EncoText(stringResource(R.string.campus_loading), color = colors.muted) }
-                    }
-
-                    state.loadFailed -> {
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val overviewHeight = if (task.running) 0.dp else (maxHeight - 12.dp).coerceAtLeast(0.dp)
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(9.dp),
+                ) {
+                    if (task.running) {
                         item {
-                            EncoText(stringResource(R.string.campus_load_failed), color = colors.error)
-                            TextButton(R.string.campus_retry, onClick = onRetry)
+                            Row(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(colors.accentTint)
+                                        .clickable(role = Role.Button, onClick = onOpenChat)
+                                        .padding(14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                ControlIcon(ControlSymbol.PHONE, Modifier.size(20.dp), colors.accent)
+                                EncoText(task.statusText(), Modifier.weight(1f), weight = FontWeight.SemiBold)
+                                ControlIcon(ControlSymbol.NEXT, Modifier.size(16.dp), colors.accent)
+                            }
                         }
                     }
-
-                    else -> {
-                        if (groups.isEmpty() && !showEmptyBoard) {
-                            item { EncoText(stringResource(R.string.campus_section_empty), color = colors.muted) }
+                    when {
+                        state.loading -> {
+                            item { EncoText(stringResource(R.string.campus_loading), color = colors.muted) }
                         }
-                        CampusCardGroup.entries.forEach { group ->
-                            val cards = groups[group].orEmpty()
-                            if (cards.isNotEmpty() || (showEmptyBoard && group == CampusCardGroup.TODAY)) {
-                                item(key = group.name) {
-                                    EncoText(
-                                        stringResource(group.label),
-                                        Modifier.padding(start = 3.dp, top = 6.dp),
-                                        size = 16.sp,
-                                        weight = FontWeight.Bold,
-                                    )
+
+                        state.loadFailed -> {
+                            item {
+                                EncoText(stringResource(R.string.campus_load_failed), color = colors.error)
+                                TextButton(R.string.campus_retry, onClick = onRetry)
+                            }
+                        }
+
+                        section == BoardSection.DATA -> {
+                            if (dataGroups.isEmpty()) {
+                                item { EncoText(stringResource(R.string.campus_section_empty), color = colors.muted) }
+                            }
+                            CampusCardGroup.entries.forEach { group ->
+                                val cards = dataGroups[group].orEmpty()
+                                if (cards.isNotEmpty()) {
+                                    item(key = group.name) {
+                                        EncoText(
+                                            stringResource(group.label),
+                                            Modifier.padding(start = 3.dp, top = 6.dp),
+                                            size = 16.sp,
+                                            weight = FontWeight.Bold,
+                                        )
+                                    }
+                                    items(cards, key = CampusCard::id) { card ->
+                                        CampusCardView(card, today, onOpen = { onOpenCard(card) })
+                                    }
                                 }
-                                if (cards.isEmpty()) {
-                                    item { EmptyBoardCard() }
-                                }
-                                items(cards, key = CampusCard::id) { card ->
+                            }
+                        }
+
+                        else -> {
+                            item(key = "overview") {
+                                CampusBoardOverview(overview, overviewHeight) { card, isTask ->
                                     CampusCardView(
                                         card,
                                         today,
                                         onToggleItem = if (state.canWrite) ({ index -> onToggleItem(card, index) }) else null,
                                         onOpen = { onOpenCard(card) },
+                                        compact = true,
+                                        onToggleTask = if (isTask && card.content == null) ({ onToggleTask(card) }) else null,
                                     )
                                 }
                             }
@@ -199,12 +212,14 @@ private enum class BoardSection(
     COURSE(R.string.enco_tab_course),
     ;
 
-    fun includes(card: CampusCard): Boolean =
-        when (this) {
+    fun includes(card: CampusCard): Boolean {
+        if (card.content is CampusCardContent.Course) return false
+        return when (this) {
             ALL, COURSE -> true
             TASKS -> card.content == null || card.content is CampusCardContent.Checklist || card.content == CampusCardContent.Countdown
             DATA -> !TASKS.includes(card)
         }
+    }
 }
 
 @Composable
@@ -241,18 +256,6 @@ private fun BoardSections(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun EmptyBoardCard() {
-    val colors = LocalEncoColors.current
-    Column(
-        modifier = Modifier.fillMaxWidth().background(colors.panel, RoundedCornerShape(18.dp)).padding(17.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        EncoText(stringResource(R.string.campus_empty_title), size = 16.sp, weight = FontWeight.SemiBold)
-        EncoText(stringResource(R.string.campus_empty_hint), color = colors.muted)
     }
 }
 
@@ -377,7 +380,7 @@ private fun TextButton(
     }
 }
 
-private val CampusCardGroup.label: Int
+internal val CampusCardGroup.label: Int
     get() =
         when (this) {
             CampusCardGroup.TODAY -> R.string.campus_today

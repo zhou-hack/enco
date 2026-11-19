@@ -176,8 +176,14 @@
     <string name="campus_inbox">收集箱</string>
     <string name="campus_later">以后</string>
     <string name="campus_card_due">%1$s 截止</string>
-    <string name="campus_empty_title">还没有卡片</string>
+    <string name="campus_empty_title">暂无待办</string>
     <string name="campus_empty_hint">试试输入「今天 18:00 前交实验报告」。</string>
+    <string name="campus_board_tasks">待办</string>
+    <string name="campus_board_important_dates">重要日期</string>
+    <string name="campus_board_unscheduled">未排期</string>
+    <string name="campus_board_empty_dates">暂无重要日期</string>
+    <string name="campus_board_empty_inbox">收集箱是空的</string>
+    <string name="campus_task_toggle">%1$s的完成状态</string>
     <string name="campus_loading">正在读取卡片</string>
     <string name="campus_load_failed">卡片读取失败</string>
     <string name="campus_retry">重试</string>
