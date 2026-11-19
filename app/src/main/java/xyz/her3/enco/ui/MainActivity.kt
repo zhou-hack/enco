@@ -150,14 +150,15 @@ class MainActivity : ComponentActivity() {
                     detailBack = page
                     page = Page.DETAIL
                 }
+                val openTab: (EncoTab) -> Unit = { tab ->
+                    if (waitingForShizuku != null) chat.declinePhoneRequest()
+                    waitingForShizuku = null
+                    commandOpen = false
+                    page = Page.entries.first { it.tab == tab }
+                }
                 EncoShell(
                     active = (if (page == Page.DETAIL) detailBack else page).tab,
-                    onTab = { tab ->
-                        if (waitingForShizuku != null) chat.declinePhoneRequest()
-                        waitingForShizuku = null
-                        commandOpen = false
-                        page = Page.entries.first { it.tab == tab }
-                    },
+                    onTab = openTab,
                     onKeyboard = {
                         page = if (page == Page.COURSE) Page.COURSE else Page.CAMPUS
                         commandOpen = true
@@ -171,6 +172,7 @@ class MainActivity : ComponentActivity() {
                                     state = board,
                                     task = task,
                                     onOpenChat = { page = Page.CHAT },
+                                    onOpenSchedule = { openTab(EncoTab.COURSE) },
                                     editing = commandOpen,
                                     onCloseInput = { commandOpen = false },
                                     onText = campus::submit,

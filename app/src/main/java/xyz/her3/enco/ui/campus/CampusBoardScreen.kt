@@ -73,6 +73,7 @@ internal fun CampusBoardScreen(
     state: CampusBoardState,
     task: PhoneTaskStatus,
     onOpenChat: () -> Unit,
+    onOpenSchedule: () -> Unit,
     editing: Boolean,
     onCloseInput: () -> Unit,
     onText: (String) -> Unit,
@@ -118,6 +119,7 @@ internal fun CampusBoardScreen(
                 EncoText(dateLabel, size = 13.sp, color = colors.muted, weight = FontWeight.Medium)
                 EncoText(stringResource(R.string.campus_title), size = 32.sp, weight = FontWeight.Bold)
             }
+            CampusCourseBanner(state.cards, onOpenSchedule)
             BoardSections(section, onSelect = { savedSection = it })
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val overviewHeight = if (task.running) 0.dp else (maxHeight - 12.dp).coerceAtLeast(0.dp)
