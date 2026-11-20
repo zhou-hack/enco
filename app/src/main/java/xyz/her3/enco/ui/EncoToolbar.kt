@@ -8,17 +8,20 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationSource
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
@@ -40,6 +43,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.res.stringResource
@@ -47,6 +52,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import xyz.her3.enco.R
@@ -64,6 +70,7 @@ internal enum class EncoTab(
     SETTINGS(R.string.enco_tab_settings, ControlSymbol.SETTINGS),
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EncoShell(
     active: EncoTab?,
@@ -74,26 +81,67 @@ internal fun EncoShell(
     content: @Composable () -> Unit,
 ) {
     val ime = WindowInsets.ime
+    val imeSource = WindowInsets.imeAnimationSource
+    val imeTarget = WindowInsets.imeAnimationTarget
+    val systemInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
     val density = LocalDensity.current
-    val keyboardVisible by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
-    val bottomInsets = if (pageHandlesIme) WindowInsets.systemBars.union(WindowInsets.displayCutout) else WindowInsets.safeDrawing
+    val keyboardVisible by
+        remember(ime, systemInsets, density) {
+            derivedStateOf { ime.getBottom(density) > systemInsets.getBottom(density) }
+        }
+    val keyboardTargetVisible by
+        remember(imeTarget, systemInsets, density) {
+            derivedStateOf { imeTarget.getBottom(density) > systemInsets.getBottom(density) }
+        }
     EncoBackdrop {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .preferredFrameRate(FrameRateCategory.High)
-                .windowInsetsPadding(bottomInsets.only(WindowInsetsSides.Bottom)),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(Modifier.weight(1f).fillMaxWidth()) { content() }
-            if (active != null && !keyboardVisible) EncoToolbar(active, onTab, onKeyboard, onVoice)
+        Layout(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .preferredFrameRate(FrameRateCategory.High)
+                    .windowInsetsPadding(systemInsets.only(WindowInsetsSides.Bottom)),
+            content = {
+                Box(if (pageHandlesIme) Modifier else Modifier.consumeWindowInsets(ime)) { content() }
+                if (active != null && !keyboardTargetVisible) {
+                    EncoToolbar(
+                        modifier =
+                            Modifier.graphicsLayer {
+                                // 跟随键盘的退场进度，在系统输入法动画结束时同时到位。
+                                val bottom = systemInsets.getBottom(this)
+                                val start = (imeSource.getBottom(this) - bottom).coerceAtLeast(1)
+                                val covered = (ime.getBottom(this) - bottom).coerceIn(0, start) / start.toFloat()
+                                alpha = 1f - covered
+                                translationY = 12.dp.toPx() * covered
+                            },
+                        active = active,
+                        enabled = !keyboardVisible,
+                        onTab = onTab,
+                        onKeyboard = onKeyboard,
+                        onVoice = onVoice,
+                    )
+                }
+            },
+        ) { children, constraints ->
+            val width = constraints.maxWidth
+            val height = constraints.maxHeight
+            val toolbar = children.getOrNull(1)?.measure(Constraints(maxWidth = width, maxHeight = height))
+            val toolbarHeight = toolbar?.height ?: 0
+            val keyboardHeight = if (pageHandlesIme) 0 else ime.getBottom(this) - systemInsets.getBottom(this)
+            val pageHeight = (height - maxOf(toolbarHeight, keyboardHeight)).coerceAtLeast(0)
+            val page = children.first().measure(Constraints.fixed(width, pageHeight))
+            layout(width, height) {
+                page.place(0, 0)
+                toolbar?.place((width - toolbar.width) / 2, height - toolbar.height)
+            }
         }
     }
 }
 
 @Composable
 private fun EncoToolbar(
+    modifier: Modifier,
     active: EncoTab,
+    enabled: Boolean,
     onTab: (EncoTab) -> Unit,
     onKeyboard: () -> Unit,
     onVoice: () -> Unit,
@@ -102,7 +150,7 @@ private fun EncoToolbar(
     val keyboardLabel = stringResource(R.string.campus_open_keyboard)
     val shape = RoundedCornerShape(24.dp)
     Row(
-        Modifier
+        modifier
             .widthIn(max = 468.dp)
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 5.dp)
@@ -113,13 +161,14 @@ private fun EncoToolbar(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ToolbarTab(Modifier.weight(1f), EncoTab.HOME, active, onTab)
-        ToolbarTab(Modifier.weight(1f), EncoTab.COURSE, active, onTab)
+        ToolbarTab(Modifier.weight(1f), EncoTab.HOME, active, enabled, onTab)
+        ToolbarTab(Modifier.weight(1f), EncoTab.COURSE, active, enabled, onTab)
         Column(
             Modifier
                 .weight(1f)
                 .clip(RoundedCornerShape(17.dp))
                 .combinedClickable(
+                    enabled = enabled,
                     role = Role.Button,
                     onClickLabel = keyboardLabel,
                     onLongClickLabel = stringResource(R.string.campus_open_voice),
@@ -141,8 +190,8 @@ private fun EncoToolbar(
             }
             EncoText(stringResource(R.string.enco_tab_voice), size = 10.sp, color = colors.accent, weight = FontWeight.SemiBold)
         }
-        ToolbarTab(Modifier.weight(1f), EncoTab.CHAT, active, onTab)
-        ToolbarTab(Modifier.weight(1f), EncoTab.SETTINGS, active, onTab)
+        ToolbarTab(Modifier.weight(1f), EncoTab.CHAT, active, enabled, onTab)
+        ToolbarTab(Modifier.weight(1f), EncoTab.SETTINGS, active, enabled, onTab)
     }
 }
 
@@ -151,6 +200,7 @@ private fun ToolbarTab(
     modifier: Modifier,
     tab: EncoTab,
     active: EncoTab,
+    enabled: Boolean,
     onTab: (EncoTab) -> Unit,
 ) {
     val colors = LocalEncoColors.current
@@ -165,7 +215,7 @@ private fun ToolbarTab(
     Column(
         modifier
             .clip(RoundedCornerShape(17.dp))
-            .selectable(selected = selected, role = Role.Tab, onClick = { onTab(tab) })
+            .selectable(selected = selected, enabled = enabled, role = Role.Tab, onClick = { onTab(tab) })
             .heightIn(min = 48.dp)
             .padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

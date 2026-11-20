@@ -7,10 +7,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,8 +30,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +43,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -50,6 +56,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.first
 import xyz.her3.enco.R
 import xyz.her3.enco.core.campus.CampusCard
 import xyz.her3.enco.core.campus.CampusCardContent
@@ -254,6 +262,7 @@ private fun BoardSections(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CampusComposer(
     state: CampusBoardState,
@@ -265,6 +274,9 @@ internal fun CampusComposer(
 ) {
     val colors = LocalEncoColors.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val imeTarget = WindowInsets.imeAnimationTarget
+    val density = LocalDensity.current
+    val closeInput by rememberUpdatedState(onClose)
     var draft by rememberSaveable { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     val enabled = state.canWrite
@@ -276,10 +288,15 @@ internal fun CampusComposer(
         withFrameNanos { }
         editorReady = true
     }
-    LaunchedEffect(editing) {
+    LaunchedEffect(editing, imeTarget, density) {
         if (editing) {
             focus.requestFocus()
             keyboard?.show()
+            // 只有输入法实际打开过，系统收起它时才退出编辑。
+            snapshotFlow { imeTarget.getBottom(density) > 0 }
+                .dropWhile { !it }
+                .first { !it }
+            closeInput()
         }
     }
     val submit = {
