@@ -48,6 +48,7 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import xyz.her3.enco.R
+import xyz.her3.enco.campus.CampusReminders
 import xyz.her3.enco.core.agent.PhoneTaskRequest
 import xyz.her3.enco.core.api.StageKind
 import xyz.her3.enco.core.campus.CampusCard
@@ -75,10 +76,12 @@ import java.util.UUID
 class MainActivity : ComponentActivity() {
     private var overlayAllowed by mutableStateOf(false)
     private var notificationsAllowed by mutableStateOf(false)
+    private var exactRemindersAllowed by mutableStateOf(false)
     private var permissionsGranting by mutableStateOf(false)
     private var activityResumed by mutableStateOf(false)
     private var openedResult by mutableStateOf<String?>(null)
     private var openedScreenshot by mutableStateOf(false)
+    private var openedReminder by mutableStateOf<EncoTab?>(null)
     private val chat by viewModels<ChatViewModel>()
     private val campus by viewModels<CampusBoardViewModel>()
     private val scheduleEditor by viewModels<CourseScheduleViewModel>()
@@ -103,6 +106,13 @@ class MainActivity : ComponentActivity() {
                 val board by campus.state.collectAsState()
                 val detail by campus.detail.collectAsState()
                 val task by PhoneTaskService.status.collectAsState()
+                LaunchedEffect(openedReminder) {
+                    openedReminder?.let {
+                        page = if (it == EncoTab.COURSE) Page.COURSE else Page.CAMPUS
+                        commandOpen = false
+                        openedReminder = null
+                    }
+                }
                 LaunchedEffect(openedScreenshot) {
                     if (openedScreenshot) {
                         page = Page.CHAT
@@ -217,6 +227,10 @@ class MainActivity : ComponentActivity() {
                             Page.SETTINGS -> {
                                 EncoSettingsPage(
                                     model = state.model,
+                                    notificationsAllowed = notificationsAllowed,
+                                    exactRemindersAllowed = exactRemindersAllowed,
+                                    onReminderNotifications = ::openNotificationSettings,
+                                    onExactReminders = ::openExactReminderSettings,
                                     onModels = {
                                         chat.clearSettingsNotice()
                                         settingsBack = Page.SETTINGS
@@ -491,6 +505,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun readLaunchIntent(intent: Intent) {
+        when (intent.action) {
+            CampusReminders.ACTION_OPEN_EVENT -> openedReminder = EncoTab.HOME
+            CampusReminders.ACTION_OPEN_COURSE -> openedReminder = EncoTab.COURSE
+        }
         if (activityResumed && intent.action == ACTION_SCREENSHOT) acceptScreenshot()
         val taskId = intent.getStringExtra(RESULT_TASK_ID) ?: return
         val current = PhoneTaskService.status.value
@@ -517,6 +535,18 @@ class MainActivity : ComponentActivity() {
     private fun refreshPermissionState() {
         overlayAllowed = Settings.canDrawOverlays(this)
         notificationsAllowed = getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+        exactRemindersAllowed = CampusReminders.canScheduleExactly(this)
+        lifecycleScope.launch { CampusReminders.refresh(this@MainActivity) }
+    }
+
+    private fun openExactReminderSettings() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        try {
+            startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.fromParts("package", packageName, null)))
+        } catch (error: ActivityNotFoundException) {
+            Log.w("enco.campus.reminders", "无法打开准时提醒设置", error)
+            Toast.makeText(this, R.string.campus_reminder_settings_unavailable, Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun grantPermissions() {

@@ -28,6 +28,10 @@ import xyz.her3.enco.ui.theme.LocalEncoColors
 @Composable
 internal fun EncoSettingsPage(
     model: String,
+    notificationsAllowed: Boolean,
+    exactRemindersAllowed: Boolean,
+    onReminderNotifications: () -> Unit,
+    onExactReminders: () -> Unit,
     onModels: () -> Unit,
     onPhone: () -> Unit,
 ) {
@@ -46,6 +50,23 @@ internal fun EncoSettingsPage(
                 symbol = ControlSymbol.PHONE,
                 onOpen = onPhone,
             )
+            SettingsEntry(
+                title = stringResource(R.string.campus_reminder_settings),
+                detail =
+                    stringResource(
+                        if (notificationsAllowed) R.string.campus_reminder_settings_hint else R.string.campus_reminder_enable,
+                    ),
+                symbol = ControlSymbol.CALENDAR,
+                onOpen = onReminderNotifications,
+            )
+            if (notificationsAllowed && !exactRemindersAllowed) {
+                SettingsEntry(
+                    title = stringResource(R.string.campus_reminder_exact),
+                    detail = stringResource(R.string.campus_reminder_exact_hint),
+                    symbol = ControlSymbol.SETTINGS,
+                    onOpen = onExactReminders,
+                )
+            }
         }
     }
 }

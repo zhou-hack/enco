@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import xyz.her3.enco.core.campus.CampusCard
 import xyz.her3.enco.core.campus.CampusCardChange
@@ -25,6 +26,7 @@ private val cardsKey = stringPreferencesKey("cards")
 private val periodsKey = stringPreferencesKey("course_periods")
 private val legacyPeriodsMigrated = booleanPreferencesKey("legacy_course_periods_migrated")
 private val twelfthPeriodMigrated = booleanPreferencesKey("twelfth_course_period_migrated")
+private val deliveredRemindersKey = stringPreferencesKey("delivered_reminders")
 
 private val Context.campusBoard by preferencesDataStore(
     name = "campus_board",
@@ -70,6 +72,16 @@ internal class CampusCardStore(
 
     val cards = store.data.map(::decodeCards)
     val periods = store.data.map(::decodePeriods)
+
+    suspend fun deliveredReminders(): Map<String, Long> =
+        store.data
+            .first()[deliveredRemindersKey]
+            ?.let { encoJson.decodeFromString<Map<String, Long>>(it) }
+            .orEmpty()
+
+    suspend fun recordDeliveredReminders(delivered: Map<String, Long>) {
+        store.edit { it[deliveredRemindersKey] = encoJson.encodeToString(delivered) }
+    }
 
     suspend fun savePeriods(periods: List<CoursePeriod>) {
         val validated = checkNotNull(validatedCoursePeriods(periods))
