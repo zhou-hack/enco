@@ -31,7 +31,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import xyz.her3.enco.R
 import xyz.her3.enco.campus.CampusCardStore
 import xyz.her3.enco.core.campus.CampusCard
-import xyz.her3.enco.core.campus.CampusCardChange
+import xyz.her3.enco.core.campus.CampusCardContent
 import xyz.her3.enco.core.campus.ScreenshotScheduleExtractor
 import xyz.her3.enco.core.campus.ScreenshotScheduleResult
 import xyz.her3.enco.device.ScreenCapture
@@ -242,18 +242,22 @@ class PhoneTaskOverlayService : Service() {
         if (!overlay.show(preview.copy(saving = true, failed = false))) return
         savingSchedule =
             scope.launch {
-                val saved =
+                val conflicts =
                     try {
-                        campusCards.apply(CampusCardChange.Create(card))
+                        campusCards.saveScreenshotSchedule(card)
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {
                         Log.w("enco.campus", "保存截图日程失败：${error.javaClass.simpleName}")
-                        false
+                        null
                     }
-                if (saved) {
+                if (conflicts != null) {
+                    val event = card.content as CampusCardContent.CalendarEvent
+                    val hasWarning = conflicts.isNotEmpty() || card.time == null || event.endTime == null
+                    if (hasWarning && overlay.isVisible && overlay.show(ScreenshotScheduleState.Saved(card, conflicts))) return@launch
                     overlay.close()
-                    Toast.makeText(this@PhoneTaskOverlayService, R.string.screenshot_schedule_saved, Toast.LENGTH_SHORT).show()
+                    val message = if (hasWarning) R.string.screenshot_schedule_saved_warning else R.string.screenshot_schedule_saved
+                    Toast.makeText(this@PhoneTaskOverlayService, message, Toast.LENGTH_SHORT).show()
                 } else if (overlay.state != null) {
                     overlay.show(preview.copy(failed = true))
                 }

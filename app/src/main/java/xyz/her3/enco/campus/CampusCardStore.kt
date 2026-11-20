@@ -12,7 +12,9 @@ import kotlinx.coroutines.flow.map
 import xyz.her3.enco.core.campus.CampusCard
 import xyz.her3.enco.core.campus.CampusCardChange
 import xyz.her3.enco.core.campus.CampusCardContent
+import xyz.her3.enco.core.campus.CampusScheduleConflict
 import xyz.her3.enco.core.campus.CoursePeriod
+import xyz.her3.enco.core.campus.campusScheduleConflicts
 import xyz.her3.enco.core.campus.coursePeriodsWithRows
 import xyz.her3.enco.core.campus.migrateLegacyCourseCards
 import xyz.her3.enco.core.campus.newCourseCards
@@ -122,16 +124,25 @@ internal class CampusCardStore(
     suspend fun apply(
         change: CampusCardChange,
         expectedPeriods: List<CoursePeriod>? = null,
-    ): Boolean {
-        var applied = false
+    ): Boolean = writeChange(change, expectedPeriods) != null
+
+    suspend fun saveScreenshotSchedule(card: CampusCard): List<CampusScheduleConflict>? =
+        writeChange(CampusCardChange.Create(card), expectedPeriods = null)?.let { campusScheduleConflicts(card, it) }
+
+    private suspend fun writeChange(
+        change: CampusCardChange,
+        expectedPeriods: List<CoursePeriod>?,
+    ): List<CampusCard>? {
+        var written: List<CampusCard>? = null
         store.edit { preferences ->
             val current = decodePeriods(preferences)
             if (expectedPeriods != null && expectedPeriods != current) return@edit
             val next = change.applyTo(decodeCards(preferences)) ?: return@edit
-            preferences[cardsKey] = encoJson.encodeToString(next.map { it.withCourseTimes(current) })
-            applied = true
+            val retimed = next.map { it.withCourseTimes(current) }
+            preferences[cardsKey] = encoJson.encodeToString(retimed)
+            written = retimed
         }
-        return applied
+        return written
     }
 
     private fun decodePeriods(preferences: Preferences): List<CoursePeriod> = storedCoursePeriods(decodeSavedPeriods(preferences))
