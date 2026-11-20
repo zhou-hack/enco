@@ -8,10 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -22,11 +19,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -36,8 +30,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import xyz.her3.enco.R
-import xyz.her3.enco.core.campus.CampusCard
-import xyz.her3.enco.core.campus.CampusCardContent
 import xyz.her3.enco.core.campus.CoursePeriod
 import xyz.her3.enco.core.campus.CoursePeriodRef
 import xyz.her3.enco.core.campus.CoursePeriodSpan
@@ -167,94 +159,6 @@ private fun PeriodField(
             }
         },
     )
-}
-
-@Composable
-internal fun CourseImportDialog(
-    preview: CourseImportPreview,
-    saving: Boolean,
-    error: Boolean,
-    onSelect: (String, Boolean) -> Unit,
-    onClose: () -> Unit,
-    onConfirm: () -> Unit,
-) {
-    val colors = LocalEncoColors.current
-    val days = stringArrayResource(R.array.campus_days)
-    val courses =
-        remember(preview.courses) {
-            preview.courses
-                .mapNotNull { card -> (card.content as? CampusCardContent.Course)?.let { card to it } }
-                .sortedWith(compareBy<Pair<CampusCard, CampusCardContent.Course>> { it.second.weekday }.thenBy { it.second.start })
-        }
-    ScheduleDialog({ if (!saving) onClose() }) {
-        EncoText(stringResource(R.string.schedule_import_preview), size = 21.sp, weight = FontWeight.Bold)
-        if (preview.periodCount > 0 || preview.noonCount > 0) {
-            val summary =
-                when {
-                    preview.periodCount == 0 -> {
-                        stringResource(R.string.schedule_import_detected_noon, preview.noonCount)
-                    }
-
-                    preview.noonCount > 0 -> {
-                        stringResource(
-                            R.string.schedule_import_detected_with_noon,
-                            preview.periodCount,
-                            preview.noonCount,
-                        )
-                    }
-
-                    else -> {
-                        stringResource(R.string.schedule_import_detected, preview.periodCount)
-                    }
-                }
-            EncoText(summary, color = colors.accent, size = 13.sp)
-        }
-        if (preview.newPeriods > 0) {
-            EncoText(stringResource(R.string.schedule_import_new_periods, preview.newPeriods), size = 12.sp, color = colors.muted)
-        }
-        EncoText(stringResource(R.string.schedule_import_selected, preview.selected.size, courses.size), color = colors.muted, size = 13.sp)
-        if (preview.unreadable > 0) {
-            EncoText(stringResource(R.string.schedule_import_unreadable, preview.unreadable), color = colors.warning, size = 12.sp)
-        }
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 348.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(courses, key = { it.first.id }) { (card, course) ->
-                val selected = card.id in preview.selected
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(colors.inset)
-                        .toggleable(selected, !saving, Role.Checkbox) { onSelect(card.id, it) }
-                        .padding(10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier.size(21.dp).background(if (selected) colors.accent else colors.panel, RoundedCornerShape(5.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (selected) ControlIcon(ControlSymbol.CHECK, Modifier.size(14.dp), colors.onAccent)
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        EncoText(card.title, size = 14.sp, weight = FontWeight.SemiBold)
-                        EncoText(
-                            courseScheduleLabel(course, days[course.weekday - 1]),
-                            size = 12.sp,
-                            color = colors.accent,
-                        )
-                        if (course.room.isNotBlank()) EncoText(course.room, size = 12.sp, color = colors.muted)
-                        if (card.detail.isNotBlank()) EncoText(card.detail, size = 12.sp, color = colors.muted)
-                    }
-                }
-            }
-        }
-        if (error) EncoText(stringResource(R.string.schedule_import_save_failed), color = colors.error, size = 12.sp)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            ScheduleAction(R.string.schedule_cancel, !saving, onClose)
-            val label = if (preview.selected.isEmpty()) R.string.schedule_import_confirm_periods else R.string.schedule_import_confirm
-            ScheduleAction(label, preview.canConfirm && !saving, onConfirm)
-        }
-    }
 }
 
 @Composable

@@ -1,10 +1,12 @@
 package xyz.her3.enco.ui.campus
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -47,8 +50,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,6 +66,7 @@ import xyz.her3.enco.core.campus.CampusCardContent
 import xyz.her3.enco.core.campus.CourseGridBlock
 import xyz.her3.enco.core.campus.CoursePeriodRef
 import xyz.her3.enco.core.campus.WeeklyCourseGrid
+import xyz.her3.enco.core.campus.coursePeriodsWithRows
 import xyz.her3.enco.core.campus.weeklyCourseGrid
 import xyz.her3.enco.ui.ControlIcon
 import xyz.her3.enco.ui.ControlSymbol
@@ -93,8 +99,22 @@ internal fun CourseScheduleScreen(
         rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
             if (uri != null) editor.analyze(uri)
         }
-    val grid = remember(schedule.periods, state.cards) { weeklyCourseGrid(schedule.periods, state.cards) }
+    val preview = schedule.preview
+    val previewCourses = preview?.courses.orEmpty()
+    val previewIds = remember(previewCourses) { previewCourses.map(CampusCard::id).toSet() }
+    val grid =
+        remember(schedule.periods, state.cards, previewCourses, preview?.periodCount, preview?.noonCount) {
+            if (preview == null) {
+                weeklyCourseGrid(schedule.periods, state.cards)
+            } else {
+                val periods = coursePeriodsWithRows(schedule.periods, preview.periodCount, preview.noonCount)
+                weeklyCourseGrid(periods, state.cards + previewCourses)
+            }
+        }
     val notice = schedule.notice
+    BackHandler(enabled = showDialogs && preview != null && !editing) {
+        if (!schedule.savingCourses) editor.cancelImport()
+    }
     EncoContentPage(
         horizontalPadding = 12.dp,
         footer = { CampusComposer(state, editing, onCloseInput, onText, onUndo, course = true) },
@@ -105,7 +125,7 @@ internal fun CourseScheduleScreen(
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             EncoText(stringResource(R.string.enco_tab_course), Modifier.weight(1f), size = 30.sp, weight = FontWeight.Bold)
-            ChatIconButton(ControlSymbol.EDIT, R.string.schedule_periods_edit, enabled = schedule.periodsReady && !schedule.analyzing) {
+            ChatIconButton(ControlSymbol.EDIT, R.string.schedule_periods_edit, enabled = schedule.canImport) {
                 editingPeriods = true
             }
             ChatIconButton(ControlSymbol.PLUS, R.string.campus_course_add, enabled = state.canWrite, onClick = onOpenInput)
@@ -134,7 +154,7 @@ internal fun CourseScheduleScreen(
                 Modifier.padding(bottom = 8.dp),
                 color = colors.positive,
             )
-        } else if (notice != null) {
+        } else if (notice != null && preview == null) {
             EncoText(
                 stringResource(notice),
                 Modifier.padding(bottom = 8.dp),
@@ -156,11 +176,24 @@ internal fun CourseScheduleScreen(
             grid,
             canEdit =
                 state.canWrite && schedule.periodsReady && !editing && !schedule.analyzing && !schedule.savingCourses &&
-                    !schedule.savingPeriods,
+                    !schedule.savingPeriods && preview == null,
+            previewIds = previewIds,
+            selected = preview?.selected,
+            saving = schedule.savingCourses,
+            onSelectCourse = editor::selectCourse,
             onOpenCard = onOpenCard,
             onMoveCourse = onMoveCourse,
             onDeleteCourse = onDeleteCourse,
         )
+        if (preview != null) {
+            CourseImportBar(
+                preview,
+                schedule.savingCourses,
+                notice == R.string.schedule_import_save_failed,
+                editor::cancelImport,
+                editor::confirmImport,
+            )
+        }
     }
     if (showDialogs && editingPeriods) {
         CoursePeriodsDialog(
@@ -172,15 +205,52 @@ internal fun CourseScheduleScreen(
             onSave = { editor.savePeriods(it) { editingPeriods = false } },
         )
     }
-    schedule.preview?.takeIf { showDialogs }?.let {
-        CourseImportDialog(
-            preview = it,
-            saving = schedule.savingCourses,
-            error = notice == R.string.schedule_import_save_failed,
-            onSelect = editor::selectCourse,
-            onClose = editor::cancelImport,
-            onConfirm = editor::confirmImport,
-        )
+}
+
+@Composable
+private fun CourseImportBar(
+    preview: CourseImportPreview,
+    saving: Boolean,
+    error: Boolean,
+    onCancel: () -> Unit,
+    onSave: () -> Unit,
+) {
+    val colors = LocalEncoColors.current
+    val label =
+        when {
+            saving -> stringResource(R.string.schedule_import_saving)
+            preview.courses.isEmpty() -> stringResource(R.string.schedule_import_pending_periods, preview.newPeriods)
+            else -> stringResource(R.string.schedule_import_pending_courses, preview.selected.size)
+        }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+            .background(colors.panel, RoundedCornerShape(17.dp))
+            .padding(horizontal = 10.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            EncoText(
+                label,
+                Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                size = 13.sp,
+                weight = FontWeight.SemiBold,
+            )
+            ScheduleAction(R.string.schedule_cancel, !saving, onCancel)
+            ScheduleAction(R.string.schedule_save, preview.canConfirm && !saving, onSave)
+        }
+        if (error || preview.unreadable > 0) {
+            EncoText(
+                if (error) {
+                    stringResource(R.string.schedule_import_save_failed)
+                } else {
+                    stringResource(R.string.schedule_import_unreadable, preview.unreadable)
+                },
+                Modifier.padding(bottom = 8.dp),
+                size = 12.sp,
+                color = if (error) colors.error else colors.warning,
+            )
+        }
     }
 }
 
@@ -189,6 +259,10 @@ private fun WeekGrid(
     modifier: Modifier,
     grid: WeeklyCourseGrid,
     canEdit: Boolean,
+    previewIds: Set<String>,
+    selected: Set<String>?,
+    saving: Boolean,
+    onSelectCourse: (String, Boolean) -> Unit,
     onOpenCard: (CampusCard) -> Unit,
     onMoveCourse: (CampusCard, Int, CoursePeriodRef?) -> Unit,
     onDeleteCourse: (CampusCard) -> Unit,
@@ -227,10 +301,18 @@ private fun WeekGrid(
         ) {
             val columnWidth = (maxWidth - timeWidth) / 7
             val rowHeight = (maxHeight / grid.height).coerceIn(38.dp * fontScale, 65.dp * fontScale)
-            val scroll = rememberScrollState()
+            val savedScroll = rememberScrollState()
             val timeWidthPx = with(density) { timeWidth.toPx() }
             val columnWidthPx = with(density) { columnWidth.toPx() }
             val rowHeightPx = with(density) { rowHeight.toPx() }
+            val scroll =
+                if (selected == null) {
+                    savedScroll
+                } else {
+                    val firstPending =
+                        remember(grid, previewIds) { grid.blocks.filter { it.card.id in previewIds }.minOfOrNull { it.offset } }
+                    rememberScrollState(initial = (rowHeightPx * (firstPending ?: 0f)).roundToInt())
+                }
             val viewportHeight = constraints.maxHeight
             val viewportWidth = constraints.maxWidth
             Box(
@@ -331,6 +413,10 @@ private fun WeekGrid(
                         showRoom = blockHeight >= 52.dp * fontScale && block.lanes == 1,
                         titleLines = if (blockHeight >= 34.dp * fontScale) 2 else 1,
                         dragGesture = gesture,
+                        browsing = selected == null,
+                        pendingSelection = selected?.contains(block.card.id)?.takeIf { block.card.id in previewIds },
+                        saving = saving,
+                        onSelect = { onSelectCourse(block.card.id, it) },
                         onOpen = { if (drag == null) onOpenCard(block.card) },
                     )
                 }
@@ -397,6 +483,10 @@ private fun CourseBlock(
     showRoom: Boolean,
     titleLines: Int,
     dragGesture: Modifier,
+    browsing: Boolean,
+    pendingSelection: Boolean?,
+    saving: Boolean,
+    onSelect: (Boolean) -> Unit,
     onOpen: () -> Unit,
 ) {
     val colors = LocalEncoColors.current
@@ -412,12 +502,21 @@ private fun CourseBlock(
     val (surface, foreground) = palette[Math.floorMod(block.card.title.hashCode(), palette.size)]
     val course = block.card.content as CampusCardContent.Course
     val description = stringResource(R.string.schedule_course_description, block.card.title, courseScheduleLabel(course, day), course.room)
+    val shape = RoundedCornerShape(6.dp)
+    val interaction =
+        if (pendingSelection == null) {
+            Modifier.clickable(enabled = browsing, role = Role.Button, onClick = onOpen).then(dragGesture)
+        } else {
+            Modifier
+                .border(1.dp, colors.accent, shape)
+                .toggleable(value = pendingSelection, enabled = !saving, role = Role.Checkbox, onValueChange = onSelect)
+        }
     Column(
         modifier
-            .clip(RoundedCornerShape(6.dp))
+            .alpha(if (pendingSelection == false) .4f else 1f)
+            .clip(shape)
             .background(surface)
-            .clickable(role = Role.Button, onClick = onOpen)
-            .then(dragGesture)
+            .then(interaction)
             .semantics { contentDescription = description }
             .padding(horizontal = 3.dp, vertical = 3.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
