@@ -8,6 +8,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import xyz.her3.enco.core.api.LlmClient
 import xyz.her3.enco.core.api.LlmMessage
+import xyz.her3.enco.core.api.LlmPart
 import xyz.her3.enco.core.api.LlmRole
 import xyz.her3.enco.core.api.Observation
 import xyz.her3.enco.core.guard.SettingsGuard
@@ -61,6 +62,11 @@ internal fun isSettingsEvidence(label: String): Boolean = SettingsGuard.isPageTi
 internal suspend fun LlmClient.agentReply(
     system: String,
     input: String,
+): String? = agentReply(system, listOf(LlmPart.Text(input)))
+
+internal suspend fun LlmClient.agentReply(
+    system: String,
+    input: List<LlmPart>,
 ): String? {
     val reply = StringBuilder()
     return try {

@@ -10,6 +10,8 @@
 | [Shizuku API 与 Provider](https://github.com/RikkaApps/Shizuku-API) | Shizuku 授权及绑定助手进程 | MIT |
 | [AndroidHiddenApiBypass](https://github.com/LSPosed/AndroidHiddenApiBypass) | 助手进程初始化隐藏 API 访问 | Apache-2.0 |
 | [OkHttp 与 OkHttp SSE](https://github.com/square/okhttp) | 连接用户配置的模型服务，接收流式回复 | Apache-2.0 |
+| [HtmlCleaner](https://htmlcleaner.sourceforge.net/license.php) | 从分享的网页和 HTML 提取正文 | BSD-3-Clause |
+| [PdfBox-Android](https://github.com/TomRoush/PdfBox-Android) | 提取分享 PDF 的文字 | Apache-2.0 |
 | [kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization) | 模型请求与响应的 JSON | Apache-2.0 |
 | [AndroidX DataStore 与 Lifecycle](https://github.com/androidx/androidx) | 模型设置和聊天界面状态 | Apache-2.0 |
 
@@ -26,3 +28,39 @@
 | [MockWebServer](https://github.com/square/okhttp) | 模拟模型服务的 HTTP 和 SSE 响应 | Apache-2.0 |
 
 直接依赖及构建工具的版本见 [Version Catalog](../gradle/libs.versions.toml) 和 [Wrapper 配置](../gradle/wrapper/gradle-wrapper.properties)。
+
+### HtmlCleaner
+
+```text
+Copyright (c) 2006-2014, The HtmlCleaner Project
+    All rights reserved.
+
+    Redistribution and use of this software in source and binary forms,
+    with or without modification, are permitted provided that the following
+    conditions are met:
+
+ * Redistributions of source code must retain the above
+      copyright notice, this list of conditions and the
+      following disclaimer.
+
+ * Redistributions in binary form must reproduce the above
+      copyright notice, this list of conditions and the
+      following disclaimer in the documentation and/or other
+      materials provided with the distribution.
+
+ * The name of HtmlCleaner may not be used to endorse or promote
+      products derived from this software without specific prior
+      written permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+    AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+    IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+    ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+    LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+    CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+    SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+    INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+    CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+    ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+    POSSIBILITY OF SUCH DAMAGE.
+```

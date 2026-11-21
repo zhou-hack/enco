@@ -9,32 +9,19 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,13 +29,13 @@ import xyz.her3.enco.R
 import xyz.her3.enco.core.campus.CampusCard
 import xyz.her3.enco.core.campus.CampusCardContent
 import xyz.her3.enco.core.campus.CampusScheduleConflict
-import xyz.her3.enco.ui.ControlIcon
 import xyz.her3.enco.ui.ControlSymbol
+import xyz.her3.enco.ui.PreviewAction
+import xyz.her3.enco.ui.PreviewPanel
 import xyz.her3.enco.ui.campus.campusEventTime
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.EncoTheme
 import xyz.her3.enco.ui.theme.LocalEncoColors
-import xyz.her3.enco.ui.theme.floatingSurface
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
@@ -190,18 +177,7 @@ private fun ScreenshotSchedulePanel(
     val colors = LocalEncoColors.current
     val draft = state as? ScreenshotScheduleState.Preview
     val saving = draft?.saving == true
-    Column(
-        modifier
-            .floatingSurface(RoundedCornerShape(22.dp))
-            .verticalScroll(rememberScrollState())
-            .semantics { liveRegion = LiveRegionMode.Polite }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ControlIcon(ControlSymbol.CALENDAR, Modifier.size(17.dp), colors.accent)
-            EncoText(stringResource(R.string.screenshot_schedule_title), size = 14.sp, weight = FontWeight.SemiBold, color = colors.accent)
-        }
+    PreviewPanel(R.string.screenshot_schedule_title, ControlSymbol.CALENDAR, modifier) {
         when (state) {
             ScreenshotScheduleState.Loading -> {
                 EncoText(stringResource(R.string.screenshot_schedule_working))
@@ -276,27 +252,5 @@ private fun ScreenshotSchedulePanel(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun PreviewAction(
-    label: Int,
-    enabled: Boolean,
-    primary: Boolean = false,
-    onClick: () -> Unit,
-) {
-    val colors = LocalEncoColors.current
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (primary && enabled) colors.accent else colors.inset)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .heightIn(min = 44.dp)
-            .padding(horizontal = 14.dp, vertical = 4.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        val color = if (primary && enabled) colors.onAccent else colors.text
-        EncoText(stringResource(label), color = color, size = 13.sp, weight = FontWeight.SemiBold)
     }
 }

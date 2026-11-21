@@ -108,6 +108,8 @@ AGP 9 起默认开启内置 Kotlin，AI 很容易按旧教程写错，务必注�
 |---|---|---|---|
 | `com.squareup.okhttp3:okhttp` | 5.5.1 | 调用模型的 HTTP 客户端 | Apache-2.0 |
 | `com.squareup.okhttp3:okhttp-sse` | 5.5.1 | 流式输出（SSE） | Apache-2.0 |
+| `net.sourceforge.htmlcleaner:htmlcleaner` | 2.29 | 解析分享网页和 HTML 文字，提取正文 | BSD-3-Clause |
+| `com.tom-roush:pdfbox-android` | 2.0.27.0 | 提取共享 PDF 的文字 | Apache-2.0 |
 | `org.jetbrains.kotlinx:kotlinx-serialization-json` | 1.13.0 | 请求与响应的 JSON | Apache-2.0 |
 | `androidx.room:room-runtime`、`room-ktx` | 2.8.5 | 记忆、技能、会话、校园数据，含 FTS4 全文检索 | Apache-2.0 |
 | `androidx.room:room-compiler` | 2.8.5 | 用 **`ksp(...)`** 声明，不是 kapt | Apache-2.0 |

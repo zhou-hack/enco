@@ -46,6 +46,10 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
     implementation(libs.okhttp.sse)
+    implementation(libs.htmlcleaner) {
+        exclude(group = "org.jdom", module = "jdom2")
+    }
+    implementation(libs.pdfbox.android)
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
     implementation(libs.hiddenapibypass)
