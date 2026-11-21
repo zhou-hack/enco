@@ -63,7 +63,6 @@ import xyz.her3.enco.device.service.PhoneTaskService
 import xyz.her3.enco.device.service.needsInstalledAppPermission
 import xyz.her3.enco.device.shizuku.ShizukuConnection
 import xyz.her3.enco.device.shizuku.ShizukuStatus
-import xyz.her3.enco.ui.campus.CAMPUS_COMMAND_LIMIT
 import xyz.her3.enco.ui.campus.CampusBoardScreen
 import xyz.her3.enco.ui.campus.CampusBoardViewModel
 import xyz.her3.enco.ui.campus.CampusCardDetailScreen
@@ -208,12 +207,13 @@ class MainActivity : ComponentActivity() {
                                 return@start false
                             }
                             val source = page
-                            val chatId = state.chatId
+                            val chatId = chat.state.value.chatId
                             voiceInput.start(
-                                onTranscript = transcript@{ text ->
+                                onTranscript = transcript@{ text, ready ->
                                     if (page != source || chat.state.value.chatId != chatId) return@transcript
                                     when (source) {
                                         Page.CHAT -> {
+                                            if (ready && chat.sendVoice(text)) return@transcript
                                             chat.editDraft(
                                                 chat.state.value.draft
                                                     .appendTranscript(text),
@@ -221,14 +221,23 @@ class MainActivity : ComponentActivity() {
                                         }
 
                                         Page.COURSE -> {
-                                            courseDraft = courseDraft.appendTranscript(text).take(CAMPUS_COMMAND_LIMIT)
+                                            if (ready && campus.state.value.canWrite) {
+                                                campus.submit("课表：$text")
+                                                return@transcript
+                                            }
+                                            courseDraft = courseDraft.appendTranscript(text)
                                         }
 
                                         else -> {
-                                            campusDraft = campusDraft.appendTranscript(text).take(CAMPUS_COMMAND_LIMIT)
                                             page = Page.CAMPUS
+                                            if (ready && campus.state.value.canWrite) {
+                                                campus.submit(text)
+                                                return@transcript
+                                            }
+                                            campusDraft = campusDraft.appendTranscript(text)
                                         }
                                     }
+                                    showVoiceNotice(if (ready) R.string.voice_send_deferred else R.string.voice_needs_review)
                                 },
                                 onNotice = ::showVoiceNotice,
                             )

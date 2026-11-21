@@ -164,6 +164,18 @@ internal class ChatViewModel(
         if (!state.value.generating) mutableState.update { it.copy(screenshot = null) }
     }
 
+    fun sendVoice(text: String): Boolean {
+        val current = state.value
+        if (config == null || current.loading || current.generating || current.phoneTurn ||
+            current.draft.isNotBlank() || current.screenshot != null || text.isBlank()
+        ) {
+            return false
+        }
+        editDraft(text)
+        send()
+        return true
+    }
+
     fun send() {
         val model = config ?: return
         val current = state.value

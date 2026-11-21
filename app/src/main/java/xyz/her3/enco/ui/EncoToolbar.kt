@@ -215,6 +215,7 @@ internal fun EncoVoiceButton(
                 VoiceInputPhase.IDLE -> R.string.campus_open_voice
                 VoiceInputPhase.RECORDING -> R.string.voice_finish_recording
                 VoiceInputPhase.TRANSCRIBING -> R.string.voice_cancel_transcription
+                VoiceInputPhase.CALIBRATING -> R.string.voice_cancel_calibration
             },
         )
     val holdLabel = stringResource(R.string.voice_hold_to_record)
@@ -228,7 +229,7 @@ internal fun EncoVoiceButton(
                 onEnd(true)
             }
 
-            VoiceInputPhase.TRANSCRIBING -> {
+            VoiceInputPhase.TRANSCRIBING, VoiceInputPhase.CALIBRATING -> {
                 onEnd(false)
             }
         }
@@ -247,6 +248,7 @@ internal fun EncoVoiceButton(
             VoiceInputPhase.IDLE -> R.string.enco_tab_voice
             VoiceInputPhase.RECORDING -> R.string.voice_recording
             VoiceInputPhase.TRANSCRIBING -> R.string.voice_transcribing
+            VoiceInputPhase.CALIBRATING -> R.string.voice_calibrating
         }
     NavigationItem(
         title = status,
