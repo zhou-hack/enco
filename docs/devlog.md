@@ -609,3 +609,10 @@
 - **设计依据** 参考 [Apple Design Skill](https://github.com/dickwu/apple-design-skill) 的层级与配色流程，以及 [Apple 无障碍指南](https://developer.apple.com/design/human-interface-guidelines/accessibility) 的颜色与文字对比建议。卡片用途通过标题、图标和状态文字辅助表达。
 - **验证** 独立暂存版通过 Spotless、Debug 构建、Lint 和 132 项 JVM 单测。按色值计算，卡面及内部浅底的文字对比度最低为浅色 4.55:1、深色 4.82:1。Android 15 真机在两种外观核对全部六种色面与分区，并完成一次清单勾选。测试后恢复原看板数据和系统外观。
 - **AI 工具** Codex 阅读指定设计指南，编写配色与 Compose 样式，计算对比度，并通过 ADB 与截屏做真机核对。
+
+### 深色底部导航栏
+
+- **完成** 在纯黑背景上放置 `#1F1F1F` 圆角悬浮栏。主页、课表、语音、聊天和设置使用同一套 22 dp 线形图标与等宽触控区。语音居中，录音和转写用同尺寸图标、状态文字和灰阶反馈。
+- **安全区** 通过 Compose Insets 衡量系统导航安全区。竖屏把黑底延伸到系统手势或三键区域，横屏避让侧边系统导航。键盘收放继续使用系统动画进度。参考 [Android 系统栏指南](https://developer.android.com/develop/ui/compose/system/system-bars)。
+- **验证** 独立暂存版通过 Spotless、Debug 构建、Lint 和 132 项 JVM 单测。Android 15 真机确认浅色和深色外观均为同一深灰底栏，五个入口等宽同高。验收了页面切换、键盘返回、模拟转写回填、竖屏手势及三键安全区，以及横屏右侧原生三键布局。测试后恢复原数据、设置与屏幕方向。
+- **AI 工具** Codex 调整 Compose 导航样式与系统 Insets，使用 ADB 和截图取样验证布局。

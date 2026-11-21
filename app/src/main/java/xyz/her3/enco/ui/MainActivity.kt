@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.stringResource
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
@@ -99,6 +100,7 @@ class MainActivity : ComponentActivity() {
         readLaunchIntent(intent)
         ScreenshotAccessibilityRecovery.start(this)
         enableEdgeToEdge()
+        val systemBars = WindowCompat.getInsetsController(window, window.decorView)
         setContent {
             EncoTheme {
                 var page by rememberSaveable { mutableStateOf(Page.CAMPUS) }
@@ -241,6 +243,10 @@ class MainActivity : ComponentActivity() {
                     pageHandlesIme = page == Page.CAMPUS || page == Page.COURSE,
                     onTab = openTab,
                     voiceButton = voiceButton,
+                    onSystemNavigationAppearance = { dark, coveredByApp ->
+                        systemBars.isAppearanceLightNavigationBars = !dark
+                        window.isNavigationBarContrastEnforced = !coveredByApp
+                    },
                 ) {
                     RetainedPages(page, pageStates) { screen, visible ->
                         when (screen) {
