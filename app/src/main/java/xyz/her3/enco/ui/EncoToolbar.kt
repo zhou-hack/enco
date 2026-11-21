@@ -50,7 +50,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -72,12 +71,8 @@ import androidx.compose.ui.unit.sp
 import xyz.her3.enco.R
 import xyz.her3.enco.ui.theme.EncoBackdrop
 import xyz.her3.enco.ui.theme.EncoText
+import xyz.her3.enco.ui.theme.LocalEncoColors
 
-private val NavigationSurface = Color(0xFF1F1F1F)
-private val NavigationMuted = Color(0xFFA6A6A6)
-private val NavigationDisabled = Color(0xFF757575)
-private val NavigationSelection = Color(0xFF292929)
-private val NavigationPressed = Color(0xFF343434)
 private val NavigationItemShape = RoundedCornerShape(15.dp)
 
 internal enum class EncoTab(
@@ -118,17 +113,18 @@ internal fun EncoShell(
         }
     val showNavigation = active != null && !keyboardTargetVisible
     val systemDark = isSystemInDarkTheme()
+    val navigationColors = LocalEncoColors.current.navigation
     val systemNavigationOnSide by
         remember(navigationInsets, density, layoutDirection) {
             derivedStateOf {
                 navigationInsets.getLeft(density, layoutDirection) > 0 || navigationInsets.getRight(density, layoutDirection) > 0
             }
         }
-    // 横屏时 Android 可能把三键导航移到侧边，底部黑色背景只接管底边的系统栏。
+    // 横屏时 Android 可能把三键导航移到侧边，底部背景只覆盖底边的系统栏。
     val coversSystemNavigation = showNavigation && !systemNavigationOnSide
     val applyNavigationAppearance by rememberUpdatedState(onSystemNavigationAppearance)
     LaunchedEffect(coversSystemNavigation, systemDark) {
-        applyNavigationAppearance(coversSystemNavigation || systemDark, coversSystemNavigation)
+        applyNavigationAppearance(systemDark, coversSystemNavigation)
     }
     EncoBackdrop {
         Layout(
@@ -152,7 +148,7 @@ internal fun EncoShell(
                                     val covered = (ime.getBottom(this) - bottom).coerceIn(0, start) / start.toFloat()
                                     alpha = 1f - covered
                                     translationY = 12.dp.toPx() * covered
-                                }.background(Color.Black)
+                                }.background(navigationColors.backdrop)
                                 .windowInsetsPadding(systemInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -183,13 +179,14 @@ private fun EncoToolbar(
     onTab: (EncoTab) -> Unit,
     voiceButton: @Composable (Boolean) -> Unit,
 ) {
+    val colors = LocalEncoColors.current.navigation
     BoxWithConstraints(Modifier.widthIn(max = 468.dp).fillMaxWidth()) {
         val margin = if (maxWidth < 300.dp) 8.dp else 16.dp
         Row(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = margin, vertical = 6.dp)
-                .background(NavigationSurface, RoundedCornerShape(24.dp))
+                .background(colors.surface, RoundedCornerShape(24.dp))
                 .selectableGroup()
                 .padding(horizontal = 4.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -346,18 +343,19 @@ private fun NavigationItem(
     enabled: Boolean,
     modifier: Modifier,
 ) {
+    val colors = LocalEncoColors.current.navigation
     val foreground =
         when {
-            !enabled -> NavigationDisabled
-            highlighted || pressedOrFocused -> Color.White
-            else -> NavigationMuted
+            !enabled -> colors.disabledContent
+            highlighted || pressedOrFocused -> colors.selectedContent
+            else -> colors.mutedContent
         }
     val background by
         animateColorAsState(
             when {
-                enabled && pressedOrFocused -> NavigationPressed
-                highlighted -> NavigationSelection
-                else -> NavigationSurface
+                enabled && pressedOrFocused -> colors.pressed
+                highlighted -> colors.selected
+                else -> colors.surface
             },
             animationSpec = tween(120),
             label = "navigationBackground",

@@ -26,6 +26,16 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+internal data class EncoNavigationColors(
+    val backdrop: Color,
+    val surface: Color,
+    val selectedContent: Color,
+    val mutedContent: Color,
+    val disabledContent: Color,
+    val selected: Color,
+    val pressed: Color,
+)
+
 internal data class EncoColors(
     val backdrop: Color,
     val glow: Color,
@@ -42,6 +52,7 @@ internal data class EncoColors(
     val positiveTint: Color,
     val warning: Color,
     val error: Color,
+    val navigation: EncoNavigationColors,
 )
 
 private val Light =
@@ -61,6 +72,16 @@ private val Light =
         positiveTint = Color(0xFFE0F1E9),
         warning = Color(0xFF8A5A16),
         error = Color(0xFFA23542),
+        navigation =
+            EncoNavigationColors(
+                backdrop = Color(0xFFF0F1F3),
+                surface = Color.White,
+                selectedContent = Color(0xFF202124),
+                mutedContent = Color(0xFF62666D),
+                disabledContent = Color(0xFF8A8D94),
+                selected = Color(0xFFEBEDF0),
+                pressed = Color(0xFFDFE2E6),
+            ),
     )
 
 private val Dark =
@@ -80,6 +101,16 @@ private val Dark =
         positiveTint = Color(0xFF253E38),
         warning = Color(0xFFFFD08A),
         error = Color(0xFFFFACB3),
+        navigation =
+            EncoNavigationColors(
+                backdrop = Color.Black,
+                surface = Color(0xFF1F1F1F),
+                selectedContent = Color.White,
+                mutedContent = Color(0xFFA6A6A6),
+                disabledContent = Color(0xFF757575),
+                selected = Color(0xFF292929),
+                pressed = Color(0xFF343434),
+            ),
     )
 
 internal val LocalEncoColors = staticCompositionLocalOf { Light }
