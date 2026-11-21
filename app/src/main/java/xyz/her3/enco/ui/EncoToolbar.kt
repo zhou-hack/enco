@@ -84,10 +84,6 @@ internal fun EncoShell(
     active: EncoTab?,
     pageHandlesIme: Boolean,
     onTab: (EncoTab) -> Unit,
-    onKeyboard: () -> Unit,
-    voicePhase: VoiceInputPhase,
-    onVoiceStart: () -> Boolean,
-    onVoiceEnd: (Boolean) -> Unit,
     content: @Composable () -> Unit,
 ) {
     val ime = WindowInsets.ime
@@ -126,10 +122,6 @@ internal fun EncoShell(
                         active = active,
                         enabled = !keyboardVisible,
                         onTab = onTab,
-                        onKeyboard = onKeyboard,
-                        voicePhase = voicePhase,
-                        onVoiceStart = onVoiceStart,
-                        onVoiceEnd = onVoiceEnd,
                     )
                 }
             },
@@ -155,28 +147,8 @@ private fun EncoToolbar(
     active: EncoTab,
     enabled: Boolean,
     onTab: (EncoTab) -> Unit,
-    onKeyboard: () -> Unit,
-    voicePhase: VoiceInputPhase,
-    onVoiceStart: () -> Boolean,
-    onVoiceEnd: (Boolean) -> Unit,
 ) {
     val colors = LocalEncoColors.current
-    val recording = voicePhase == VoiceInputPhase.RECORDING
-    val voiceLabel =
-        stringResource(
-            when (voicePhase) {
-                VoiceInputPhase.IDLE -> R.string.enco_tab_voice
-                VoiceInputPhase.RECORDING -> R.string.voice_recording
-                VoiceInputPhase.TRANSCRIBING -> R.string.voice_transcribing
-            },
-        )
-    val clickLabel =
-        stringResource(if (recording) R.string.voice_finish_recording else R.string.campus_open_keyboard)
-    val onClick = { if (recording) onVoiceEnd(true) else onKeyboard() }
-    val currentClick by rememberUpdatedState(onClick)
-    val currentVoiceStart by rememberUpdatedState(onVoiceStart)
-    val currentVoiceEnd by rememberUpdatedState(onVoiceEnd)
-    val haptics = LocalHapticFeedback.current
     val shape = RoundedCornerShape(24.dp)
     Row(
         modifier
@@ -192,64 +164,101 @@ private fun EncoToolbar(
     ) {
         ToolbarTab(Modifier.weight(1f), EncoTab.HOME, active, enabled, onTab)
         ToolbarTab(Modifier.weight(1f), EncoTab.COURSE, active, enabled, onTab)
-        Column(
-            Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(17.dp))
-                .pointerInput(enabled) {
-                    if (!enabled) return@pointerInput
-                    awaitEachGesture {
-                        // 触摸手势在抬手时结束录音，无障碍和键盘继续由按钮语义处理。
-                        awaitFirstDown(pass = PointerEventPass.Initial).consume()
-                        var endedEarly = false
-                        val tap =
-                            withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                                waitForUpOrCancellation(PointerEventPass.Initial).also { endedEarly = true }
-                            }
-                        if (endedEarly) {
-                            if (tap != null) {
-                                tap.consume()
-                                currentClick()
-                            }
-                        } else if (currentVoiceStart()) {
-                            var released = false
-                            try {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                val up = waitForUpOrCancellation(PointerEventPass.Initial)
-                                if (up != null) {
-                                    up.consume()
-                                    released = true
-                                }
-                            } finally {
-                                currentVoiceEnd(released)
-                            }
-                        }
-                    }
-                }.combinedClickable(
-                    enabled = enabled,
-                    role = Role.Button,
-                    onClickLabel = clickLabel,
-                    onLongClickLabel = stringResource(R.string.campus_open_voice),
-                    onLongClick = { onVoiceStart() },
-                    onClick = onClick,
-                ).semantics { contentDescription = if (voicePhase == VoiceInputPhase.IDLE) clickLabel else voiceLabel }
-                .heightIn(min = 48.dp)
-                .padding(vertical = 2.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
-        ) {
-            Box(
-                Modifier
-                    .size(30.dp)
-                    .background(if (recording) colors.error else colors.accent, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                ControlIcon(ControlSymbol.MIC, Modifier.size(17.dp), colors.onAccent)
-            }
-            EncoText(voiceLabel, size = 10.sp, color = if (recording) colors.error else colors.accent, weight = FontWeight.SemiBold)
-        }
         ToolbarTab(Modifier.weight(1f), EncoTab.CHAT, active, enabled, onTab)
         ToolbarTab(Modifier.weight(1f), EncoTab.SETTINGS, active, enabled, onTab)
+    }
+}
+
+@Composable
+internal fun EncoVoiceButton(
+    phase: VoiceInputPhase,
+    onStart: () -> Boolean,
+    onEnd: (Boolean) -> Unit,
+) {
+    val colors = LocalEncoColors.current
+    val recording = phase == VoiceInputPhase.RECORDING
+    val label =
+        stringResource(
+            when (phase) {
+                VoiceInputPhase.IDLE -> R.string.campus_open_voice
+                VoiceInputPhase.RECORDING -> R.string.voice_finish_recording
+                VoiceInputPhase.TRANSCRIBING -> R.string.voice_cancel_transcription
+            },
+        )
+    val holdLabel = stringResource(R.string.voice_hold_to_record)
+    val onClick = {
+        when (phase) {
+            VoiceInputPhase.IDLE -> {
+                onStart()
+            }
+
+            VoiceInputPhase.RECORDING -> {
+                onEnd(true)
+            }
+
+            VoiceInputPhase.TRANSCRIBING -> {
+                onEnd(false)
+            }
+        }
+        Unit
+    }
+    val currentClick by rememberUpdatedState(onClick)
+    val startHold by rememberUpdatedState { recording || (phase == VoiceInputPhase.IDLE && onStart()) }
+    val finishHold by rememberUpdatedState(onEnd)
+    val haptics = LocalHapticFeedback.current
+    val background = if (recording) colors.error else colors.accent
+    val foreground = if (recording) colors.panel else colors.onAccent
+    Row(
+        Modifier
+            .widthIn(min = 52.dp)
+            .heightIn(min = 48.dp)
+            .clip(CircleShape)
+            .background(background)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    // 触摸在抬手时结束录音，按钮语义保留键盘和无障碍操作。
+                    awaitFirstDown(pass = PointerEventPass.Initial).consume()
+                    var endedEarly = false
+                    val tap =
+                        withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                            waitForUpOrCancellation(PointerEventPass.Initial).also { endedEarly = true }
+                        }
+                    if (endedEarly) {
+                        if (tap != null) {
+                            tap.consume()
+                            currentClick()
+                        }
+                    } else if (startHold()) {
+                        var released = false
+                        try {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            val up = waitForUpOrCancellation(PointerEventPass.Initial)
+                            if (up != null) {
+                                up.consume()
+                                released = true
+                            }
+                        } finally {
+                            finishHold(released)
+                        }
+                    }
+                }
+            }.combinedClickable(
+                role = Role.Button,
+                onClickLabel = label,
+                onLongClickLabel = holdLabel,
+                onLongClick = { startHold() },
+                onClick = onClick,
+            ).semantics { contentDescription = label }
+            .padding(horizontal = 13.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val symbol = if (phase == VoiceInputPhase.IDLE) ControlSymbol.MIC else ControlSymbol.STOP
+        ControlIcon(symbol, Modifier.size(22.dp), foreground)
+        if (phase != VoiceInputPhase.IDLE) {
+            val status = if (recording) R.string.voice_recording else R.string.voice_transcribing
+            EncoText(stringResource(status), maxLines = 1, size = 11.sp, color = foreground, weight = FontWeight.SemiBold)
+        }
     }
 }
 

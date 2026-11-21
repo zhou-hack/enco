@@ -212,8 +212,9 @@
     <string name="campus_loading">正在读取卡片</string>
     <string name="campus_load_failed">卡片读取失败</string>
     <string name="campus_retry">重试</string>
-    <string name="campus_open_keyboard">打开卡片指令键盘</string>
     <string name="campus_open_voice">使用语音输入</string>
+    <string name="voice_hold_to_record">按住录音</string>
+    <string name="voice_cancel_transcription">取消转写</string>
     <string name="voice_recording">录音中</string>
     <string name="voice_transcribing">转写中</string>
     <string name="voice_finish_recording">结束录音并转写</string>
@@ -239,6 +240,10 @@
     <string name="campus_card_updated">已修改卡片</string>
     <string name="campus_card_deleted">已删除卡片</string>
     <string name="campus_card_restored">已恢复卡片</string>
+    <string name="campus_batch_applied">已完成 %1$d 项卡片操作</string>
+    <string name="campus_batch_cancelled">已取消卡片操作</string>
+    <string name="campus_delete_confirmation">确认删除以下卡片</string>
+    <string name="campus_confirm_delete">确认执行</string>
     <string name="campus_undo">撤销</string>
     <string name="campus_card_write_failed">保存卡片状态失败，请重试。</string>
     <string name="campus_chat_save">保存到看板</string>

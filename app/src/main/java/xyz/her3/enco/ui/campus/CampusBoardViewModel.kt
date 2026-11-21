@@ -35,10 +35,12 @@ internal data class CampusBoardState(
     val loadFailed: Boolean = false,
     val busy: Boolean = false,
     val notice: Int? = null,
+    val batchSize: Int = 0,
     val question: String? = null,
     val canUndo: Boolean = false,
+    val pendingDeletion: List<String> = emptyList(),
 ) {
-    val canWrite: Boolean get() = !loading && !loadFailed && !busy
+    val canWrite: Boolean get() = !loading && !loadFailed && !busy && pendingDeletion.isEmpty()
 }
 
 internal data class CampusDetailState(
@@ -59,7 +61,8 @@ internal class CampusBoardViewModel(
     val detail = mutableDetail.asStateFlow()
     private var detailJob: Job? = null
     private var previousInstruction: String? = null
-    private var deletedCard: CampusCard? = null
+    private var deletedCards = emptyList<CampusCard>()
+    private var pendingChange: CampusCardChange? = null
 
     init {
         loadCards()
@@ -72,7 +75,7 @@ internal class CampusBoardViewModel(
     fun submit(text: String) {
         val instruction = text.trim()
         val current = mutableState.value
-        if (instruction.isEmpty() || current.busy || current.loading || current.loadFailed) return
+        if (instruction.isEmpty() || !current.canWrite) return
         mutableState.update { it.copy(busy = true, notice = null) }
         viewModelScope.launch {
             try {
@@ -103,7 +106,13 @@ internal class CampusBoardViewModel(
                     }
 
                     is CampusCardChange -> {
-                        applyChange(decision)
+                        val deletions = decision.deletions()
+                        if (deletions.isEmpty()) {
+                            applyChange(decision)
+                        } else {
+                            pendingChange = decision
+                            mutableState.update { it.copy(pendingDeletion = deletions.map(CampusCard::title)) }
+                        }
                     }
                 }
             } catch (error: CancellationException) {
@@ -216,6 +225,16 @@ internal class CampusBoardViewModel(
         if (card.content is CampusCardContent.Course) editCourse { applyChange(CampusCardChange.Delete(card)) }
     }
 
+    fun resolveDeletion(confirmed: Boolean) {
+        val change = pendingChange ?: return
+        pendingChange = null
+        previousInstruction = null
+        mutableState.update {
+            it.copy(pendingDeletion = emptyList(), question = null, notice = if (confirmed) null else R.string.campus_batch_cancelled)
+        }
+        if (confirmed) editCourse { applyChange(change) }
+    }
+
     private fun editCourse(operation: suspend () -> Unit) {
         if (!mutableState.value.canWrite) return
         mutableState.update { it.copy(busy = true, notice = null) }
@@ -259,13 +278,13 @@ internal class CampusBoardViewModel(
     }
 
     fun undo() {
-        val card = deletedCard ?: return
-        if (mutableState.value.busy) return
+        if (deletedCards.isEmpty() || !mutableState.value.canWrite) return
+        val restore = CampusCardChange.Batch(deletedCards.map(CampusCardChange::Create))
         mutableState.update { it.copy(busy = true) }
         viewModelScope.launch {
             try {
-                if (store.apply(CampusCardChange.Create(card))) {
-                    deletedCard = null
+                if (store.apply(restore)) {
+                    deletedCards = emptyList()
                     mutableState.update { it.copy(notice = R.string.campus_card_restored, canUndo = false) }
                 } else {
                     showNotice(R.string.campus_card_changed)
@@ -311,10 +330,25 @@ internal class CampusBoardViewModel(
                 is CampusCardChange.Create -> R.string.campus_card_created
                 is CampusCardChange.Update -> R.string.campus_card_updated
                 is CampusCardChange.Delete -> R.string.campus_card_deleted
+                is CampusCardChange.Batch -> R.string.campus_batch_applied
             }
-        deletedCard = (change as? CampusCardChange.Delete)?.card
-        mutableState.update { it.copy(question = null, notice = notice, canUndo = deletedCard != null) }
+        deletedCards = change.deletions()
+        mutableState.update {
+            it.copy(
+                question = null,
+                notice = notice,
+                batchSize = (change as? CampusCardChange.Batch)?.changes?.size ?: 0,
+                canUndo = deletedCards.isNotEmpty(),
+            )
+        }
     }
+
+    private fun CampusCardChange.deletions(): List<CampusCard> =
+        when (this) {
+            is CampusCardChange.Delete -> listOf(card)
+            is CampusCardChange.Batch -> changes.filterIsInstance<CampusCardChange.Delete>().map(CampusCardChange.Delete::card)
+            else -> emptyList()
+        }
 
     private fun showNotice(message: Int) {
         mutableState.update { it.copy(notice = message) }

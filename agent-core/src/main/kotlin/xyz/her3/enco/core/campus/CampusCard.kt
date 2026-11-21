@@ -73,10 +73,19 @@ sealed interface CampusCardChange : CampusCardDecision {
         val card: CampusCard,
     ) : CampusCardChange
 
+    data class Batch(
+        val changes: List<CampusCardChange>,
+    ) : CampusCardChange {
+        init {
+            require(changes.isNotEmpty() && changes.none { it is Batch })
+        }
+    }
+
     fun applyTo(cards: List<CampusCard>): List<CampusCard>? =
         when (this) {
             is Create -> if (cards.none { it.id == card.id }) cards + card else null
             is Update -> if (before in cards) cards.map { if (it == before) after else it } else null
             is Delete -> if (card in cards) cards - card else null
+            is Batch -> changes.fold<CampusCardChange, List<CampusCard>?>(cards) { current, change -> current?.let(change::applyTo) }
         }
 }

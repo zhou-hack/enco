@@ -113,7 +113,7 @@ class CampusCardEditorTest {
         }
 
     @Test
-    fun rejectsBatchesAndExtraFieldsWithoutMutating() =
+    fun rejectsBareArraysAndExtraFieldsWithoutMutating() =
         runBlocking {
             val model =
                 ScriptedModel(
@@ -122,6 +122,43 @@ class CampusCardEditorTest {
                     """{"op":"create","fields":{"title":"测试","time":"18:00"}}""",
                 )
             assertNull(CampusCardEditor(model).decide("清空看板", listOf(report), now))
+            assertEquals(3, model.inputs.size)
+        }
+
+    @Test
+    fun appliesMixedBatchAgainstTheSameSnapshot() =
+        runBlocking {
+            val obsolete = CampusCard("obsolete", "旧笔记")
+            val model =
+                ScriptedModel(
+                    """
+                    {"op":"batch","operations":[
+                      {"op":"create","fields":{"title":"借实验讲义"}},
+                      {"op":"update","id":"report","fields":{"date":"2026-11-23"}},
+                      {"op":"delete","id":"obsolete"}
+                    ]}
+                    """.trimIndent(),
+                )
+            val cards = listOf(report, obsolete)
+            val change =
+                CampusCardEditor(model).decide("新增借讲义，实验报告改到周一，再删除旧笔记", cards, now) as CampusCardChange.Batch
+            assertEquals(3, change.changes.size)
+            val applied = checkNotNull(change.applyTo(cards))
+            assertEquals(listOf("物理实验报告", "借实验讲义"), applied.map(CampusCard::title))
+            assertEquals(report.copy(date = "2026-11-23"), applied.first())
+            assertNull(change.applyTo(listOf(report.copy(detail = "其他页面刚更新"), obsolete)))
+            assertNull(change.applyTo(listOf(report)))
+        }
+
+    @Test
+    fun rejectsAnEntireBatchWhenAnyOperationCannotBeApplied() =
+        runBlocking {
+            val invalid = """{"op":"batch","operations":[{"op":"create","fields":{"title":"借讲义"}},{"op":"delete","id":"missing"}]}"""
+            val repeated = """{"op":"batch","operations":[{"op":"delete","id":"report"},{"op":"delete","id":"report"}]}"""
+            val clarification = """{"op":"clarify","question":"要删除哪张卡片？"}"""
+            val model = ScriptedModel(invalid, repeated, clarification)
+            val decision = CampusCardEditor(model).decide("新增借讲义，再删掉之前的卡片", listOf(report), now)
+            assertEquals(CampusCardDecision.Clarify("要删除哪张卡片？"), decision)
             assertEquals(3, model.inputs.size)
         }
 

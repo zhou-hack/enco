@@ -66,6 +66,7 @@ import xyz.her3.enco.ui.campus.CAMPUS_COMMAND_LIMIT
 import xyz.her3.enco.ui.campus.CampusBoardScreen
 import xyz.her3.enco.ui.campus.CampusBoardViewModel
 import xyz.her3.enco.ui.campus.CampusCardDetailScreen
+import xyz.her3.enco.ui.campus.CampusDeletionDialog
 import xyz.her3.enco.ui.campus.CourseScheduleScreen
 import xyz.her3.enco.ui.campus.CourseScheduleViewModel
 import xyz.her3.enco.ui.chat.ChatScreen
@@ -194,52 +195,53 @@ class MainActivity : ComponentActivity() {
                     commandOpen = false
                     page = Page.entries.first { it.tab == tab }
                 }
+                val voiceButton: @Composable () -> Unit = {
+                    EncoVoiceButton(
+                        phase = voicePhase,
+                        onStart = start@{
+                            if (!activityResumed) return@start false
+                            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                                requestMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+                                return@start false
+                            }
+                            val source = page
+                            val chatId = state.chatId
+                            voiceInput.start(
+                                onTranscript = transcript@{ text ->
+                                    if (page != source || chat.state.value.chatId != chatId) return@transcript
+                                    when (source) {
+                                        Page.CHAT -> {
+                                            chat.editDraft(
+                                                chat.state.value.draft
+                                                    .appendTranscript(text),
+                                            )
+                                        }
+
+                                        Page.COURSE -> {
+                                            courseDraft = courseDraft.appendTranscript(text).take(CAMPUS_COMMAND_LIMIT)
+                                        }
+
+                                        Page.CAMPUS -> {
+                                            campusDraft = campusDraft.appendTranscript(text).take(CAMPUS_COMMAND_LIMIT)
+                                        }
+
+                                        else -> {
+                                            return@transcript
+                                        }
+                                    }
+                                },
+                                onNotice = ::showVoiceNotice,
+                            )
+                        },
+                        onEnd = { released ->
+                            if (released) voiceInput.release() else voiceInput.cancel()
+                        },
+                    )
+                }
                 EncoShell(
                     active = (if (page == Page.DETAIL) detailBack else page).tab,
                     pageHandlesIme = page == Page.CAMPUS || page == Page.COURSE,
                     onTab = openTab,
-                    onKeyboard = {
-                        page = if (page == Page.COURSE) Page.COURSE else Page.CAMPUS
-                        commandOpen = true
-                    },
-                    voicePhase = voicePhase,
-                    onVoiceStart = start@{
-                        if (!activityResumed) return@start false
-                        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                            requestMicrophone.launch(Manifest.permission.RECORD_AUDIO)
-                            return@start false
-                        }
-                        val source = page
-                        val chatId = state.chatId
-                        voiceInput.start(
-                            onTranscript = transcript@{ text ->
-                                if (page != source || chat.state.value.chatId != chatId) return@transcript
-                                when (source) {
-                                    Page.CHAT -> {
-                                        chat.editDraft(
-                                            chat.state.value.draft
-                                                .appendTranscript(text),
-                                        )
-                                    }
-
-                                    Page.COURSE -> {
-                                        courseDraft = courseDraft.appendTranscript(text).take(CAMPUS_COMMAND_LIMIT)
-                                        commandOpen = true
-                                    }
-
-                                    else -> {
-                                        campusDraft = campusDraft.appendTranscript(text).take(CAMPUS_COMMAND_LIMIT)
-                                        page = Page.CAMPUS
-                                        commandOpen = true
-                                    }
-                                }
-                            },
-                            onNotice = ::showVoiceNotice,
-                        )
-                    },
-                    onVoiceEnd = { released ->
-                        if (released) voiceInput.release() else voiceInput.cancel()
-                    },
                 ) {
                     RetainedPages(page, pageStates) { screen, visible ->
                         when (screen) {
@@ -252,6 +254,8 @@ class MainActivity : ComponentActivity() {
                                     editing = visible && commandOpen,
                                     draft = campusDraft,
                                     onEditDraft = { campusDraft = it },
+                                    voiceButton = voiceButton,
+                                    onOpenInput = { commandOpen = true },
                                     onCloseInput = { commandOpen = false },
                                     onText = campus::submit,
                                     onUndo = campus::undo,
@@ -271,6 +275,7 @@ class MainActivity : ComponentActivity() {
                                     editing = visible && commandOpen,
                                     draft = courseDraft,
                                     onEditDraft = { courseDraft = it },
+                                    voiceButton = voiceButton,
                                     showDialogs = visible,
                                     onOpenInput = { commandOpen = true },
                                     onCloseInput = { commandOpen = false },
@@ -341,6 +346,7 @@ class MainActivity : ComponentActivity() {
                                 ChatScreen(
                                     state = state,
                                     onEditDraft = chat::editDraft,
+                                    voiceButton = voiceButton,
                                     onSend = chat::send,
                                     onRemoveScreenshot = chat::removeScreenshot,
                                     onNewChat = chat::newChat,
@@ -436,8 +442,13 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+                if (board.pendingDeletion.isNotEmpty()) {
+                    CampusDeletionDialog(board.pendingDeletion, campus::resolveDeletion)
+                }
                 val request = state.phoneRequest
-                if (request != null && waitingForShizuku == null && waitingForAppListPermission == null && !state.generating) {
+                if (request != null && board.pendingDeletion.isEmpty() &&
+                    waitingForShizuku == null && waitingForAppListPermission == null && !state.generating
+                ) {
                     if (task.running) {
                         LaunchedEffect(request) {
                             chat.declinePhoneRequest(R.string.phone_task_busy)

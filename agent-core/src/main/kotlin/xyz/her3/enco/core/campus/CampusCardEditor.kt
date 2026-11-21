@@ -1,5 +1,6 @@
 package xyz.her3.enco.core.campus
 
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
@@ -53,6 +54,32 @@ class CampusCardEditor(
         reply: JsonObject,
         cards: List<CampusCard>,
     ): CampusCardDecision? {
+        if (reply.keys == setOf("op", "question") && reply["op"].stringValue() == "clarify") {
+            return reply["question"]
+                .stringValue()
+                ?.trim()
+                ?.takeIf { it.length in 1..160 }
+                ?.let(CampusCardDecision::Clarify)
+        }
+        if (reply.keys == setOf("op", "operations") && reply["op"].stringValue() == "batch") {
+            val operations = reply["operations"] as? JsonArray ?: return null
+            if (operations.size !in 2..MAX_BATCH_SIZE) return null
+            var remaining = cards
+            val changes =
+                operations.map { operation ->
+                    val change = parseChange(operation as? JsonObject ?: return null, remaining) ?: return null
+                    remaining = change.applyTo(remaining) ?: return null
+                    change
+                }
+            return CampusCardChange.Batch(changes)
+        }
+        return parseChange(reply, cards)
+    }
+
+    private fun parseChange(
+        reply: JsonObject,
+        cards: List<CampusCard>,
+    ): CampusCardChange? {
         val op = reply["op"].stringValue()
         val id = reply["id"].stringValue()
         val fields = reply["fields"] as? JsonObject
@@ -70,14 +97,6 @@ class CampusCardEditor(
                 cards.singleOrNull { it.id == id }?.let(CampusCardChange::Delete)
             }
 
-            op == "clarify" && reply.keys == setOf("op", "question") -> {
-                reply["question"]
-                    .stringValue()
-                    ?.trim()
-                    ?.takeIf { it.length in 1..160 }
-                    ?.let(CampusCardDecision::Clarify)
-            }
-
             else -> {
                 null
             }
@@ -85,6 +104,7 @@ class CampusCardEditor(
     }
 
     private companion object {
+        const val MAX_BATCH_SIZE = 20
         val prompt = checkNotNull(CampusCardEditor::class.java.getResource("/prompts/campus-card-editor.md")).readText()
     }
 }
