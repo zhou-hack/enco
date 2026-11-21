@@ -58,6 +58,7 @@ internal fun CampusCourseBanner(
     }
     val occurrence = remember(cards, now) { currentOrNextCourse(cards, now) } ?: return
     val colors = LocalEncoColors.current
+    val palette = CampusCardTone.COURSE.palette()
     val today = now.toLocalDate()
     val day =
         when (occurrence.date) {
@@ -88,28 +89,28 @@ internal fun CampusCourseBanner(
         Modifier
             .fillMaxWidth()
             .padding(bottom = 12.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(colors.panel)
+            .clip(RoundedCornerShape(20.dp))
+            .background(palette.surface)
             .clickable(role = Role.Button, onClickLabel = openLabel, onClick = onOpenSchedule)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(36.dp).background(colors.accentTint, RoundedCornerShape(11.dp)),
+            Modifier.size(38.dp).background(palette.tint, RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            ControlIcon(ControlSymbol.CALENDAR, Modifier.size(19.dp), colors.accent)
+            ControlIcon(ControlSymbol.CALENDAR, Modifier.size(20.dp), palette.ink)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             EncoText(
                 stringResource(if (occurrence.inProgress) R.string.campus_course_banner_current else R.string.campus_course_banner_next),
-                size = 11.sp,
-                color = colors.accent,
+                size = 12.sp,
+                color = palette.ink,
                 weight = FontWeight.SemiBold,
             )
-            EncoText(occurrence.title, size = 16.sp, weight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            EncoText(information, size = 12.sp, color = colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            EncoText(occurrence.title, size = 17.sp, weight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            EncoText(information, size = 13.sp, color = colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         ControlIcon(ControlSymbol.NEXT, Modifier.size(16.dp), colors.muted)
     }
