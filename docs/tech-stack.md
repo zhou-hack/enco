@@ -99,6 +99,8 @@ AGP 9 起默认开启内置 Kotlin，AI 很容易按旧教程写错，务必注�
 |---|---|---|---|
 | `dev.rikka.shizuku:api` | 13.1.5 | 检测 Shizuku 状态、申请授权、绑定 UserService | MIT |
 | `dev.rikka.shizuku:provider` | 13.1.5 | `ShizukuProvider`，在清单中注册，用于接收 Shizuku 的 Binder | MIT |
+| `com.github.osservatorionessuno:libadb-android-bc` | 3.2.0 | 本机无线调试配对及 ADB 流 | Apache-2.0 选项，部分文件 BSD-3-Clause |
+| `org.bouncycastle:bcpkix-jdk15to18` | 1.84 | 为本机 ADB 身份生成自签名证书 | Bouncy Castle 许可证 |
 | `org.lsposed.hiddenapibypass:hiddenapibypass` | 6.2 | **只在助手进程里**解除隐藏 API 限制（`UiAutomation` 连接、虚拟屏创建等） | Apache-2.0 |
 | `org.jetbrains.kotlinx:kotlinx-coroutines-android` | 1.11.0 | Shizuku 状态回调与 Binder 调用的线程切换 | Apache-2.0 |
 
@@ -134,8 +136,8 @@ AGP 9 起默认开启内置 Kotlin，AI 很容易按旧教程写错，务必注�
 | API Key 加密 | Android Keystore + `javax.crypto`（AES-GCM） | 不用已被弃用的 `androidx.security:security-crypto` |
 | 语音识别 | `android.speech.SpeechRecognizer` | 手机没有系统识别服务时，退回模型服务商的 `/audio/transcriptions` |
 | 语音播报 | `android.speech.tts.TextToSpeech` | |
-| 主屏观察（无障碍） | `AccessibilityService.takeScreenshot`、`rootInActiveWindow` | 通用任务的只读观察 |
-| 截图（Shizuku） | `UiAutomation.takeScreenshot`；虚拟屏用 `ImageReader` | 主后端 |
+| 主屏控制（无障碍） | `AccessibilityService`、节点动作、`dispatchGesture`、`takeScreenshot` | 通用主屏任务默认后端 |
+| 截图（Shizuku） | `UiAutomation.takeScreenshot`；虚拟屏用 `ImageReader` | 原 Shizuku 模式和虚拟屏 |
 | 标注截图 | `android.graphics.Canvas` | 坐标由 `agent-core` 算好，`app` 负责画框和编号 |
 | 悬浮窗 | `WindowManager` + `ComposeView` | 需要给 `ComposeView` 设置 Lifecycle、SavedState、ViewModelStore 的 Owner，否则会崩溃 |
 | 通知监听 | `NotificationListenerService` | |

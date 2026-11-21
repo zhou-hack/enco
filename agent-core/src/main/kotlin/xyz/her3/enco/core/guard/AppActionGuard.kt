@@ -13,6 +13,8 @@ object AppActionGuard {
             RegexOption.IGNORE_CASE,
         )
     private val protectedField = Regex("""密码|密碼|验证码|驗證碼|password|passcode|verification code|\botp\b|\bpin\b""", RegexOption.IGNORE_CASE)
+    private val externalAction =
+        Regex("""^(?:发送|傳送|发出|提交|删除|刪除|send|submit|delete)(?:$|[\s：:]|(?:消息|邮件|表单|此|该|选中))""", RegexOption.IGNORE_CASE)
     private val standaloneCredentialLabel =
         Regex(
             """(?:(?:请(?:输入|填写)|請(?:輸入|填寫)|输入|輸入|确认|確認|(?:enter|confirm)(?: your)?\s+))?(?:密码|密碼|验证码|驗證碼|password|passcode|verification code|otp|pin)""",
@@ -54,10 +56,16 @@ object AppActionGuard {
     fun decide(
         screen: Observation,
         action: Action,
+        requireExternalConfirmation: Boolean = false,
     ): AppActionDecision {
         if (protectedScreen(screen)) return AppActionDecision.TAKE_OVER
         val target = target(screen, action)
-        if (target != null && relatedTargets(screen, target).any { protectedAction.containsMatchIn(it.label) }) {
+        if (target != null &&
+            relatedTargets(screen, target).any {
+                protectedAction.containsMatchIn(it.label) ||
+                    (requireExternalConfirmation && externalAction.containsMatchIn(it.label.trim()))
+            }
+        ) {
             return AppActionDecision.TAKE_OVER
         }
         return when (action) {

@@ -17,6 +17,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
@@ -29,17 +30,24 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import xyz.her3.enco.R
 import xyz.her3.enco.core.agent.AppOperator
+import xyz.her3.enco.core.agent.AppPerformResult
+import xyz.her3.enco.core.agent.AppPlanner
 import xyz.her3.enco.core.agent.PhoneTaskTool
+import xyz.her3.enco.core.agent.TaskDiagnosticEvent
 import xyz.her3.enco.core.agent.TaskPhase
 import xyz.her3.enco.core.agent.TaskResult
+import xyz.her3.enco.core.agent.TaskRunDiagnostics
 import xyz.her3.enco.core.api.Action
 import xyz.her3.enco.core.api.Observation
 import xyz.her3.enco.core.api.Screenshot
 import xyz.her3.enco.core.api.StageKind
 import xyz.her3.enco.core.guard.AppActionDecision
 import xyz.her3.enco.core.guard.AppActionGuard
+import xyz.her3.enco.core.perception.ElementRelocator
+import xyz.her3.enco.core.perception.RelocationStatus
 import xyz.her3.enco.device.shizuku.ShizukuConnection
-import xyz.her3.enco.device.stage.MainScreenDevice
+import xyz.her3.enco.device.stage.PhoneControlDevice
+import xyz.her3.enco.device.stage.PhoneControlRouter
 import xyz.her3.enco.llm.ChatClient
 import xyz.her3.enco.llm.ChatLlmClient
 import xyz.her3.enco.llm.ModelSettingsStore
@@ -56,6 +64,7 @@ internal data class PhoneTaskStatus(
     val history: List<PhoneTaskProgress> = emptyList(),
     val stage: StageKind = StageKind.MAIN,
     val preview: Screenshot? = null,
+    val runSummary: String? = null,
 ) {
     val completed: Boolean get() = !running && message == R.string.phone_task_finished
     val inChat: Boolean get() = stage == StageKind.VIRTUAL_DISPLAY
@@ -73,6 +82,12 @@ class PhoneTaskService : Service() {
     private var job: Job? = null
     private var taskId: String? = null
     private var stage = StageKind.MAIN
+    private var diagnostics = TaskRunDiagnostics()
+    private var taskStartedAt = System.nanoTime()
+    private var endReason = "NOT_STARTED"
+    private var lastAction: String? = null
+    private var currentGoal = ""
+    private var summaryApps = emptyMap<String, String>()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -95,6 +110,12 @@ class PhoneTaskService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        diagnostics = TaskRunDiagnostics()
+        taskStartedAt = System.nanoTime()
+        endReason = "TASK_LIMIT"
+        lastAction = null
+        currentGoal = goal
+        summaryApps = apps.associateWith { it }
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, getString(R.string.phone_task_title), NotificationManager.IMPORTANCE_LOW),
@@ -106,21 +127,24 @@ class PhoneTaskService : Service() {
                 try {
                     val config = ModelSettingsStore(this@PhoneTaskService).load()
                     if (config == null) {
-                        update(PhoneTaskStatus(R.string.phone_task_model_required))
+                        endReason = "MODEL_REQUIRED"
+                        update(finishStatus(PhoneTaskStatus(R.string.phone_task_model_required)))
                         return@launch
                     }
                     val result =
                         withTimeoutOrNull(600_000) {
                             runAppControl(goal, apps, ChatLlmClient(config, ChatClient()))
                         }
-                    val finalStatus = result ?: PhoneTaskStatus(R.string.phone_task_limit)
+                    val finalStatus = finishStatus(result ?: PhoneTaskStatus(R.string.phone_task_limit))
                     update(finalStatus)
                     if (finalStatus.completed && stage == StageKind.MAIN) showCompletion()
                 } catch (error: CancellationException) {
+                    endReason = "CANCELLED"
                     throw error
                 } catch (error: Exception) {
-                    Log.w("enco.agent", "手机任务中断：${error.javaClass.simpleName}")
-                    update(PhoneTaskStatus(R.string.phone_task_error))
+                    endReason = "EXCEPTION:${error.javaClass.simpleName}"
+                    Log.w("enco.agent", "手机任务中断：${error.javaClass.simpleName}", error)
+                    update(finishStatus(PhoneTaskStatus(R.string.phone_task_error)))
                 } finally {
                     stopSelf()
                 }
@@ -133,58 +157,171 @@ class PhoneTaskService : Service() {
         requested: List<String>,
         model: ChatLlmClient,
     ): PhoneTaskStatus {
-        if (needsInstalledAppPermission()) return PhoneTaskStatus(R.string.phone_task_app_list_denied)
+        if (needsInstalledAppPermission()) {
+            endReason = "APP_LIST_DENIED"
+            return PhoneTaskStatus(R.string.phone_task_app_list_denied)
+        }
         val apps =
             resolveTaskApps(packageManager, requested, packageName)
-                ?: return PhoneTaskStatus(R.string.phone_task_app_not_found)
-        val run: suspend (MainScreenDevice) -> PhoneTaskStatus = { device ->
-            AppOperator(model)
-                .run(
-                    goal = goal,
-                    apps = apps,
-                    launch = { device.launchApp(it).success },
-                    observe = {
-                        device.observeAppScreen().also { screen ->
-                            val protected = screen != null && AppActionGuard.protectedScreen(screen)
-                            if (protected) {
-                                val reason =
-                                    when {
-                                        screen.screenshot == null -> "画面持续不可见"
-                                        screen.requiresTakeover -> "屏上有密码控件"
-                                        else -> "控件标签匹配保护规则"
+                ?: run {
+                    endReason = "APP_NOT_FOUND"
+                    return PhoneTaskStatus(R.string.phone_task_app_not_found)
+                }
+        summaryApps = apps
+        val run: suspend (PhoneControlDevice) -> PhoneTaskStatus = { device ->
+            val backend =
+                when {
+                    !device.usesShizuku -> "accessibility"
+                    stage == StageKind.VIRTUAL_DISPLAY -> "shizuku_virtual"
+                    else -> "shizuku_main"
+                }
+            record("backend", backend, System.nanoTime())
+            try {
+                var launchFailed = false
+                val taskResult =
+                    AppOperator(
+                        model = model,
+                        onDiagnostic = ::recordDiagnostic,
+                        planner = AppPlanner(model),
+                        verifyFinish = true,
+                        postActionPolls = if (device.usesShizuku) 3 else 1,
+                        actionTimeoutMs = 20_000,
+                        preferText = !device.usesShizuku,
+                        requireExternalConfirmation = !device.usesShizuku,
+                        observeDispatchedAction = !device.usesShizuku,
+                    ).run(
+                        goal = goal,
+                        apps = apps,
+                        launch = { packageName ->
+                            val launched = device.launchApp(packageName).success
+                            launchFailed = !launched
+                            launched
+                        },
+                        observe = {
+                            device.observeAppScreen().also { screen ->
+                                val protected = screen != null && AppActionGuard.protectedScreen(screen)
+                                if (protected) {
+                                    val reason =
+                                        when {
+                                            screen.screenshot == null -> "画面持续不可见"
+                                            screen.requiresTakeover -> "屏上有密码控件"
+                                            else -> "控件标签匹配保护规则"
+                                        }
+                                    Log.i("enco.device", "应用观察需要接管：$reason")
+                                }
+                                if (stage == StageKind.VIRTUAL_DISPLAY) {
+                                    val frame = screen?.takeIf { it.packageName in apps && !protected }?.screenshot
+                                    val current = mutableStatus.value
+                                    if (current.running && current.taskId == taskId) mutableStatus.value = current.copy(preview = frame)
+                                }
+                            }
+                        },
+                        perform = { expected, action ->
+                            try {
+                                lastAction = action.javaClass.simpleName
+                                val observeStarted = System.nanoTime()
+                                val current = device.observeForAction(expected, action)?.detectProtectedImage()
+                                record("action_observe", if (current == null) "unavailable" else "ok", observeStarted)
+                                val result =
+                                    if (current == null) {
+                                        AppPerformResult.OBSERVE_FAILED
+                                    } else if (!device.acceptsSnapshot(expected, current)) {
+                                        AppPerformResult.TARGET_CHANGED
+                                    } else {
+                                        var effectiveAction = action
+                                        var failure = appActionFailure(expected, current, action)
+                                        if (failure == AppPerformResult.TARGET_CHANGED) {
+                                            val relocation = ElementRelocator.relocate(expected, current, action)
+                                            record("relocation", relocation.status.name.lowercase(), observeStarted)
+                                            when (relocation.status) {
+                                                RelocationStatus.RELOCATED -> {
+                                                    effectiveAction = checkNotNull(relocation.action)
+                                                    failure =
+                                                        if (AppActionGuard.decide(current, effectiveAction) == AppActionDecision.ALLOW) {
+                                                            null
+                                                        } else {
+                                                            AppPerformResult.GUARD_REJECTED
+                                                        }
+                                                }
+
+                                                RelocationStatus.AMBIGUOUS -> {
+                                                    failure = AppPerformResult.TARGET_AMBIGUOUS
+                                                }
+
+                                                RelocationStatus.NOT_FOUND -> {
+                                                    failure = AppPerformResult.TARGET_CHANGED
+                                                }
+                                            }
+                                        }
+                                        if (failure != null) {
+                                            failure
+                                        } else {
+                                            currentCoroutineContext().ensureActive()
+                                            val dispatchStarted = System.nanoTime()
+                                            val outcome = device.performDetailed(current, effectiveAction)
+                                            record(backend, outcome.name.lowercase(), dispatchStarted, lastAction)
+                                            outcome
+                                        }
                                     }
-                                Log.i("enco.device", "应用观察需要接管：$reason")
+                                Log.d("enco.device", "手机动作：${action.javaClass.simpleName}，结果=$result")
+                                result
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (error: Exception) {
+                                record(backend, "exception", System.nanoTime(), error.javaClass.simpleName)
+                                Log.w(
+                                    "enco.device",
+                                    "手机动作异常：${action.javaClass.simpleName}，错误=${error.javaClass.simpleName}",
+                                )
+                                AppPerformResult.DEVICE_EXCEPTION
                             }
-                            if (stage == StageKind.VIRTUAL_DISPLAY) {
-                                val frame = screen?.takeIf { it.packageName in apps && !protected }?.screenshot
-                                val current = mutableStatus.value
-                                if (current.running && current.taskId == taskId) mutableStatus.value = current.copy(preview = frame)
+                        },
+                        onStep = { showStep(it, R.string.phone_task_phase_read_app) },
+                        settle = { delay(if (device.usesShizuku) 650 else 150) },
+                        onReplan = { showStep(it, R.string.phone_task_phase_replanning, phase = TaskPhase.REPLANNING) },
+                        actionChannel = device::consumeActionChannel,
+                    ).also { result ->
+                        endReason =
+                            if (result is TaskResult.Finished) {
+                                "Finished(success=${result.success})"
+                            } else {
+                                result.javaClass.simpleName
                             }
+                        if (result is TaskResult.DeviceTimeout && device.usesShizuku) {
+                            record("device", "session_invalidated", System.nanoTime())
+                            ShizukuConnection.invalidateAndRestart()
                         }
-                    },
-                    perform = perform@{ expected, action ->
-                        val current = device.observeForAction()?.detectProtectedImage() ?: return@perform false
-                        if (!matchesAppAction(expected, current, action)) {
-                            Log.d("enco.device", "Shizuku 复核未通过：${action.javaClass.simpleName}")
-                            return@perform false
-                        }
-                        currentCoroutineContext().ensureActive()
-                        device.perform(current, action).also { applied ->
-                            Log.d("enco.device", "Shizuku 动作：${action.javaClass.simpleName}，已执行=$applied")
-                        }
-                    },
-                    onStep = { showStep(it, R.string.phone_task_phase_read_app) },
-                    onReplan = { showStep(it, R.string.phone_task_phase_replanning, phase = TaskPhase.REPLANNING) },
-                ).toStatus()
+                    }
+                if (taskResult == TaskResult.ScreenUnavailable && launchFailed && !device.usesShizuku) {
+                    PhoneTaskStatus(R.string.phone_task_app_launch_failed)
+                } else {
+                    taskResult.toStatus()
+                }
+            } catch (error: CancellationException) {
+                if (device.usesShizuku) {
+                    record("device", "cancel_session_invalidated", System.nanoTime())
+                    withContext(NonCancellable) { ShizukuConnection.invalidateAndRestart() }
+                }
+                throw error
+            }
         }
-        return if (stage == StageKind.VIRTUAL_DISPLAY) {
-            ShizukuConnection.withVirtualScreenDevice(apps.keys, run) ?: PhoneTaskStatus(R.string.phone_task_virtual_unavailable)
-        } else {
-            ShizukuConnection.withMainScreenDevice(run)
-        }
+        return PhoneControlRouter(this).run(
+            stage,
+            apps.keys,
+            inaccessible = {
+                endReason = "CONTROL_UNAVAILABLE"
+                val message = if (stage == StageKind.VIRTUAL_DISPLAY) R.string.phone_task_virtual_unavailable else R.string.phone_task_setup
+                PhoneTaskStatus(message)
+            },
+            stopped = {
+                endReason = "ACCESSIBILITY_INTERRUPTED"
+                PhoneTaskStatus(R.string.phone_task_accessibility_interrupted)
+            },
+            run = run,
+        )
     }
 
-    private suspend fun MainScreenDevice.observeAppScreen(): Observation? {
+    private suspend fun PhoneControlDevice.observeAppScreen(): Observation? {
         var frame = observeForModel() ?: return null
         repeat(2) {
             val checked = frame.detectProtectedImage()
@@ -206,29 +343,55 @@ class PhoneTaskService : Service() {
             }
         }
 
-    private suspend fun matchesAppAction(
+    private suspend fun appActionFailure(
         expected: Observation,
         current: Observation,
         action: Action,
-    ): Boolean {
-        if (current.packageName != expected.packageName || AppActionGuard.decide(current, action) != AppActionDecision.ALLOW) return false
-        if (!sameAppActionTarget(expected, current, action)) return false
+    ): AppPerformResult? {
+        var started = System.nanoTime()
+        if (current.packageName != expected.packageName) {
+            record("precheck_package", "changed", started)
+            return AppPerformResult.APP_CHANGED
+        }
+        record("precheck_package", "ok", started)
+
+        started = System.nanoTime()
+        if (!sameAppActionTarget(expected, current, action)) {
+            record("precheck_target", "changed", started)
+            return AppPerformResult.TARGET_CHANGED
+        }
+        record("precheck_target", "ok", started)
+
+        started = System.nanoTime()
+        if (AppActionGuard.decide(current, action) != AppActionDecision.ALLOW) {
+            record("precheck_guard", "rejected", started)
+            return AppPerformResult.GUARD_REJECTED
+        }
+        record("precheck_guard", "ok", started)
         val point =
             when (action) {
                 is Action.TapAt -> action.x to action.y
                 is Action.LongPressAt -> action.x to action.y
-                else -> return true
+                else -> return null
             }
-        return withContext(Dispatchers.Default) {
-            val before = expected.decodeImage() ?: return@withContext false
-            val after = current.decodeImage()
-            try {
-                after != null && before.similarTo(after) && before.sameTapArea(after, point.first, point.second)
-            } finally {
-                before.recycle()
-                after?.recycle()
+        started = System.nanoTime()
+        val result =
+            withContext(Dispatchers.Default) {
+                val before = expected.decodeImage() ?: return@withContext AppPerformResult.IMAGE_CHANGED
+                val after = current.decodeImage()
+                try {
+                    if (after != null && before.similarTo(after) && before.sameTapArea(after, point.first, point.second)) {
+                        null
+                    } else {
+                        AppPerformResult.IMAGE_CHANGED
+                    }
+                } finally {
+                    before.recycle()
+                    after?.recycle()
+                }
             }
-        }
+        record("precheck_image", result?.name?.lowercase() ?: "ok", started)
+        return result
     }
 
     private fun sameAppActionTarget(
@@ -245,7 +408,9 @@ class PhoneTaskService : Service() {
             first.canEdit == second.canEdit &&
             first.bounds == second.bounds &&
             first.nodePath == second.nodePath &&
-            first.editPath == second.editPath
+            first.editPath == second.editPath &&
+            first.className == second.className &&
+            first.resourceId == second.resourceId
     }
 
     private fun Observation.decodeImage(): Bitmap? = screenshot?.bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
@@ -255,6 +420,90 @@ class PhoneTaskService : Service() {
         target: String = "",
         phase: TaskPhase = TaskPhase.OPERATING,
     ) = PhoneTaskProgress(R.string.phone_task_app_generic, message, target, phase)
+
+    private fun record(
+        stage: String,
+        outcome: String,
+        startedAt: Long,
+        detail: String? = null,
+    ) {
+        recordDiagnostic(
+            TaskDiagnosticEvent(
+                status.value.step,
+                stage,
+                outcome,
+                (System.nanoTime() - startedAt) / 1_000_000,
+                detail,
+            ),
+        )
+    }
+
+    private fun recordDiagnostic(event: TaskDiagnosticEvent) {
+        diagnostics.record(event)
+        Log.d(
+            "enco.agent",
+            "任务阶段：run=${taskId.orEmpty()} step=${event.step} stage=${event.stage} " +
+                "outcome=${event.outcome} durationMs=${event.durationMillis} detail=${event.detail.orEmpty()}",
+        )
+        if ((event.step <= 0 && event.stage != "planner") || !status.value.running) return
+        val message =
+            when {
+                event.stage == "planner" -> R.string.phone_task_phase_planning
+                event.stage == "observe" || event.stage == "action_observe" -> R.string.phone_task_phase_read_app
+                event.stage == "model" || event.stage == "reflector" -> R.string.phone_task_phase_model_request
+                event.stage == "parse" -> R.string.phone_task_phase_parse
+                event.stage == "guard" || event.stage.startsWith("precheck_") -> R.string.phone_task_phase_guard
+                event.stage == "device" || event.stage == "shell" -> R.string.phone_task_phase_device
+                event.stage == "progress" -> R.string.phone_task_phase_replanning
+                else -> return
+            }
+        val phase =
+            when {
+                event.stage == "planner" -> {
+                    TaskPhase.PLANNING
+                }
+
+                event.stage == "progress" -> {
+                    TaskPhase.REPLANNING
+                }
+
+                event.stage == "reflector" -> {
+                    TaskPhase.REFLECTING
+                }
+
+                event.stage == "observe" || event.stage == "action_observe" || event.stage.startsWith("precheck_") -> {
+                    TaskPhase.REFLECTING
+                }
+
+                else -> {
+                    TaskPhase.OPERATING
+                }
+            }
+        update(
+            PhoneTaskStatus(
+                R.string.phone_task_step,
+                event.step,
+                running = true,
+                progress = progress(message, phase = phase),
+            ),
+        )
+    }
+
+    private fun finishStatus(status: PhoneTaskStatus): PhoneTaskStatus {
+        val summary =
+            diagnostics.summary(
+                runId = taskId.orEmpty(),
+                goal = currentGoal,
+                apps = summaryApps,
+                stage = stage.name,
+                steps = PhoneTaskService.status.value.step,
+                totalMillis = (System.nanoTime() - taskStartedAt) / 1_000_000,
+                endReason = endReason,
+                lastAction = lastAction,
+            )
+        Log.i("enco.agent", "任务运行摘要：$summary")
+        return status.copy(runSummary = summary)
+    }
 
     private fun showStep(
         step: Int,
@@ -420,7 +669,13 @@ class PhoneTaskService : Service() {
         val entry = state.progress
         val updated = if (entry == null || entry == history.lastOrNull()) history else (history + entry).takeLast(120)
         mutableStatus.value =
-            state.copy(taskId = taskId, history = updated, stage = stage, preview = previous?.preview?.takeIf { state.running })
+            state.copy(
+                taskId = taskId,
+                history = updated,
+                stage = stage,
+                preview = previous?.preview?.takeIf { state.running },
+                runSummary = state.runSummary ?: previous?.runSummary,
+            )
     }
 }
 
@@ -447,6 +702,10 @@ private fun TaskResult?.toStatus(): PhoneTaskStatus =
 
         TaskResult.Stalled -> {
             PhoneTaskStatus(R.string.phone_task_stalled)
+        }
+
+        TaskResult.DeviceTimeout -> {
+            PhoneTaskStatus(R.string.phone_task_device_timeout)
         }
 
         TaskResult.StepLimit, null -> {

@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.UiAutomation
 import android.graphics.Bitmap
 import android.graphics.Point
+import android.graphics.Rect
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
@@ -12,6 +13,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import xyz.her3.enco.BuildConfig
 import xyz.her3.enco.core.agent.GmailAction
 import xyz.her3.enco.core.protocol.encoJson
@@ -73,7 +75,7 @@ internal class MainScreenAutomation(
                         val pasted =
                             pasteFromClipboard(automation, checkNotNull(query), node, replaceExisting = true) {
                                 isGmailActive(automation)
-                            }
+                            } == IEncoShellService.TEXT_INPUT_SUCCEEDED
                         pasted && isGmailActive(automation) && injectKey(automation, KeyEvent.KEYCODE_ENTER)
                     }
                 }
@@ -261,11 +263,79 @@ internal class MainScreenAutomation(
         }
     }
 
+    @Suppress("DEPRECATION")
+    fun performNodeAction(
+        id: Long,
+        path: IntArray,
+        action: Int,
+    ): Int {
+        val accessibilityAction =
+            when (action) {
+                IEncoShellService.NODE_ACTION_TAP -> AccessibilityNodeInfo.ACTION_CLICK
+                IEncoShellService.NODE_ACTION_LONG_PRESS -> AccessibilityNodeInfo.ACTION_LONG_CLICK
+                IEncoShellService.NODE_ACTION_SCROLL_FORWARD -> AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                IEncoShellService.NODE_ACTION_SCROLL_BACKWARD -> AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                else -> return IEncoShellService.ACTION_FAILED
+            }
+        val expected = target
+        if (id != frameId || expected?.windowPackage == null || path.size > MAX_MAIN_SCREEN_NODE_DEPTH) {
+            return IEncoShellService.ACTION_TARGET_CHANGED
+        }
+        return useAutomation(IEncoShellService.ACTION_AUTOMATION_UNAVAILABLE, keepForAction = true) { automation ->
+            if (awaitTarget(automation) != expected) return@useAutomation IEncoShellService.ACTION_TARGET_CHANGED
+            val root = awaitRoot(automation) ?: return@useAutomation IEncoShellService.ACTION_AUTOMATION_UNAVAILABLE
+            try {
+                if (root.windowId != expected.windowId || root.packageName?.toString() != expected.windowPackage ||
+                    root.className?.toString() != expected.windowClass
+                ) {
+                    return@useAutomation IEncoShellService.ACTION_TARGET_CHANGED
+                }
+                var result = IEncoShellService.ACTION_TARGET_CHANGED
+                withNode(root, path.toList()) { node ->
+                    if (!node.isVisibleToUser || !node.isEnabled) return@withNode false
+                    val supported =
+                        when (action) {
+                            IEncoShellService.NODE_ACTION_TAP -> {
+                                node.isClickable
+                            }
+
+                            IEncoShellService.NODE_ACTION_LONG_PRESS -> {
+                                node.isLongClickable
+                            }
+
+                            else -> {
+                                node.isScrollable &&
+                                    node.actionList.any { it.id == accessibilityAction }
+                            }
+                        }
+                    if (!supported) return@withNode false
+                    val performed = node.performAction(accessibilityAction)
+                    if (performed && action == IEncoShellService.NODE_ACTION_TAP && node.exposesTextEditor() &&
+                        awaitTarget(automation) == expected
+                    ) {
+                        focusEditor(automation, node) { awaitTarget(automation) == expected }
+                    }
+                    if (performed) target = null
+                    result =
+                        if (performed) {
+                            IEncoShellService.ACTION_DISPATCHED
+                        } else {
+                            IEncoShellService.ACTION_INJECTION_FAILED
+                        }
+                    performed
+                }
+                result
+            } finally {
+                root.recycle()
+            }
+        }
+    }
+
     fun longPress(
         id: Long,
         x: Int,
         y: Int,
-    ): Boolean = touch(id, x, y, x, y, swipe = false, holdMs = LONG_PRESS_MS)
+    ): Int = touch(id, x, y, x, y, swipe = false, holdMs = LONG_PRESS_MS)
 
     fun touch(
         id: Long,
@@ -275,24 +345,26 @@ internal class MainScreenAutomation(
         toY: Int,
         swipe: Boolean,
         holdMs: Long = 0,
-    ): Boolean {
+    ): Int {
         require(listOf(fromX, fromY, toX, toY).all { it in 0..1000 })
         val expected = target
         target = null
-        if (id != frameId || expected == null) return false
+        if (id != frameId || expected == null) return IEncoShellService.ACTION_TARGET_CHANGED
 
-        return useAutomation(false) { automation ->
+        return useAutomation(IEncoShellService.ACTION_AUTOMATION_UNAVAILABLE) { automation ->
             val current = awaitTarget(automation)
             if (expected.windowPackage == null || expected != current) {
                 Log.i("enco.device", "窗口复核不一致，取消触摸注入：$expected -> $current")
-                return@useAutomation false
+                return@useAutomation IEncoShellService.ACTION_TARGET_CHANGED
             }
             val startX = toScreen(fromX, expected.size.x)
             val startY = toScreen(fromY, expected.size.y)
             val endX = toScreen(toX, expected.size.x)
             val endY = toScreen(toY, expected.size.y)
             val downTime = SystemClock.uptimeMillis()
-            if (!sendTouch(automation, downTime, MotionEvent.ACTION_DOWN, startX, startY)) return@useAutomation false
+            if (!sendTouch(automation, downTime, MotionEvent.ACTION_DOWN, startX, startY)) {
+                return@useAutomation IEncoShellService.ACTION_INJECTION_FAILED
+            }
             if (holdMs > 0) SystemClock.sleep(holdMs)
 
             var completed = false
@@ -306,12 +378,12 @@ internal class MainScreenAutomation(
                         currentY = startY + (endY - startY) * fraction
                         SystemClock.sleep(SWIPE_STEP_MS)
                         if (!sendTouch(automation, downTime, MotionEvent.ACTION_MOVE, currentX, currentY)) {
-                            return@useAutomation false
+                            return@useAutomation IEncoShellService.ACTION_UNKNOWN
                         }
                     }
                 }
                 completed = sendTouch(automation, downTime, MotionEvent.ACTION_UP, currentX, currentY)
-                completed
+                if (completed) IEncoShellService.ACTION_DISPATCHED else IEncoShellService.ACTION_UNKNOWN
             } finally {
                 if (!completed) sendTouch(automation, downTime, MotionEvent.ACTION_CANCEL, currentX, currentY)
             }
@@ -326,19 +398,77 @@ internal class MainScreenAutomation(
         }
     }
 
-    fun backOnFrame(id: Long): Boolean {
+    fun backOnFrame(id: Long): Int {
         val expected = target
         target = null
-        if (id != frameId || expected?.windowPackage == null) return false
-        return useAutomation(false) { automation ->
-            awaitTarget(automation) == expected && injectKey(automation, KeyEvent.KEYCODE_BACK)
+        if (id != frameId || expected?.windowPackage == null) return IEncoShellService.ACTION_TARGET_CHANGED
+        return useAutomation(IEncoShellService.ACTION_AUTOMATION_UNAVAILABLE) { automation ->
+            if (awaitTarget(automation) != expected) {
+                IEncoShellService.ACTION_TARGET_CHANGED
+            } else {
+                injectKeyResult(automation, KeyEvent.KEYCODE_BACK)
+            }
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun performImeAction(automation: UiAutomation): Boolean {
+        windows(automation).forEach { window ->
+            if (window.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD) return@forEach
+            val root = window.root ?: return@forEach
+            try {
+                if (clickImeAction(automation, root, null)) return true
+            } finally {
+                root.recycle()
+            }
+        }
+        return false
+    }
+
+    @Suppress("DEPRECATION")
+    private fun clickImeAction(
+        automation: UiAutomation,
+        node: AccessibilityNodeInfo,
+        clickableAncestor: AccessibilityNodeInfo?,
+    ): Boolean {
+        val clickable = if (node.isEnabled && node.isClickable) node else clickableAncestor
+        val actionLabel =
+            listOf(node.text, node.contentDescription).firstNotNullOfOrNull { label ->
+                label?.toString()?.trim()?.takeIf { value -> IME_ACTION_LABELS.any { it.equals(value, ignoreCase = true) } }
+            }
+        if (clickable != null && clickable.isVisibleToUser && actionLabel != null) {
+            val bounds = Rect()
+            clickable.getBoundsInScreen(bounds)
+            val x = bounds.exactCenterX()
+            val y = bounds.exactCenterY()
+            val downTime = SystemClock.uptimeMillis()
+            Log.i("enco.device", "输入法动作按钮：$actionLabel，区域=$bounds")
+            if (!sendTouch(automation, downTime, MotionEvent.ACTION_DOWN, x, y)) return false
+            SystemClock.sleep(50)
+            val completed = sendTouch(automation, downTime, MotionEvent.ACTION_UP, x, y)
+            if (!completed) sendTouch(automation, downTime, MotionEvent.ACTION_CANCEL, x, y)
+            return completed
+        }
+        repeat(node.childCount) { index ->
+            val child = node.getChild(index) ?: return@repeat
+            try {
+                if (clickImeAction(automation, child, clickable)) return true
+            } finally {
+                child.recycle()
+            }
+        }
+        return false
     }
 
     private fun injectKey(
         automation: UiAutomation,
         key: Int,
-    ): Boolean {
+    ): Boolean = injectKeyResult(automation, key) == IEncoShellService.ACTION_DISPATCHED
+
+    private fun injectKeyResult(
+        automation: UiAutomation,
+        key: Int,
+    ): Int {
         val time = SystemClock.uptimeMillis()
         val down =
             KeyEvent(time, time, KeyEvent.ACTION_DOWN, key, 0).apply {
@@ -347,7 +477,12 @@ internal class MainScreenAutomation(
             }
         val pressed = automation.injectInputEvent(down, true)
         val up = KeyEvent.changeAction(down, KeyEvent.ACTION_UP).apply { targetDisplay(displayId) }
-        return automation.injectInputEvent(up, true) && pressed
+        val released = automation.injectInputEvent(up, true)
+        return when {
+            !pressed -> IEncoShellService.ACTION_INJECTION_FAILED
+            released -> IEncoShellService.ACTION_DISPATCHED
+            else -> IEncoShellService.ACTION_UNKNOWN
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -372,7 +507,8 @@ internal class MainScreenAutomation(
                 if (field?.isPassword == true) return@useAutomation false
                 val editable = field?.takeIf { it.packageName?.toString() == expected.windowPackage && it.isEditable }
                 if (editable != null && !editable.text.isNullOrEmpty() && !editable.isShowingHintText) return@useAutomation false
-                pasteFromClipboard(automation, text, editable) { awaitTarget(automation) == expected }
+                pasteFromClipboard(automation, text, editable) { awaitTarget(automation) == expected } ==
+                    IEncoShellService.TEXT_INPUT_SUCCEEDED
             } finally {
                 field?.recycle()
             }
@@ -393,39 +529,95 @@ internal class MainScreenAutomation(
         path: IntArray,
         text: String,
         submit: Boolean = false,
-    ): Boolean {
-        if (text.length !in 1..500 || text.any { it.isISOControl() && it != '\n' }) return false
+        allowUnpreserved: Boolean = true,
+    ): Int {
+        if (text.length !in 1..500 || text.any { it.isISOControl() && it != '\n' }) {
+            return IEncoShellService.TEXT_INPUT_FAILED
+        }
         val expected = target
         target = null
-        if (id != frameId || expected?.windowPackage == null || path.size > MAX_MAIN_SCREEN_NODE_DEPTH) return false
-        return useAutomation(false) { automation ->
-            if (awaitTarget(automation) != expected) return@useAutomation false
-            val root = awaitRoot(automation) ?: return@useAutomation false
+        if (id != frameId || expected?.windowPackage == null || path.size > MAX_MAIN_SCREEN_NODE_DEPTH) {
+            Log.w("enco.device", "输入复核失败：帧或路径已失效")
+            return IEncoShellService.TEXT_INPUT_TARGET_CHANGED
+        }
+        return useAutomation(IEncoShellService.TEXT_INPUT_AUTOMATION_UNAVAILABLE) { automation ->
+            if (awaitTarget(automation) != expected) {
+                Log.w("enco.device", "输入复核失败：目标窗口已变化")
+                return@useAutomation IEncoShellService.TEXT_INPUT_TARGET_CHANGED
+            }
+            val root = awaitRoot(automation) ?: return@useAutomation IEncoShellService.TEXT_INPUT_AUTOMATION_UNAVAILABLE
             try {
                 if (root.windowId != expected.windowId || root.packageName?.toString() != expected.windowPackage ||
                     root.className?.toString() != expected.windowClass
                 ) {
-                    return@useAutomation false
+                    return@useAutomation IEncoShellService.TEXT_INPUT_TARGET_CHANGED
                 }
+                var result = IEncoShellService.TEXT_INPUT_TARGET_CHANGED
                 withNode(root, path.toList()) { node ->
                     if (!node.isVisibleToUser || !node.isEnabled || !node.exposesTextEditor() || node.isPassword) {
+                        Log.w("enco.device", "输入复核失败：目标不是可见可写编辑框")
                         return@withNode false
                     }
-                    if (!node.isFocused) {
-                        node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-                        if (!node.refresh() || !node.isFocused) return@withNode false
+                    if (!focusEditor(automation, node, { awaitTarget(automation) == expected })) {
+                        // WebView 可能把输入焦点保留在容器上，后续只允许目标节点粘贴，不向其他控件发粘贴键。
+                        Log.w("enco.device", "编辑框焦点未确认，改用目标节点粘贴")
                     }
                     val pasted =
-                        pasteFromClipboard(automation, text, node, replaceExisting = true, displayId = displayId) {
+                        pasteFromClipboard(
+                            automation,
+                            text,
+                            node,
+                            replaceExisting = true,
+                            displayId = displayId,
+                            allowUnpreserved = allowUnpreserved,
+                        ) {
                             awaitTarget(automation) == expected
                         }
-                    pasted && (
-                        !submit || (
-                            awaitTarget(automation) == expected && node.refresh() && node.isFocused &&
-                                !node.isPassword && node.text?.toString() == text && injectKey(automation, KeyEvent.KEYCODE_ENTER)
-                        )
-                    )
+                    if (pasted != IEncoShellService.TEXT_INPUT_SUCCEEDED) {
+                        result = pasted
+                        return@withNode false
+                    }
+                    if (!submit) {
+                        result = IEncoShellService.TEXT_INPUT_SUCCEEDED
+                        return@withNode true
+                    }
+                    if (awaitTarget(automation) != expected || !node.refresh() ||
+                        node.isPassword || node.text?.toString() != text
+                    ) {
+                        result = IEncoShellService.TEXT_INPUT_UNKNOWN
+                        return@withNode false
+                    }
+                    val focusConfirmed = node.isFocused
+                    val imeVisible = windows(automation).any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+                    val semanticSubmit =
+                        (!focusConfirmed || !imeVisible) &&
+                            node.actionList.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER) &&
+                            node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+                    val imeSubmit = !semanticSubmit && focusConfirmed && performImeAction(automation)
+                    val channel =
+                        when {
+                            imeSubmit -> "输入法按钮"
+                            semanticSubmit -> "编辑器动作"
+                            !focusConfirmed -> "焦点未确认"
+                            imeVisible -> "输入法无提交按钮"
+                            else -> "Enter 键"
+                        }
+                    Log.i("enco.device", "通用提交通道：$channel")
+                    val submitted =
+                        when {
+                            imeSubmit || semanticSubmit -> true
+                            !focusConfirmed || imeVisible -> false
+                            else -> injectKey(automation, KeyEvent.KEYCODE_ENTER)
+                        }
+                    result =
+                        if (submitted) {
+                            IEncoShellService.TEXT_INPUT_SUCCEEDED
+                        } else {
+                            IEncoShellService.TEXT_INPUT_UNKNOWN
+                        }
+                    submitted
                 }
+                result
             } finally {
                 root.recycle()
             }
@@ -489,10 +681,36 @@ internal class MainScreenAutomation(
     @Suppress("DEPRECATION")
     private fun readRoot(automation: UiAutomation): AccessibilityNodeInfo? {
         if (virtualScreen == null) return automation.rootInActiveWindow
-        val root = windows(automation).firstOrNull()?.root ?: return null
-        if (root.packageName?.toString() == launchedPackage && launchedPackage != null) return root
-        root.recycle()
-        return null
+        val expectedPackage = launchedPackage ?: return null
+        val available = windows(automation)
+        var selected: AccessibilityNodeInfo? = null
+        var selectedRank = -1
+        var selectedLayer = Int.MIN_VALUE
+        available.forEach { window ->
+            val root = window.root ?: return@forEach
+            if (root.packageName?.toString() != expectedPackage) {
+                root.recycle()
+                return@forEach
+            }
+            val rank =
+                when {
+                    window.isActive -> 3
+                    window.isFocused -> 2
+                    else -> 1
+                }
+            if (selected == null || rank > selectedRank || (rank == selectedRank && window.layer >= selectedLayer)) {
+                selected?.recycle()
+                selected = root
+                selectedRank = rank
+                selectedLayer = window.layer
+            } else {
+                root.recycle()
+            }
+        }
+        if (available.size > 1 && selected != null) {
+            Log.d("enco.device", "虚拟屏 ${available.size} 个窗口，选择 rank=$selectedRank layer=$selectedLayer")
+        }
+        return selected
     }
 
     private fun connectAutomation(): UiAutomation? {
@@ -569,6 +787,44 @@ internal class MainScreenAutomation(
         }
     }
 
+    private fun focusEditor(
+        automation: UiAutomation,
+        node: AccessibilityNodeInfo,
+        targetUnchanged: () -> Boolean,
+    ): Boolean {
+        if (node.refresh() && node.isFocused) return true
+        node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        if (node.refresh() && node.isFocused) return true
+        if (node.isClickable) {
+            node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            SystemClock.sleep(100)
+            if (node.refresh() && node.isFocused) return true
+        }
+
+        // WebView 编辑器可能忽略语义焦点，中心和文字起始区也可能需要连续两次真实触摸。
+        repeat(2) { attempt ->
+            if (!targetUnchanged()) return false
+            val bounds = Rect()
+            node.getBoundsInScreen(bounds)
+            if (bounds.isEmpty) return false
+            val x = if (attempt == 0) bounds.exactCenterX() else bounds.left + bounds.width() / 8f
+            val y = bounds.exactCenterY()
+            val downTime = SystemClock.uptimeMillis()
+            if (!sendTouch(automation, downTime, MotionEvent.ACTION_DOWN, x, y)) return false
+            SystemClock.sleep(50)
+            val completed = sendTouch(automation, downTime, MotionEvent.ACTION_UP, x, y)
+            if (!completed) {
+                sendTouch(automation, downTime, MotionEvent.ACTION_CANCEL, x, y)
+                return false
+            }
+            SystemClock.sleep(150)
+            val focused = node.refresh() && node.isFocused
+            Log.i("enco.device", "编辑框触摸聚焦：尝试=${attempt + 1}，区域=$bounds，结果=$focused")
+            if (focused) return true
+        }
+        return false
+    }
+
     private fun sendTouch(
         automation: UiAutomation,
         downTime: Long,
@@ -599,6 +855,8 @@ internal class MainScreenAutomation(
         const val AUTOMATION_CONNECT_RETRY_MS = 450L
         const val SWIPE_STEPS = 12
         const val SWIPE_STEP_MS = 20L
+        val IME_ACTION_LABELS =
+            setOf("搜索", "搜尋", "发送", "發送", "前往", "提交", "送出", "Go", "Search", "Send", "Submit")
         val ALLOWED_KEYS = setOf(KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_HOME, KeyEvent.KEYCODE_ENTER)
     }
 }

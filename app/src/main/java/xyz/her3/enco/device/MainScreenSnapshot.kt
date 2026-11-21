@@ -50,6 +50,7 @@ private fun appendNode(
             bottom = bounds.bottom
             packageName = node.packageName?.toString()
             className = node.className?.toString()
+            resourceId = node.viewIdResourceName
             text = if (node.isPassword) null else node.text?.toString()?.take(MAX_TEXT_LENGTH)
             contentDescription = node.contentDescription?.toString()?.take(MAX_TEXT_LENGTH)
             hintText = node.hintText?.toString()?.take(MAX_TEXT_LENGTH)

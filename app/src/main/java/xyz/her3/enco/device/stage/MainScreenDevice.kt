@@ -1,11 +1,15 @@
 package xyz.her3.enco.device.stage
 
 import android.graphics.Bitmap
+import android.os.RemoteException
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import xyz.her3.enco.core.agent.AppPerformResult
 import xyz.her3.enco.core.api.Action
 import xyz.her3.enco.core.api.ActionResult
 import xyz.her3.enco.core.api.Capability
@@ -22,6 +26,7 @@ import xyz.her3.enco.core.perception.ElementCompressor
 import xyz.her3.enco.device.a11y.ScreenCaptureAccessibilityService
 import xyz.her3.enco.device.shell.IEncoShellService
 import xyz.her3.enco.device.shell.IEncoVirtualStage
+import xyz.her3.enco.device.shell.ShellCallTimeoutException
 import xyz.her3.enco.device.shell.ShellFrame
 import xyz.her3.enco.device.shell.ShellNode
 import java.io.ByteArrayOutputStream
@@ -30,15 +35,20 @@ import java.io.ByteArrayOutputStream
  * 主屏舞台把控件树压缩为编号元素，动作通过 Shizuku 的固定 AIDL 执行。
  */
 internal class MainScreenDevice(
-    private val service: IEncoShellService,
+    private var service: IEncoShellService,
     private val readMainScreen: suspend () -> ShellFrame? = {
         ScreenCaptureAccessibilityService.service.value?.observeMainScreen()
     },
     private val captureFrame: suspend (suspend () -> ShellFrame?) -> ShellFrame? = { it() },
     private val performTouch: suspend (Int, Int, Boolean, suspend () -> Boolean) -> Boolean = { _, _, _, action -> action() },
-    private val virtualStage: IEncoVirtualStage? = null,
-) : DeviceController {
+    private val performWithoutOverlay: suspend (suspend () -> Boolean) -> Boolean = { it() },
+    private var virtualStage: IEncoVirtualStage? = null,
+    private val recoverService: (suspend () -> IEncoShellService)? = null,
+    private val recoverVirtualStage: (suspend () -> IEncoVirtualStage?)? = null,
+) : DeviceController,
+    PhoneControlDevice {
     private var last: Observation? = null
+    override val usesShizuku = true
 
     override val capabilities: Set<Capability> =
         setOf(
@@ -51,19 +61,48 @@ internal class MainScreenDevice(
         )
 
     override suspend fun open(stage: StageRequest): Stage {
-        val kind = if (virtualStage == null) StageKind.MAIN else StageKind.VIRTUAL_DISPLAY
+        val current = virtualStage
+        val kind = if (current == null) StageKind.MAIN else StageKind.VIRTUAL_DISPLAY
         require(stage.kind == kind) { "设备不支持该执行位置" }
-        return Stage(kind, id = if (virtualStage == null) "main" else withContext(Dispatchers.IO) { virtualStage.displayId.toString() })
+        return Stage(kind, id = if (current == null) "main" else withContext(Dispatchers.IO) { current.displayId.toString() })
     }
 
     override suspend fun observe(): Observation? =
         withContext(Dispatchers.IO) {
+            val previousPackage = last?.packageName
             last = null
-            val frame = if (virtualStage == null) captureFrame { service.observeMainScreen() } else virtualStage.observe()
+            val current = virtualStage
+            val frame = if (current == null) observeMainFrame() else observeVirtualFrame(current, previousPackage)
             frame?.toObservation()?.also { last = it }
         }
 
-    suspend fun observeForModel(): Observation? =
+    private suspend fun observeVirtualFrame(
+        current: IEncoVirtualStage,
+        previousPackage: String?,
+    ): ShellFrame? {
+        try {
+            return current.observe()
+        } catch (error: RemoteException) {
+            currentCoroutineContext().ensureActive()
+            val recover = recoverVirtualStage ?: throw error
+            val recovered = recover() ?: return null
+            virtualStage = recovered
+            if (previousPackage != null && !recovered.launchPackage(previousPackage)) return null
+            return recovered.observe()
+        }
+    }
+
+    private suspend fun observeMainFrame(): ShellFrame? =
+        try {
+            captureFrame { service.observeMainScreen() }
+        } catch (error: RemoteException) {
+            currentCoroutineContext().ensureActive()
+            val recover = recoverService ?: throw error
+            service = recover()
+            captureFrame { service.observeMainScreen() }
+        }
+
+    override suspend fun observeForModel(): Observation? =
         withContext(Dispatchers.IO) {
             if (virtualStage != null) return@withContext observe()
             val frame =
@@ -86,40 +125,120 @@ internal class MainScreenDevice(
         return null
     }
 
+    override suspend fun observeForAction(
+        expected: Observation,
+        action: Action,
+    ): Observation? = observeForAction()
+
+    override fun acceptsSnapshot(
+        expected: Observation,
+        current: Observation,
+    ): Boolean = true
+
     override suspend fun perform(
         observation: Observation,
         action: Action,
-    ): Boolean {
-        if (observation.id <= 0) return false
+    ): Boolean = performAction(observation, action) == AppPerformResult.DISPATCHED
+
+    override suspend fun performDetailed(
+        observation: Observation,
+        action: Action,
+    ): AppPerformResult = performAction(observation, action)
+
+    @Volatile
+    private var actionChannel: String? = null
+
+    override fun consumeActionChannel(): String? {
+        val result = actionChannel
+        actionChannel = null
+        return result
+    }
+
+    private suspend fun performAction(
+        observation: Observation,
+        action: Action,
+    ): AppPerformResult {
+        actionChannel = null
+        if (observation.id <= 0) return AppPerformResult.DEVICE_FAILED
         val gesture =
             when (action) {
-                is Action.Tap -> center(observation, action.target)?.let { (x, y) -> Touch(x, y) } ?: return false
-                is Action.TapAt -> Touch(action.x, action.y)
-                is Action.LongPress -> center(observation, action.target)?.let { (x, y) -> Touch(x, y) } ?: return false
-                is Action.LongPressAt -> Touch(action.x, action.y)
-                is Action.Scroll -> scrollTouch(observation, action) ?: return false
-                is Action.Swipe -> swipeTouch(observation, action) ?: return false
-                else -> null
+                is Action.Tap -> {
+                    center(observation, action.target)?.let { (x, y) -> Touch(x, y) } ?: return AppPerformResult.DEVICE_FAILED
+                }
+
+                is Action.TapAt -> {
+                    Touch(action.x, action.y)
+                }
+
+                is Action.LongPress -> {
+                    center(observation, action.target)?.let { (x, y) -> Touch(x, y) }
+                        ?: return AppPerformResult.DEVICE_FAILED
+                }
+
+                is Action.LongPressAt -> {
+                    Touch(action.x, action.y)
+                }
+
+                is Action.Scroll -> {
+                    scrollTouch(observation, action) ?: return AppPerformResult.DEVICE_FAILED
+                }
+
+                is Action.Swipe -> {
+                    swipeTouch(observation, action) ?: return AppPerformResult.DEVICE_FAILED
+                }
+
+                else -> {
+                    null
+                }
             }
+        var outcome = AppPerformResult.DEVICE_FAILED
         val execute =
             suspend {
                 withContext(Dispatchers.IO) {
                     try {
-                        if (gesture == null) executeOther(observation, action) else executeTouch(observation.id, action, gesture)
+                        outcome =
+                            when {
+                                action is Action.Type -> executeText(observation, action)
+                                gesture == null -> executeOtherDetailed(observation, action)
+                                else -> executeTouchDetailed(observation, action, gesture)
+                            }
+                        outcome == AppPerformResult.DISPATCHED
+                    } catch (error: ShellCallTimeoutException) {
+                        outcome = AppPerformResult.DEVICE_QUEUE_TIMEOUT
+                        false
                     } catch (error: CancellationException) {
                         throw error
+                    } catch (error: RemoteException) {
+                        outcome = AppPerformResult.DEVICE_EXCEPTION
+                        false
                     } catch (error: Exception) {
-                        Log.w("enco.device", "主屏动作未执行：${error.javaClass.simpleName}")
+                        Log.w("enco.device", "主屏动作结果未知：${error.javaClass.simpleName}")
+                        outcome = AppPerformResult.DEVICE_EXCEPTION
                         false
                     }
                 }
             }
-        return if (gesture == null || virtualStage != null) {
-            execute()
-        } else {
-            val requiresVisiblePoint = action is Action.TapAt || action is Action.LongPressAt
-            performTouch(gesture.x, gesture.y, requiresVisiblePoint, execute)
+        when {
+            virtualStage != null -> {
+                execute()
+            }
+
+            // 上下文菜单和输入法提交也可能被浮窗挡住，整个输入过程都要避让。
+            action is Action.Type -> {
+                performWithoutOverlay(execute)
+            }
+
+            gesture == null -> {
+                execute()
+            }
+
+            else -> {
+                val requiresVisiblePoint = action is Action.TapAt || action is Action.LongPressAt
+                performTouch(gesture.x, gesture.y, requiresVisiblePoint, execute)
+            }
         }
+        currentCoroutineContext().ensureActive()
+        return outcome
     }
 
     override suspend fun perform(action: Action): ActionResult {
@@ -134,68 +253,165 @@ internal class MainScreenDevice(
             ActionResult(success = launch(query))
         }
 
-    private fun executeTouch(
-        frameId: Long,
-        action: Action,
-        touch: Touch,
-    ): Boolean =
-        when (action) {
-            is Action.Tap, is Action.TapAt -> {
-                virtualStage?.tap(frameId, touch.x, touch.y) ?: service.tap(frameId, touch.x, touch.y)
-            }
-
-            is Action.LongPress, is Action.LongPressAt -> {
-                virtualStage?.longPress(frameId, touch.x, touch.y)
-                    ?: service.longPress(frameId, touch.x, touch.y)
-            }
-
-            is Action.Scroll, is Action.Swipe -> {
-                virtualStage?.swipe(frameId, touch.x, touch.y, touch.toX, touch.toY)
-                    ?: service.swipe(frameId, touch.x, touch.y, touch.toX, touch.toY)
-            }
-
-            else -> {
-                false
-            }
-        }
-
-    private fun executeOther(
+    private suspend fun executeTouchDetailed(
         observation: Observation,
         action: Action,
-    ): Boolean {
+        touch: Touch,
+    ): AppPerformResult {
+        currentCoroutineContext().ensureActive()
         val frameId = observation.id
         return when (action) {
-            is Action.Type -> {
-                val path = observation.elements.firstOrNull { it.id == action.target }?.editPath ?: return false
-                if (virtualStage != null) {
-                    virtualStage.setText(frameId, path.toIntArray(), action.text, action.submit)
-                } else if (action.submit) {
-                    service.submitMainScreenText(frameId, path.toIntArray(), action.text)
+            is Action.Tap -> {
+                val semantic = performSemanticActionDetailed(observation, action.target, IEncoShellService.NODE_ACTION_TAP)
+                if (semantic == AppPerformResult.DEVICE_FAILED || semantic == AppPerformResult.INJECTION_FAILED) {
+                    currentCoroutineContext().ensureActive()
+                    actionResult(virtualStage?.tap(frameId, touch.x, touch.y) ?: service.tap(frameId, touch.x, touch.y), "coordinate")
                 } else {
-                    service.setText(frameId, path.toIntArray(), action.text)
+                    semantic
                 }
             }
 
-            Action.Back -> {
-                virtualStage?.back(frameId) ?: service.backOnMainScreen(frameId)
+            is Action.TapAt -> {
+                actionResult(virtualStage?.tap(frameId, touch.x, touch.y) ?: service.tap(frameId, touch.x, touch.y), "coordinate")
             }
 
-            Action.Home -> {
-                virtualStage == null && service.pressHome()
+            is Action.LongPress -> {
+                val semantic = performSemanticActionDetailed(observation, action.target, IEncoShellService.NODE_ACTION_LONG_PRESS)
+                if (semantic == AppPerformResult.DEVICE_FAILED || semantic == AppPerformResult.INJECTION_FAILED) {
+                    currentCoroutineContext().ensureActive()
+                    actionResult(
+                        virtualStage?.longPress(frameId, touch.x, touch.y) ?: service.longPress(frameId, touch.x, touch.y),
+                        "coordinate",
+                    )
+                } else {
+                    semantic
+                }
             }
 
-            is Action.Launch -> {
-                launch(action.app)
+            is Action.LongPressAt -> {
+                actionResult(
+                    virtualStage?.longPress(frameId, touch.x, touch.y) ?: service.longPress(frameId, touch.x, touch.y),
+                    "coordinate",
+                )
             }
 
-            is Action.Wait -> {
-                Thread.sleep(action.ms.toLong())
-                true
+            is Action.Scroll -> {
+                val semanticAction =
+                    if (action.forward) {
+                        IEncoShellService.NODE_ACTION_SCROLL_FORWARD
+                    } else {
+                        IEncoShellService.NODE_ACTION_SCROLL_BACKWARD
+                    }
+                val semantic = performSemanticActionDetailed(observation, action.target, semanticAction)
+                if (semantic == AppPerformResult.DEVICE_FAILED || semantic == AppPerformResult.INJECTION_FAILED) {
+                    currentCoroutineContext().ensureActive()
+                    actionResult(
+                        virtualStage?.swipe(frameId, touch.x, touch.y, touch.toX, touch.toY)
+                            ?: service.swipe(frameId, touch.x, touch.y, touch.toX, touch.toY),
+                        "coordinate",
+                    )
+                } else {
+                    semantic
+                }
+            }
+
+            is Action.Swipe -> {
+                actionResult(
+                    virtualStage?.swipe(frameId, touch.x, touch.y, touch.toX, touch.toY)
+                        ?: service.swipe(frameId, touch.x, touch.y, touch.toX, touch.toY),
+                    "coordinate",
+                )
             }
 
             else -> {
-                false
+                AppPerformResult.DEVICE_FAILED
             }
+        }
+    }
+
+    private fun performSemanticActionDetailed(
+        observation: Observation,
+        target: Int,
+        action: Int,
+    ): AppPerformResult {
+        val path = observation.elements.firstOrNull { it.id == target }?.nodePath ?: return AppPerformResult.DEVICE_FAILED
+        val result =
+            virtualStage?.performNodeAction(observation.id, path.toIntArray(), action)
+                ?: service.performNodeAction(observation.id, path.toIntArray(), action)
+        return actionResult(result, "semantic_node")
+    }
+
+    private fun actionResult(
+        result: Int,
+        channel: String,
+    ): AppPerformResult {
+        actionChannel = channel
+        return when (result) {
+            IEncoShellService.ACTION_DISPATCHED -> AppPerformResult.DISPATCHED
+            IEncoShellService.ACTION_TARGET_CHANGED -> AppPerformResult.TARGET_CHANGED
+            IEncoShellService.ACTION_AUTOMATION_UNAVAILABLE -> AppPerformResult.AUTOMATION_UNAVAILABLE
+            IEncoShellService.ACTION_INJECTION_FAILED -> AppPerformResult.INJECTION_FAILED
+            IEncoShellService.ACTION_UNKNOWN -> AppPerformResult.DEVICE_UNKNOWN
+            else -> AppPerformResult.DEVICE_FAILED
+        }
+    }
+
+    private suspend fun executeOtherDetailed(
+        observation: Observation,
+        action: Action,
+    ): AppPerformResult {
+        currentCoroutineContext().ensureActive()
+        val frameId = observation.id
+        return when (action) {
+            Action.Back -> {
+                actionResult(virtualStage?.back(frameId) ?: service.backOnMainScreen(frameId), "key")
+            }
+
+            Action.Home -> {
+                actionChannel = "key"
+                if (virtualStage == null && service.pressHome()) AppPerformResult.DISPATCHED else AppPerformResult.DEVICE_FAILED
+            }
+
+            is Action.Launch -> {
+                actionChannel = "launch"
+                if (launch(action.app)) AppPerformResult.DISPATCHED else AppPerformResult.DEVICE_FAILED
+            }
+
+            is Action.Wait -> {
+                actionChannel = "wait"
+                Thread.sleep(action.ms.toLong())
+                AppPerformResult.DISPATCHED
+            }
+
+            else -> {
+                AppPerformResult.DEVICE_FAILED
+            }
+        }
+    }
+
+    private fun executeText(
+        observation: Observation,
+        action: Action.Type,
+    ): AppPerformResult {
+        val frameId = observation.id
+        val path = observation.elements.firstOrNull { it.id == action.target }?.editPath ?: return AppPerformResult.DEVICE_FAILED
+        actionChannel = "clipboard"
+        val current = virtualStage
+        val result =
+            if (current != null) {
+                current.setText(frameId, path.toIntArray(), action.text, action.submit, true)
+            } else if (action.submit) {
+                service.submitMainScreenText(frameId, path.toIntArray(), action.text, true)
+            } else {
+                service.setText(frameId, path.toIntArray(), action.text, true)
+            }
+        return when (result) {
+            IEncoShellService.TEXT_INPUT_SUCCEEDED -> AppPerformResult.DISPATCHED
+            IEncoShellService.TEXT_INPUT_UNKNOWN -> AppPerformResult.DEVICE_UNKNOWN
+            IEncoShellService.TEXT_INPUT_TARGET_CHANGED -> AppPerformResult.TARGET_CHANGED
+            IEncoShellService.TEXT_INPUT_AUTOMATION_UNAVAILABLE -> AppPerformResult.AUTOMATION_UNAVAILABLE
+            IEncoShellService.TEXT_INPUT_INJECTION_FAILED -> AppPerformResult.INJECTION_FAILED
+            else -> AppPerformResult.DEVICE_FAILED
         }
     }
 
@@ -235,8 +451,27 @@ internal class MainScreenDevice(
         val toY: Int = y,
     )
 
-    private fun launch(app: String): Boolean {
-        if (virtualStage != null) return virtualStage.launchPackage(app)
+    private suspend fun launch(app: String): Boolean {
+        val current = virtualStage
+        try {
+            return launchOnce(app)
+        } catch (error: RemoteException) {
+            currentCoroutineContext().ensureActive()
+            if (current != null) {
+                val recover = recoverVirtualStage ?: throw error
+                val recovered = recover() ?: return false
+                virtualStage = recovered
+                return launchOnce(app)
+            }
+            val recover = recoverService ?: throw error
+            currentCoroutineContext().ensureActive()
+            service = recover()
+            return launchOnce(app)
+        }
+    }
+
+    private fun launchOnce(app: String): Boolean {
+        virtualStage?.let { return it.launchPackage(app) }
         if (app.contains('.')) return service.launchPackage(app)
         return when (app.trim().lowercase()) {
             "settings", "设置" -> service.launchApp(IEncoShellService.APP_SETTINGS)
@@ -260,7 +495,7 @@ internal class MainScreenDevice(
     }
 }
 
-private fun ShellFrame.toObservation(): Observation {
+internal fun ShellFrame.toObservation(): Observation {
     val rawNodes = nodes.map(ShellNode::toRawNode)
     val compressed = ElementCompressor.compress(rawNodes, width, height)
     return Observation(
@@ -280,7 +515,7 @@ private fun ShellFrame.toObservation(): Observation {
     )
 }
 
-private fun ShellNode.toRawNode(): RawNode =
+internal fun ShellNode.toRawNode(): RawNode =
     RawNode(
         nodePath = nodePath.toList(),
         bounds = IntRect(left, top, right, bottom),
@@ -298,6 +533,7 @@ private fun ShellNode.toRawNode(): RawNode =
         canScrollBackward = canScrollBackward,
         canEdit = canEdit,
         focused = focused,
+        resourceId = resourceId,
     )
 
 private fun Bitmap.toScreenshot(): Screenshot {

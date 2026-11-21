@@ -5,7 +5,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
@@ -316,13 +318,22 @@ internal class ChatClient(
                 .apply { if (config.apiKey.isNotEmpty()) header("Authorization", "Bearer ${config.apiKey}") }
                 .build()
 
-        return readEvents(request, tools != null || messages.any { it.toolCallId != null }).retryWhen { failure, attempt ->
-            if (attempt == 0L && (failure as? ChatException)?.reason == ChatFailure.RATE_LIMITED) {
-                delay(rateLimitDelayMillis)
-                true
-            } else {
-                false
-            }
+        return flow {
+            var receivedOutput = false
+            readEvents(request, tools != null || messages.any { it.toolCallId != null })
+                .onEach { receivedOutput = true }
+                .retryWhen { failure, attempt ->
+                    val reason = (failure as? ChatException)?.reason
+                    val retryable =
+                        reason == ChatFailure.RATE_LIMITED ||
+                            (!receivedOutput && (reason == ChatFailure.NETWORK || reason == ChatFailure.TIMEOUT))
+                    if (attempt == 0L && retryable) {
+                        delay(rateLimitDelayMillis)
+                        true
+                    } else {
+                        false
+                    }
+                }.collect { emit(it) }
         }
     }
 

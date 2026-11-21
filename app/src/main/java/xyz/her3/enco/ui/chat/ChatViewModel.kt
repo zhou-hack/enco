@@ -76,6 +76,7 @@ internal data class ChatTaskProcess(
     val taskId: String?,
     val message: Int,
     val phases: List<PhoneTaskProgress>,
+    val runSummary: String? = null,
 )
 
 internal class ChatViewModel(
@@ -423,7 +424,8 @@ internal class ChatViewModel(
                 if (task == null) {
                     it.taskProcesses
                 } else {
-                    it.taskProcesses + (it.messages.size + 1 to ChatTaskProcess(task.taskId, task.message, task.history))
+                    it.taskProcesses +
+                        (it.messages.size + 1 to ChatTaskProcess(task.taskId, task.message, task.history, task.runSummary))
                 }
             it.copy(
                 messages = it.messages + listOf(prompt, ChatMessage("assistant", reply)),

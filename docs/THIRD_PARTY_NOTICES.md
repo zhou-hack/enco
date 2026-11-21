@@ -8,6 +8,8 @@
 | [AndroidX Activity 与 Jetpack Compose](https://github.com/androidx/androidx) | Activity 接入 Compose、Compose UI、Foundation | Apache-2.0 |
 | [kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines) | 协程、状态流、Android 主线程调度和任务取消 | Apache-2.0 |
 | [Shizuku API 与 Provider](https://github.com/RikkaApps/Shizuku-API) | Shizuku 授权及绑定助手进程 | MIT |
+| [LibADB Android BC 3.2.0](https://github.com/osservatorionessuno/libadb-android-bc/tree/3.2.0) | 本机 ADB 配对及流连接 | Apache-2.0 选项，部分文件 BSD-3-Clause。见该版本的 `COPYING` 和 `LICENSES` |
+| [Bouncy Castle Java 1.84](https://www.bouncycastle.org/licence.html) | 无线调试依赖的 TLS、加密算法和自签名证书 | Bouncy Castle 许可证 |
 | [AndroidHiddenApiBypass](https://github.com/LSPosed/AndroidHiddenApiBypass) | 助手进程初始化隐藏 API 访问 | Apache-2.0 |
 | [OkHttp 与 OkHttp SSE](https://github.com/square/okhttp) | 连接用户配置的模型服务，接收流式回复 | Apache-2.0 |
 | [HtmlCleaner](https://htmlcleaner.sourceforge.net/license.php) | 从分享的网页和 HTML 提取正文 | BSD-3-Clause |

@@ -43,18 +43,24 @@ class ElementCompressorTest {
     }
 
     @Test
-    fun usesNearestClickableAncestor() {
+    fun usesNearestClickableAncestorPathAndBoundsWithChildLabel() {
         val nodes =
             listOf(
                 node(listOf(0), canTap = true, contentDescription = "外层"),
-                node(listOf(0, 0), canTap = true, contentDescription = "蓝牙行"),
-                node(listOf(0, 0, 0), text = "蓝牙"),
+                node(
+                    listOf(0, 0),
+                    bounds = IntRect(100, 200, 500, 600),
+                    canTap = true,
+                    contentDescription = "蓝牙行",
+                ),
+                node(listOf(0, 0, 0), bounds = IntRect(120, 220, 180, 280), text = "蓝牙"),
             )
 
         val bluetooth = ElementCompressor.compress(nodes, 1000, 2000).elements.single { it.label == "蓝牙" }
 
         assertTrue(bluetooth.canTap)
         assertEquals(listOf(0, 0), bluetooth.nodePath)
+        assertEquals(IntRect(100, 100, 500, 300), bluetooth.bounds)
     }
 
     @Test
@@ -119,6 +125,59 @@ class ElementCompressorTest {
     }
 
     @Test
+    fun keepsDuplicateChildLabelsOnDistinctClickableAncestors() {
+        val nodes =
+            listOf(
+                node(
+                    listOf(0),
+                    bounds = IntRect(0, 0, 500, 200),
+                    contentDescription = "项目",
+                    canTap = true,
+                ),
+                node(listOf(0, 0), bounds = IntRect(20, 20, 120, 80), text = "项目"),
+                node(
+                    listOf(1),
+                    bounds = IntRect(0, 400, 500, 600),
+                    contentDescription = "项目",
+                    canTap = true,
+                ),
+                node(listOf(1, 0), bounds = IntRect(20, 420, 120, 480), text = "项目"),
+            )
+
+        val elements = ElementCompressor.compress(nodes, 1000, 2000).elements
+
+        assertEquals(2, elements.size)
+        assertEquals(listOf(listOf(0), listOf(1)), elements.map { it.nodePath })
+        assertEquals(listOf(IntRect(0, 0, 500, 100), IntRect(0, 200, 500, 300)), elements.map { it.bounds })
+    }
+
+    @Test
+    fun preservesActionTargetClassResourceAndParentContext() {
+        val nodes =
+            listOf(
+                node(
+                    listOf(0),
+                    contentDescription = "搜索区域",
+                    canTap = true,
+                    className = "android.widget.FrameLayout",
+                    resourceId = "app:id/search_container",
+                ),
+                node(
+                    listOf(0, 0),
+                    text = "搜索",
+                    className = "android.widget.TextView",
+                    resourceId = "app:id/search_title",
+                ),
+            )
+
+        val element = ElementCompressor.compress(nodes, 1000, 2000).elements.single { it.label == "搜索" }
+
+        assertEquals("android.widget.FrameLayout", element.className)
+        assertEquals("app:id/search_container", element.resourceId)
+        assertEquals("搜索区域", element.contextLabel)
+    }
+
+    @Test
     fun disabledNodeHasNoActionCapabilities() {
         val path = listOf(0)
         val nodes =
@@ -148,11 +207,16 @@ class ElementCompressorTest {
     }
 
     @Test
-    fun inheritsLongPressFromNearestAncestor() {
+    fun inheritsLongPressPathAndBoundsFromNearestAncestor() {
         val nodes =
             listOf(
-                node(listOf(0), contentDescription = "更多", canLongPress = true),
-                node(listOf(0, 0), text = "项目"),
+                node(
+                    listOf(0),
+                    bounds = IntRect(0, 200, 600, 500),
+                    contentDescription = "更多",
+                    canLongPress = true,
+                ),
+                node(listOf(0, 0), bounds = IntRect(20, 220, 200, 280), text = "项目"),
             )
 
         val item = ElementCompressor.compress(nodes, 1000, 2000).elements.single { it.label == "项目" }
@@ -160,6 +224,7 @@ class ElementCompressorTest {
         assertTrue(item.canLongPress)
         assertFalse(item.canTap)
         assertEquals(listOf(0), item.nodePath)
+        assertEquals(IntRect(0, 100, 600, 250), item.bounds)
     }
 
     @Test
@@ -260,6 +325,8 @@ class ElementCompressorTest {
         canScrollBackward: Boolean = false,
         password: Boolean = false,
         editPath: List<Int>? = null,
+        className: String? = null,
+        resourceId: String? = null,
     ): RawNode =
         RawNode(
             nodePath = path,
@@ -276,5 +343,7 @@ class ElementCompressorTest {
             canScrollBackward = canScrollBackward,
             canEdit = canEdit,
             editPath = editPath,
+            className = className,
+            resourceId = resourceId,
         )
 }

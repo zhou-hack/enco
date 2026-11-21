@@ -2,6 +2,7 @@ package xyz.her3.enco.device.service
 
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -25,6 +26,15 @@ internal suspend fun resolveTaskApps(
             val match = matchInstalledTaskApp(installed, name) ?: return@withContext null
             resolved[match.first] = match.second
         }
+        // #region debug-point D:app-resolution
+        val maps = installed.firstOrNull { it.first == "com.google.android.apps.maps" }
+        Log.i(
+            "enco.device",
+            "[DEBUG] sessionId=app-invalid-action runId=pre-fix hypothesisId=D location=resolveTaskApps " +
+                "msg=app_resolution data=requested=$names installedCount=${installed.size} " +
+                "mapsVisible=${maps != null} mapsLabel=${maps?.second} resolved=${resolved.keys}",
+        )
+        // #endregion
         resolved.takeIf { it.isNotEmpty() }
     }
 
@@ -51,4 +61,21 @@ private val appAliases =
         "微信" to "com.tencent.mm",
         "wechat" to "com.tencent.mm",
         "gmail" to "com.google.android.gm",
+        "chrome" to "com.android.chrome",
+        "google chrome" to "com.android.chrome",
+        "谷歌浏览器" to "com.android.chrome",
+        "小米浏览器" to "com.android.browser",
+        "小米瀏覽器" to "com.android.browser",
+        "maps" to "com.google.android.apps.maps",
+        "google maps" to "com.google.android.apps.maps",
+        "地图" to "com.google.android.apps.maps",
+        "地圖" to "com.google.android.apps.maps",
+        "google地图" to "com.google.android.apps.maps",
+        "google 地图" to "com.google.android.apps.maps",
+        "计算器" to "com.miui.calculator",
+        "計算機" to "com.miui.calculator",
+        "小米笔记" to "com.miui.notes",
+        "小米筆記" to "com.miui.notes",
+        "笔记" to "com.miui.notes",
+        "筆記" to "com.miui.notes",
     )

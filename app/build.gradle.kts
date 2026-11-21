@@ -53,6 +53,8 @@ dependencies {
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
     implementation(libs.hiddenapibypass)
+    implementation(libs.wireless.adb)
+    implementation(libs.wireless.adb.certificate)
 
     testImplementation(libs.junit)
     testImplementation(libs.mockwebserver)

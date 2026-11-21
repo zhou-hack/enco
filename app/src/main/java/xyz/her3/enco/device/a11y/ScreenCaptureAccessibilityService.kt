@@ -1,12 +1,20 @@
 package xyz.her3.enco.device.a11y
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.KeyguardManager
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Point
+import android.graphics.Rect
+import android.hardware.display.DisplayManager
+import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,16 +26,30 @@ import xyz.her3.enco.device.overlay.PhoneTaskOverlayService
 import xyz.her3.enco.device.readMainScreenNodes
 import xyz.her3.enco.device.shell.ShellFrame
 import xyz.her3.enco.device.toMainScreenPreview
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resumeWithException
 
 class ScreenCaptureAccessibilityService : AccessibilityService() {
+    private val frameIds = AtomicLong()
+
+    @Volatile
+    internal var lastUiEvent = 0L
+        private set
+
     override fun onServiceConnected() {
         super.onServiceConnected()
+        serviceInfo =
+            serviceInfo.apply {
+                flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+                    AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+            }
         connected.value = this
         PhoneTaskOverlayService.startIfAllowed(this)
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event != null && event.packageName?.toString() != packageName) lastUiEvent = SystemClock.uptimeMillis()
+    }
 
     override fun onInterrupt() = Unit
 
@@ -94,6 +116,50 @@ class ScreenCaptureAccessibilityService : AccessibilityService() {
         return root
     }
 
+    internal fun controlAvailable(): Boolean =
+        service.value === this &&
+            getSystemService(PowerManager::class.java).isInteractive &&
+            !getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+    @Suppress("DEPRECATION")
+    internal fun <T> withControlWindow(block: (AccessibilityNodeInfo, ControlWindow) -> T): T? {
+        if (!controlAvailable()) return null
+        val display = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY) ?: return null
+        val size = Point().also(display::getRealSize)
+        if (size.x <= 0 || size.y <= 0) return null
+        val windows = windowsOnAllDisplays[Display.DEFAULT_DISPLAY].orEmpty()
+        val apps = windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+        val window = apps.firstOrNull { it.isActive } ?: apps.firstOrNull { it.isFocused } ?: return null
+        val root = window.root ?: return null
+        try {
+            if (!root.refresh()) return null
+            val owner = root.packageName?.toString()?.takeIf { it.isNotBlank() && it != packageName } ?: return null
+            val bounds = Rect().also(window::getBoundsInScreen)
+            val occluders =
+                windows
+                    .filter {
+                        it.layer > window.layer && it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY
+                    }.map { above -> Rect().also(above::getBoundsInScreen) }
+            return block(root, ControlWindow(window.id, owner, size.x, size.y, display.rotation, bounds, occluders))
+        } finally {
+            root.recycle()
+        }
+    }
+
+    internal fun readControlTree(): ControlTree? =
+        withControlWindow { root, window ->
+            ControlTree(
+                window,
+                ShellFrame().apply {
+                    id = frameIds.incrementAndGet()
+                    packageName = window.owner
+                    width = window.width
+                    height = window.height
+                    nodes = root.readControlNodes()
+                },
+            )
+        }
+
     private fun AccessibilityNodeInfo.identity(): WindowIdentity = WindowIdentity(windowId, packageName?.toString(), className?.toString())
 
     private data class WindowIdentity(
@@ -127,7 +193,7 @@ class ScreenCaptureAccessibilityService : AccessibilityService() {
                     }
 
                     override fun onFailure(errorCode: Int) {
-                        continuation.resumeWithException(IllegalStateException("无障碍截图失败，系统错误 $errorCode"))
+                        continuation.resumeWithException(AccessibilityCaptureException(errorCode))
                     }
                 },
             )
@@ -138,3 +204,32 @@ class ScreenCaptureAccessibilityService : AccessibilityService() {
         val service = connected.asStateFlow()
     }
 }
+
+internal data class ControlWindow(
+    val id: Int,
+    val owner: String,
+    val width: Int,
+    val height: Int,
+    val rotation: Int,
+    val bounds: Rect,
+    val occluders: List<Rect>,
+)
+
+internal data class ControlTree(
+    val window: ControlWindow,
+    val frame: ShellFrame,
+)
+
+internal class AccessibilityCaptureException(
+    val code: Int,
+) : IllegalStateException("无障碍截图失败，系统错误 $code")
+
+internal const val REDACTED_ID = "〔号码已隐藏〕"
+private val privateNumber = Regex("""(?<!\p{Nd})(?:\p{Nd}[ -]?){14,18}[\p{Nd}Xx](?!\p{Nd})""")
+
+internal fun AccessibilityNodeInfo.readControlNodes() =
+    readMainScreenNodes().onEach { node ->
+        node.text = node.text?.replace(privateNumber, REDACTED_ID)
+        node.contentDescription = node.contentDescription?.replace(privateNumber, REDACTED_ID)
+        node.hintText = node.hintText?.replace(privateNumber, REDACTED_ID)
+    }

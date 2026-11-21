@@ -108,15 +108,39 @@ class ActionParserTest {
     }
 
     @Test
-    fun acceptsJsonFenceAndRejectsUnknownShellOrMalformedInput() {
+    fun parsesSingleFinishActionFromRealisticReplies() {
+        val action = Action.Finish(true, "已在 Chrome 中完成搜索")
+        val json = """{"action":"finish","success":true,"summary":"已在 Chrome 中完成搜索"}"""
+        assertEquals(action, parse("已完成 Chrome 搜索。\n$json"))
+        assertEquals(action, parse("已按要求完成搜索。\n```json\n$json\n```"))
+    }
+
+    @Test
+    fun rejectsMultipleParseableActionObjects() {
+        val tap = """{"action":"tap","target":1}"""
+        val finish = """{"action":"finish","success":true,"summary":"完成"}"""
+        assertNull(parse("先点击。\n$tap\n再结束。\n$finish"))
+        assertNull(parse("[$tap,$finish]"))
+    }
+
+    @Test
+    fun ignoresBracesAndEscapesInsideActionStrings() {
+        assertEquals(
+            Action.Finish(true, "找到 \"{Chrome 搜索}\"，路径 C:\\temp"),
+            parse("""说明：{"action":"finish","success":true,"summary":"找到 \"{Chrome 搜索}\"，路径 C:\\temp"} 完毕"""),
+        )
+    }
+
+    @Test
+    fun acceptsJsonFenceAndTrailingTextAndRejectsUnknownShellOrMalformedInput() {
         assertEquals(Action.Home, parse("```json\n{\"action\":\"home\"}\n```"))
+        assertEquals(Action.Home, parse("""{"action":"home"} trailing"""))
         listOf(
             """{"action":"shell","command":"anything"}""",
             """{"action":"unknown"}""",
             """{"action":1}""",
             """[]""",
             """not json""",
-            """{"action":"home"} trailing""",
         ).forEach { assertNull(it, parse(it)) }
     }
 

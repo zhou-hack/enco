@@ -31,7 +31,7 @@
 | 包名 | `xyz.her3.enco`（`applicationId` 与 Kotlin 包名一致；`agent-core` 用 `xyz.her3.enco.core`） |
 | 构建 | Gradle 9.9.1、AGP 9.5.1（**内置 Kotlin：不要应用 `kotlin-android` 插件，不能用 kapt**）、KSP 2.3.12、JDK 17、Version Catalog |
 | 系统版本 | compileSdk 37、targetSdk 36、minSdk 30（Android 11）；**两台测试机都是 Android 14** |
-| 手机控制 | **Shizuku**（Shizuku API 13.1.5 + UserService 助手进程 + `UiAutomation` + HiddenApiBypass）负责启动应用和执行动作。无障碍服务只读取主屏控件和截图（见设计文档 7.1、7.2 节） |
+| 手机控制 | **无障碍优先**，负责主屏观察、节点动作、手势和返回。Shizuku UserService 和本机无线调试助手提供注入兜底。原 Shizuku 模式和虚拟屏继续使用 `UiAutomation`（见设计文档 7.1、7.2 节） |
 | 并发 | Kotlin Coroutines + Flow（`StateFlow` / `SharedFlow`，不用 LiveData、RxJava） |
 | 网络 | OkHttp 5 + okhttp-sse + kotlinx.serialization，只对接 OpenAI 兼容接口，不用 Retrofit 和厂商 SDK |
 | 存储 | Room 2.8（KSP，含 FTS4）+ DataStore；API Key 用 Android Keystore（AES-GCM）加密 |

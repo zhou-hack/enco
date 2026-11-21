@@ -69,6 +69,17 @@ internal fun PhoneTaskPermissionDialog(
 }
 
 @Composable
+internal fun PhoneTaskLaunchHelpDialog(onDismiss: () -> Unit) {
+    PhoneDialogFrame(
+        stringResource(R.string.phone_task_app_launch_title),
+        stringResource(R.string.phone_task_app_launch_failed),
+        onDismiss,
+    ) {
+        DialogAction(R.string.screen_control_close, primary = true, modifier = Modifier.fillMaxWidth(), onClick = onDismiss)
+    }
+}
+
+@Composable
 internal fun PhoneTaskPreview(
     preview: Bitmap,
     modifier: Modifier = Modifier,

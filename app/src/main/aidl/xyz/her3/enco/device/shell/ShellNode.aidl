@@ -20,4 +20,5 @@ parcelable ShellNode {
     boolean canScrollForward;
     boolean canScrollBackward;
     boolean focused;
+    @nullable String resourceId;
 }

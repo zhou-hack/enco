@@ -11,12 +11,14 @@ import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
 import xyz.her3.enco.campus.CampusCardStore
 import xyz.her3.enco.campus.CampusReminders
+import xyz.her3.enco.device.a11y.ScreenshotAccessibilityRecovery
 
 class EncoApp : Application() {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
+        ScreenshotAccessibilityRecovery.start(this)
         appScope.launch {
             CampusCardStore(this@EncoApp)
                 .cards

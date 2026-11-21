@@ -11,6 +11,7 @@ import org.lsposed.hiddenapibypass.HiddenApiBypass
 import xyz.her3.enco.BuildConfig
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
 import kotlin.system.exitProcess
 
 class EncoShellService(
@@ -21,6 +22,7 @@ class EncoShellService(
     }
 
     private val screen = MainScreenAutomation()
+    private val callGate = ShellCallGate()
     private val screenExpiry = Executors.newSingleThreadScheduledExecutor()
     private var virtualStage: VirtualStage? = null
     private val screenshotRecovery = ScreenshotClientRecovery(context, ::reconnectScreenshotAccessibility)
@@ -33,7 +35,7 @@ class EncoShellService(
         frameId: Long,
         x: Int,
         y: Int,
-    ): Boolean = runAsService { screen.touch(frameId, x, y, x, y, swipe = false) }
+    ): Int = runAsService { screen.touch(frameId, x, y, x, y, swipe = false) }
 
     override fun swipe(
         frameId: Long,
@@ -41,7 +43,7 @@ class EncoShellService(
         fromY: Int,
         toX: Int,
         toY: Int,
-    ): Boolean = runAsService { screen.touch(frameId, fromX, fromY, toX, toY, swipe = true) }
+    ): Int = runAsService { screen.touch(frameId, fromX, fromY, toX, toY, swipe = true) }
 
     override fun pressBack(): Boolean = runAsService { screen.pressKey(KeyEvent.KEYCODE_BACK) }
 
@@ -74,6 +76,8 @@ class EncoShellService(
 
     override fun grantSelfPermissions(): Int = runAsService { ShellPermissionGranter.grant() }
 
+    override fun grantAccessibilityRecovery(): Boolean = runAsService { ShellPermissionGranter.grantAccessibilityRecovery() }
+
     override fun reconnectScreenshotAccessibility(): Boolean = runAsService { ShellPermissionGranter.reconnectScreenshotAccessibility() }
 
     override fun watchScreenshotClient(client: IBinder) {
@@ -94,7 +98,7 @@ class EncoShellService(
         frameId: Long,
         x: Int,
         y: Int,
-    ): Boolean = runAsService { screen.longPress(frameId, x, y) }
+    ): Int = runAsService { screen.longPress(frameId, x, y) }
 
     override fun pressKey(keyCode: Int): Boolean = runAsService { screen.pressKey(keyCode) }
 
@@ -104,15 +108,23 @@ class EncoShellService(
         frameId: Long,
         path: IntArray,
         text: String,
-    ): Boolean = runAsService { screen.setText(frameId, path, text) }
+        allowUnpreserved: Boolean,
+    ): Int = runAsService { screen.setText(frameId, path, text, allowUnpreserved = allowUnpreserved) }
 
     override fun submitMainScreenText(
         frameId: Long,
         path: IntArray,
         text: String,
-    ): Boolean = runAsService { screen.setText(frameId, path, text, submit = true) }
+        allowUnpreserved: Boolean,
+    ): Int = runAsService { screen.setText(frameId, path, text, submit = true, allowUnpreserved = allowUnpreserved) }
 
-    override fun backOnMainScreen(frameId: Long): Boolean = runAsService { screen.backOnFrame(frameId) }
+    override fun performNodeAction(
+        frameId: Long,
+        path: IntArray,
+        action: Int,
+    ): Int = runAsService { screen.performNodeAction(frameId, path, action) }
+
+    override fun backOnMainScreen(frameId: Long): Int = runAsService { screen.backOnFrame(frameId) }
 
     override fun openVirtualStage(
         owner: IBinder,
@@ -163,13 +175,13 @@ class EncoShellService(
             frameId: Long,
             x: Int,
             y: Int,
-        ): Boolean = use(false) { device.touch(frameId, x, y, x, y, swipe = false) }
+        ): Int = use(ACTION_FAILED) { device.touch(frameId, x, y, x, y, swipe = false) }
 
         override fun longPress(
             frameId: Long,
             x: Int,
             y: Int,
-        ): Boolean = use(false) { device.longPress(frameId, x, y) }
+        ): Int = use(ACTION_FAILED) { device.longPress(frameId, x, y) }
 
         override fun swipe(
             frameId: Long,
@@ -177,16 +189,23 @@ class EncoShellService(
             fromY: Int,
             toX: Int,
             toY: Int,
-        ): Boolean = use(false) { device.touch(frameId, fromX, fromY, toX, toY, swipe = true) }
+        ): Int = use(ACTION_FAILED) { device.touch(frameId, fromX, fromY, toX, toY, swipe = true) }
 
         override fun setText(
             frameId: Long,
             path: IntArray,
             text: String,
             submit: Boolean,
-        ): Boolean = use(false) { device.setText(frameId, path, text, submit) }
+            allowUnpreserved: Boolean,
+        ): Int = use(TEXT_INPUT_FAILED) { device.setText(frameId, path, text, submit, allowUnpreserved) }
 
-        override fun back(frameId: Long): Boolean = use(false) { device.backOnFrame(frameId) }
+        override fun back(frameId: Long): Int = use(ACTION_FAILED) { device.backOnFrame(frameId) }
+
+        override fun performNodeAction(
+            frameId: Long,
+            path: IntArray,
+            action: Int,
+        ): Int = use(ACTION_FAILED) { device.performNodeAction(frameId, path, action) }
 
         override fun close() {
             enforceEncoCaller()
@@ -217,17 +236,43 @@ class EncoShellService(
         if (Binder.getCallingUid() != context.applicationInfo.uid) throw SecurityException("该入口只允许 enco 调用")
     }
 
-    @Synchronized
-    private fun <T> runAsService(action: () -> T): T {
-        val identity = Binder.clearCallingIdentity()
-        try {
-            return action()
-        } finally {
-            Binder.restoreCallingIdentity(identity)
+    private fun <T> runAsService(action: () -> T): T =
+        callGate.call {
+            val identity = Binder.clearCallingIdentity()
+            try {
+                action()
+            } finally {
+                Binder.restoreCallingIdentity(identity)
+            }
         }
-    }
 
     private companion object {
         val PACKAGE = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")
     }
 }
+
+internal class ShellCallGate(
+    private val waitTimeoutMs: Long = 5_000,
+) {
+    private val lock = ReentrantLock(true)
+
+    fun <T> call(action: () -> T): T {
+        val acquired =
+            try {
+                lock.tryLock(waitTimeoutMs, TimeUnit.MILLISECONDS)
+            } catch (error: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw ShellCallTimeoutException(error)
+            }
+        if (!acquired) throw ShellCallTimeoutException()
+        return try {
+            action()
+        } finally {
+            lock.unlock()
+        }
+    }
+}
+
+internal class ShellCallTimeoutException(
+    cause: Throwable? = null,
+) : RuntimeException("助手进程调用排队超时", cause)

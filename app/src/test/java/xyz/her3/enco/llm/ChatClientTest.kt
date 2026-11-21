@@ -8,6 +8,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import mockwebserver3.SocketEffect
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -278,6 +279,31 @@ class ChatClientTest {
             server.enqueue(MockResponse.Builder().code(429).build())
             assertEquals(ChatFailure.RATE_LIMITED, error(server).reason)
             assertEquals(4, server.requestCount)
+        }
+    }
+
+    @Test
+    fun retriesTimeoutBeforeAnyOutputOnce() {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse.Builder().onResponseStart(SocketEffect.Stall).build())
+            server.enqueue(sse(chunk("OK")))
+            val client = ChatClient(firstTokenTimeoutMillis = 100, rateLimitDelayMillis = 0)
+
+            assertEquals(listOf("OK"), runBlocking { client.stream(config(server), messages).toList() })
+            assertEquals(2, server.requestCount)
+        }
+    }
+
+    @Test
+    fun retriesNetworkFailureBeforeAnyOutputOnce() {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse.Builder().onRequestStart(SocketEffect.CloseSocket()).build())
+            server.enqueue(sse(chunk("OK")))
+
+            assertEquals(listOf("OK"), runBlocking { ChatClient(rateLimitDelayMillis = 0).stream(config(server), messages).toList() })
+            assertEquals(2, server.requestCount)
         }
     }
 

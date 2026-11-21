@@ -8,20 +8,63 @@ import kotlinx.serialization.json.intOrNull
 import xyz.her3.enco.core.api.Action
 
 internal fun parseAction(reply: String): Action? {
-    val raw =
-        reply
-            .trim()
-            .removePrefix("```json")
-            .removePrefix("```")
-            .removeSuffix("```")
-            .trim()
-    val objectValue =
-        try {
-            encoJson.parseToJsonElement(raw) as? JsonObject ?: return null
-        } catch (_: SerializationException) {
-            return null
+    val objectValue = extractJsonObjects(reply).singleOrNull() ?: return null
+    return decodeAction(objectValue)
+}
+
+private fun extractJsonObjects(reply: String): List<JsonObject> {
+    val objects = mutableListOf<JsonObject>()
+    var start = -1
+    var depth = 0
+    var inString = false
+    var escaped = false
+
+    for (index in reply.indices) {
+        val char = reply[index]
+        if (start < 0) {
+            if (char == '{') {
+                start = index
+                depth = 1
+            }
+            continue
         }
 
+        when {
+            inString -> {
+                when {
+                    escaped -> escaped = false
+                    char == '\\' -> escaped = true
+                    char == '"' -> inString = false
+                }
+            }
+
+            char == '"' -> {
+                inString = true
+            }
+
+            char == '{' -> {
+                depth++
+            }
+
+            char == '}' -> {
+                depth--
+                if (depth == 0) {
+                    val value =
+                        try {
+                            encoJson.parseToJsonElement(reply.substring(start, index + 1)) as? JsonObject
+                        } catch (_: SerializationException) {
+                            null
+                        }
+                    if (value != null) objects += value
+                    start = -1
+                }
+            }
+        }
+    }
+    return objects
+}
+
+private fun decodeAction(objectValue: JsonObject): Action? {
     fun field(name: String) = objectValue[name] as? JsonPrimitive
 
     fun intField(name: String): Int? = field(name)?.takeUnless { it.isString }?.intOrNull

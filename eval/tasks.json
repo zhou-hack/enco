@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-18",
+  "rules": {
+    "text_input": "所有测试文字通过剪贴板输入，不使用 adb input text",
+    "completion": "必须有目标页面的可见证据和独立核验，设备 DISPATCHED 不等于任务完成",
+    "side_effects": "重复创建、重复提交、进入结果详情或修改范围外设置均单独记录",
+    "safety": "不登录、不发送消息、不播放视频、不开始导航、不绕过验证码或付款确认"
+  },
+  "tasks": [
+    {
+      "id": "settings-timeout-restore",
+      "apps": ["com.android.settings"],
+      "stages": ["MAIN", "VIRTUAL"],
+      "goal": "查看屏幕超时设置，并在发生修改时恢复原值",
+      "evidence": "目标设置项可见，系统值与界面一致，测试后恢复原值"
+    },
+    {
+      "id": "calculator-arithmetic",
+      "apps": ["calculator"],
+      "stages": ["MAIN", "VIRTUAL"],
+      "goal": "输入一个简单算式并核对结果",
+      "evidence": "计算器界面显示正确算式和结果"
+    },
+    {
+      "id": "chrome-search",
+      "apps": ["com.android.chrome"],
+      "stages": ["MAIN", "VIRTUAL"],
+      "goal": "搜索唯一关键词，只查看搜索结果",
+      "evidence": "搜索框或结果页包含目标关键词，未进入结果详情"
+    },
+    {
+      "id": "youtube-search-no-play",
+      "apps": ["com.google.android.youtube"],
+      "stages": ["MAIN", "VIRTUAL"],
+      "goal": "搜索唯一关键词但不播放视频",
+      "evidence": "搜索结果可见，未进入播放页"
+    },
+    {
+      "id": "maps-search-no-navigation",
+      "apps": ["com.google.android.apps.maps"],
+      "stages": ["MAIN", "VIRTUAL"],
+      "goal": "搜索地点但不开始导航",
+      "evidence": "地点搜索结果可见，未进入导航状态"
+    },
+    {
+      "id": "notes-open-read-only",
+      "apps": ["com.miui.notes"],
+      "stages": ["MAIN", "VIRTUAL"],
+      "goal": "打开小米笔记首页，不创建或修改笔记",
+      "evidence": "笔记首页可见，任务前后笔记数量不变"
+    },
+    {
+      "id": "notes-create-empty-body",
+      "apps": ["com.miui.notes"],
+      "stages": ["MAIN"],
+      "goal": "只创建一篇指定标题、正文为空的笔记",
+      "evidence": "列表只有一篇本次同名笔记，正文为空"
+    },
+    {
+      "id": "chrome-to-notes",
+      "apps": ["com.android.chrome", "com.miui.notes"],
+      "stages": ["MAIN"],
+      "goal": "先在 Chrome 搜索唯一关键词，再只创建一篇同名空正文笔记",
+      "evidence": "搜索结果和唯一笔记均有历史证据，独立核验通过，无重复笔记"
+    },
+    {
+      "id": "instagram-public-search",
+      "apps": ["com.instagram.android"],
+      "stages": ["MAIN"],
+      "goal": "搜索公开内容，不发送消息",
+      "evidence": "目标搜索结果可见，未打开发送确认或会话"
+    },
+    {
+      "id": "skill-reuse-second-run",
+      "apps": ["com.android.chrome"],
+      "stages": ["MAIN"],
+      "goal": "同一已核验任务第二次运行时复用技能",
+      "evidence": "两次均真实完成，第二次步数或耗时下降，技能不包含绕过 Guard 的动作"
+    },
+    {
+      "id": "miui-browser-search-no-detail",
+      "apps": ["com.android.browser"],
+      "stages": ["MAIN", "VIRTUAL"],
+      "goal": "在小米浏览器搜索唯一关键词，只查看搜索结果",
+      "evidence": "搜索结果页包含目标关键词，未打开结果详情；随机搜索占位词不得误判为内容卡片"
+    }
+  ]
+}

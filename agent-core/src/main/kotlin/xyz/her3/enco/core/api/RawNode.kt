@@ -29,6 +29,7 @@ data class RawNode(
     val canEdit: Boolean = false,
     val editPath: List<Int>? = null,
     val focused: Boolean = false,
+    val resourceId: String? = null,
 )
 
 @Serializable

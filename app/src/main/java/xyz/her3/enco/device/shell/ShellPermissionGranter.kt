@@ -44,6 +44,11 @@ internal object ShellPermissionGranter {
 
     private val screenshotComponent = "${BuildConfig.APPLICATION_ID}/.device.a11y.ScreenCaptureAccessibilityService"
 
+    fun grantAccessibilityRecovery(): Boolean =
+        runCommand(
+            listOf("/system/bin/pm", "grant", "--user", "current", BuildConfig.APPLICATION_ID, Manifest.permission.WRITE_SECURE_SETTINGS),
+        )
+
     private fun enableScreenshotAccessibility(): Boolean {
         val enabled = readAccessibilityServices() ?: return false
         if (enabled.none(::isScreenshotService) && !writeAccessibilityServices(enabled + screenshotComponent)) return false

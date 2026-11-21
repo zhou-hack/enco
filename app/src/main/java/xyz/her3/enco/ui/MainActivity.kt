@@ -55,6 +55,7 @@ import xyz.her3.enco.campus.CampusReminders
 import xyz.her3.enco.core.agent.PhoneTaskRequest
 import xyz.her3.enco.core.api.StageKind
 import xyz.her3.enco.core.campus.CampusCard
+import xyz.her3.enco.device.a11y.AccessibilityDevice
 import xyz.her3.enco.device.a11y.ScreenCaptureAccessibilityService
 import xyz.her3.enco.device.a11y.ScreenshotAccessibilityRecovery
 import xyz.her3.enco.device.overlay.PhoneTaskOverlayService
@@ -63,6 +64,11 @@ import xyz.her3.enco.device.service.PhoneTaskService
 import xyz.her3.enco.device.service.needsInstalledAppPermission
 import xyz.her3.enco.device.shizuku.ShizukuConnection
 import xyz.her3.enco.device.shizuku.ShizukuStatus
+import xyz.her3.enco.device.stage.PhoneControlRouter
+import xyz.her3.enco.device.stage.PhoneControlSettings
+import xyz.her3.enco.device.stage.PrivilegedTransport
+import xyz.her3.enco.device.stage.WirelessAdbConnection
+import xyz.her3.enco.device.stage.WirelessDebuggingSetup
 import xyz.her3.enco.ui.campus.CampusBoardScreen
 import xyz.her3.enco.ui.campus.CampusBoardViewModel
 import xyz.her3.enco.ui.campus.CampusCardDetailScreen
@@ -71,6 +77,7 @@ import xyz.her3.enco.ui.campus.CourseScheduleScreen
 import xyz.her3.enco.ui.campus.CourseScheduleViewModel
 import xyz.her3.enco.ui.chat.ChatScreen
 import xyz.her3.enco.ui.chat.ChatViewModel
+import xyz.her3.enco.ui.confirm.PhoneTaskLaunchHelpDialog
 import xyz.her3.enco.ui.confirm.PhoneTaskPermissionDialog
 import xyz.her3.enco.ui.screen.ScreenControlService
 import xyz.her3.enco.ui.settings.model.ModelSettingsScreen
@@ -93,10 +100,20 @@ class MainActivity : ComponentActivity() {
     private val scheduleEditor by viewModels<CourseScheduleViewModel>()
     private val transcription by viewModels<TranscriptionSettingsViewModel>()
     private val voiceInput by viewModels<VoiceInputViewModel>()
+    private val phoneControlSettings by lazy { PhoneControlSettings(this) }
+    private val phoneControlRouter by lazy { PhoneControlRouter(this) }
+    private var legacyPhoneControl by mutableStateOf(false)
+    private var privilegedTransport by mutableStateOf(PrivilegedTransport.AUTO)
+    private var recoverAccessibility by mutableStateOf(false)
+    private var accessibilityRecoveryGranted by mutableStateOf(false)
+    private var screenPreview by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         readLaunchIntent(intent)
+        legacyPhoneControl = phoneControlSettings.legacyMode
+        privilegedTransport = phoneControlSettings.privilegedTransport
+        recoverAccessibility = phoneControlSettings.recoverAccessibility
         ScreenshotAccessibilityRecovery.start(this)
         enableEdgeToEdge()
         val systemBars = WindowCompat.getInsetsController(window, window.decorView)
@@ -117,6 +134,7 @@ class MainActivity : ComponentActivity() {
                 val board by campus.state.collectAsState()
                 val detail by campus.detail.collectAsState()
                 val task by PhoneTaskService.status.collectAsState()
+                var dismissedLaunchHelp by rememberSaveable { mutableStateOf<String?>(null) }
                 val voicePhase by voiceInput.phase.collectAsState()
                 DisposableEffect(page, state.chatId) {
                     onDispose { voiceInput.cancel() }
@@ -152,13 +170,13 @@ class MainActivity : ComponentActivity() {
                     chat.approvePhoneRequest(approved.request) { taskId -> startPhoneTask(approved, taskId) }
                 }
                 val continueTask: (ApprovedTask) -> Unit = { approved ->
-                    if (ShizukuConnection.status.value == ShizukuStatus.CONNECTED) {
+                    if (phoneControlRouter.ready(approved.stage)) {
                         runTask(approved)
                     } else {
                         waitingForShizuku = approved
                         phoneBack = Page.CHAT
                         page = Page.PHONE
-                        ShizukuConnection.refresh(requestPermission = true)
+                        if (phoneControlRouter.allowsShizuku(approved.stage)) ShizukuConnection.refresh(requestPermission = true)
                         Toast.makeText(this, R.string.phone_task_setup, Toast.LENGTH_LONG).show()
                     }
                 }
@@ -418,9 +436,18 @@ class MainActivity : ComponentActivity() {
                                 }
                                 val status by ShizukuConnection.status.collectAsState()
                                 val accessibility by ScreenCaptureAccessibilityService.service.collectAsState()
-                                LaunchedEffect(status, waitingForShizuku, activityResumed) {
-                                    if (status == ShizukuStatus.CONNECTED && activityResumed) {
-                                        waitingForShizuku?.let { approved ->
+                                val wirelessResult by WirelessDebuggingSetup.result.collectAsState()
+                                val wirelessConnections by WirelessAdbConnection.connections.collectAsState()
+                                LaunchedEffect(
+                                    status,
+                                    accessibility,
+                                    legacyPhoneControl,
+                                    privilegedTransport,
+                                    waitingForShizuku,
+                                    activityResumed,
+                                ) {
+                                    if (activityResumed) {
+                                        waitingForShizuku?.takeIf { phoneControlRouter.ready(it.stage) }?.let { approved ->
                                             waitingForShizuku = null
                                             page = Page.CHAT
                                             runTask(approved)
@@ -432,6 +459,32 @@ class MainActivity : ComponentActivity() {
                                     overlayAllowed = overlayAllowed,
                                     notificationsAllowed = notificationsAllowed,
                                     accessibilityReady = accessibility != null,
+                                    taskReady = phoneControlRouter.ready(StageKind.MAIN),
+                                    legacyPhoneControl = legacyPhoneControl,
+                                    privilegedTransport = privilegedTransport,
+                                    wirelessPaired = WirelessAdbConnection.isPaired(this),
+                                    wirelessConnected = wirelessConnections > 0,
+                                    wirelessResult = wirelessResult,
+                                    onOpenWirelessSettings = ::openWirelessPairing,
+                                    onPairWireless = { code, port -> WirelessDebuggingSetup.pair(applicationContext, code, port) },
+                                    onSetWirelessPort = { WirelessAdbConnection.setPort(this, it) },
+                                    autoEnableWireless = WirelessAdbConnection.autoEnable(this),
+                                    onToggleAutoEnableWireless = { WirelessAdbConnection.setAutoEnable(this, it) },
+                                    recoverAccessibility = recoverAccessibility,
+                                    accessibilityRecoveryGranted = accessibilityRecoveryGranted,
+                                    onToggleAccessibilityRecovery = ::toggleAccessibilityRecovery,
+                                    screenPreview = screenPreview,
+                                    onReadScreen = ::readScreenLocally,
+                                    onDismissScreenPreview = { screenPreview = null },
+                                    onChangeControlMode = {
+                                        legacyPhoneControl = !legacyPhoneControl
+                                        phoneControlSettings.legacyMode = legacyPhoneControl
+                                    },
+                                    onChangeTransport = {
+                                        val transports = PrivilegedTransport.entries
+                                        privilegedTransport = transports[(privilegedTransport.ordinal + 1) % transports.size]
+                                        phoneControlSettings.privilegedTransport = privilegedTransport
+                                    },
                                     permissionsGranting = permissionsGranting,
                                     onOpenChat = back,
                                     onGrantPermissions = ::grantPermissions,
@@ -481,6 +534,12 @@ class MainActivity : ComponentActivity() {
                             },
                         )
                     }
+                }
+                val failedLaunch = task.taskId
+                if (activityResumed && request == null && board.pendingDeletion.isEmpty() &&
+                    task.message == R.string.phone_task_app_launch_failed && failedLaunch != null && failedLaunch != dismissedLaunchHelp
+                ) {
+                    PhoneTaskLaunchHelpDialog { dismissedLaunchHelp = failedLaunch }
                 }
             }
         }
@@ -636,10 +695,64 @@ class MainActivity : ComponentActivity() {
     private fun String.appendTranscript(text: String): String = if (isBlank()) text else "${trimEnd()} $text"
 
     private fun refreshPermissionState() {
+        accessibilityRecoveryGranted = ScreenshotAccessibilityRecovery.hasPermission(this)
         overlayAllowed = Settings.canDrawOverlays(this)
         notificationsAllowed = getSystemService(NotificationManager::class.java).areNotificationsEnabled()
         exactRemindersAllowed = CampusReminders.canScheduleExactly(this)
         lifecycleScope.launch { CampusReminders.refresh(this@MainActivity) }
+    }
+
+    private fun toggleAccessibilityRecovery() {
+        if (recoverAccessibility) {
+            phoneControlSettings.recoverAccessibility = false
+            recoverAccessibility = false
+            ScreenshotAccessibilityRecovery.settingsChanged()
+            return
+        }
+        lifecycleScope.launch {
+            if (!ScreenshotAccessibilityRecovery.hasPermission(this@MainActivity) && privilegedTransport != PrivilegedTransport.OFF) {
+                try {
+                    phoneControlRouter.grantRecovery()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Log.w("enco.device", "无障碍恢复授权失败", error)
+                }
+            }
+            accessibilityRecoveryGranted = ScreenshotAccessibilityRecovery.hasPermission(this@MainActivity)
+            phoneControlSettings.recoverAccessibility = accessibilityRecoveryGranted
+            recoverAccessibility = accessibilityRecoveryGranted
+            ScreenshotAccessibilityRecovery.settingsChanged()
+            if (!recoverAccessibility) {
+                Toast.makeText(this@MainActivity, R.string.phone_control_recovery_grant_failed, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun openWirelessPairing() {
+        WirelessDebuggingSetup.showPairingNotification(this)
+        try {
+            startActivity(Intent("android.settings.WIRELESS_DEBUGGING_SETTINGS"))
+        } catch (_: ActivityNotFoundException) {
+            try {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+            } catch (_: ActivityNotFoundException) {
+                Toast.makeText(this, R.string.phone_control_wireless_settings_missing, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun readScreenLocally() {
+        val service = ScreenCaptureAccessibilityService.service.value ?: return
+        if (!moveTaskToBack(true)) return
+        Toast.makeText(this, R.string.phone_control_read_screen_hint, Toast.LENGTH_LONG).show()
+        lifecycleScope.launch {
+            kotlinx.coroutines.delay(700)
+            val labels = AccessibilityDevice(service, fallback = null).previewLabels()
+            screenPreview =
+                labels?.takeIf { it.isNotEmpty() }?.joinToString("\n")
+                    ?: getString(R.string.phone_control_read_screen_unavailable)
+        }
     }
 
     private fun openExactReminderSettings() {

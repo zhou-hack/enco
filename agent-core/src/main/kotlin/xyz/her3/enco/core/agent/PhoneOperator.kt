@@ -24,6 +24,8 @@ sealed interface TaskResult {
 
     data object Stalled : TaskResult
 
+    data object DeviceTimeout : TaskResult
+
     data object StepLimit : TaskResult
 }
 

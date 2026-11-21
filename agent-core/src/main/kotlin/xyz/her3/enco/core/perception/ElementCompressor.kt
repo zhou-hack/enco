@@ -30,7 +30,6 @@ object ElementCompressor {
         val uniqueElements = LinkedHashMap<ScreenElement, OrderedElement>()
         nodes.forEachIndexed { index, node ->
             if (node.password || !node.visible) return@forEachIndexed
-            val bounds = normalizeBounds(node.bounds, stageWidth, stageHeight) ?: return@forEachIndexed
             val tapTarget =
                 if (node.enabled) {
                     nearestAncestor(node, nodesByPath) { it.canTap }
@@ -48,6 +47,16 @@ object ElementCompressor {
             val canEdit = node.enabled && node.canEdit
             val canScrollForward = node.enabled && node.canScrollForward
             val canScrollBackward = node.enabled && node.canScrollBackward
+            val actionTarget =
+                when {
+                    tapTarget != null -> tapTarget
+                    longPressTarget != null -> longPressTarget
+                    canScrollForward || canScrollBackward -> node
+                    else -> null
+                }
+            val bounds =
+                normalizeBounds((actionTarget ?: node).bounds, stageWidth, stageHeight)
+                    ?: return@forEachIndexed
             val hasInteraction =
                 node.canTap || node.canLongPress || node.canEdit ||
                     node.canScrollForward || node.canScrollBackward ||
@@ -59,14 +68,7 @@ object ElementCompressor {
                     } else {
                         return@forEachIndexed
                     }
-            val nodePath =
-                when {
-                    !node.enabled -> null
-                    tapTarget != null -> tapTarget.nodePath
-                    longPressTarget != null -> longPressTarget.nodePath
-                    canScrollForward || canScrollBackward -> node.nodePath
-                    else -> null
-                }
+            val nodePath = actionTarget?.nodePath
             val element =
                 ScreenElement(
                     id = 0,
@@ -79,6 +81,9 @@ object ElementCompressor {
                     editPath = if (canEdit) node.editPath ?: node.nodePath else null,
                     canEdit = canEdit,
                     canLongPress = canLongPress,
+                    className = actionTarget?.className ?: node.className,
+                    resourceId = actionTarget?.resourceId ?: node.resourceId,
+                    contextLabel = contextLabel(node, nodesByPath),
                 )
             uniqueElements.putIfAbsent(element, OrderedElement(index, element))
         }
@@ -102,6 +107,19 @@ object ElementCompressor {
         for (size in node.nodePath.size downTo 0) {
             val candidate = nodesByPath[node.nodePath.subList(0, size)]
             if (candidate != null && candidate.enabled && predicate(candidate)) return candidate
+        }
+        return null
+    }
+
+    private fun contextLabel(
+        node: RawNode,
+        nodesByPath: Map<List<Int>, RawNode>,
+    ): String? {
+        val ownLabel = firstLabel(node)
+        for (size in node.nodePath.size - 1 downTo 1) {
+            val ancestor = nodesByPath[node.nodePath.subList(0, size)] ?: continue
+            val label = firstLabel(ancestor) ?: continue
+            if (label != ownLabel) return label
         }
         return null
     }

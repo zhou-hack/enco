@@ -77,6 +77,9 @@ data class ScreenElement(
     val editPath: List<Int>? = null,
     val canEdit: Boolean = false,
     val canLongPress: Boolean = false,
+    val className: String? = null,
+    val resourceId: String? = null,
+    val contextLabel: String? = null,
 )
 
 sealed interface Action {
