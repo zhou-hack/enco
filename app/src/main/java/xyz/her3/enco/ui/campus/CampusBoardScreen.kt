@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,10 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -36,7 +32,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -66,7 +61,6 @@ import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
 import xyz.her3.enco.R
 import xyz.her3.enco.core.campus.CampusCard
-import xyz.her3.enco.core.campus.CampusCardContent
 import xyz.her3.enco.core.campus.CampusCardGroup
 import xyz.her3.enco.core.campus.campusOverview
 import xyz.her3.enco.device.service.PhoneTaskStatus
@@ -100,17 +94,7 @@ internal fun CampusBoardScreen(
 ) {
     val colors = LocalEncoColors.current
     val today = rememberCampusDate()
-    var savedSection by rememberSaveable { mutableStateOf(BoardSection.ALL) }
-    val section = if (savedSection == BoardSection.COURSE) BoardSection.TASKS else savedSection
-    val boardCards = remember(state.cards, section) { state.cards.filter(section::includes) }
-    val overview = remember(boardCards, today) { campusOverview(boardCards, today) }
-    val dataGroups =
-        remember(boardCards, today, section) {
-            if (section != BoardSection.DATA) return@remember emptyMap()
-            boardCards
-                .sortedWith(compareBy<CampusCard> { it.date }.thenBy { it.time })
-                .groupBy { it.group(today) }
-        }
+    val overview = remember(state.cards, today) { campusOverview(state.cards, today) }
     val datePattern = stringResource(R.string.campus_header_date_format)
     val dateLabel =
         remember(today, datePattern) {
@@ -127,7 +111,6 @@ internal fun CampusBoardScreen(
             EncoText(stringResource(R.string.campus_title), size = 32.sp, weight = FontWeight.Bold)
         }
         CampusCourseBanner(state.cards, onOpenSchedule)
-        BoardSections(section, onSelect = { savedSection = it })
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val minimumContentHeight = (maxHeight - 40.dp).coerceAtLeast(0.dp)
             LazyColumn(
@@ -166,28 +149,6 @@ internal fun CampusBoardScreen(
                         }
                     }
 
-                    section == BoardSection.DATA -> {
-                        if (dataGroups.isEmpty()) {
-                            item { EncoText(stringResource(R.string.campus_section_empty), color = colors.muted) }
-                        }
-                        CampusCardGroup.entries.forEach { group ->
-                            val cards = dataGroups[group].orEmpty()
-                            if (cards.isNotEmpty()) {
-                                item(key = group.name) {
-                                    EncoText(
-                                        stringResource(group.label),
-                                        Modifier.padding(start = 3.dp, top = 6.dp),
-                                        size = 16.sp,
-                                        weight = FontWeight.Bold,
-                                    )
-                                }
-                                items(cards, key = CampusCard::id) { card ->
-                                    CampusCardView(card, today, onOpen = { onOpenCard(card) })
-                                }
-                            }
-                        }
-                    }
-
                     else -> {
                         item(key = "overview") {
                             Box(Modifier.heightIn(min = minimumContentHeight)) {
@@ -205,73 +166,6 @@ internal fun CampusBoardScreen(
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-private enum class BoardSection(
-    val title: Int,
-) {
-    ALL(R.string.campus_section_all),
-    TASKS(R.string.campus_section_tasks),
-    DATA(R.string.campus_section_data),
-
-    // 保留旧版已保存的筛选值，恢复时回到事项。
-    COURSE(R.string.enco_tab_course),
-    ;
-
-    fun includes(card: CampusCard): Boolean {
-        if (card.content is CampusCardContent.Course) return false
-        return when (this) {
-            ALL, COURSE -> {
-                true
-            }
-
-            TASKS -> {
-                card.content == null || card.content is CampusCardContent.Checklist ||
-                    card.content == CampusCardContent.Countdown || card.content is CampusCardContent.CalendarEvent
-            }
-
-            DATA -> {
-                !TASKS.includes(card)
-            }
-        }
-    }
-}
-
-@Composable
-private fun BoardSections(
-    selected: BoardSection,
-    onSelect: (BoardSection) -> Unit,
-) {
-    val colors = LocalEncoColors.current
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .selectableGroup()
-            .padding(bottom = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        BoardSection.entries.filterNot { it == BoardSection.COURSE }.forEach { section ->
-            val active = section == selected
-            val shape = RoundedCornerShape(17.dp)
-            Box(
-                Modifier
-                    .clip(shape)
-                    .background(if (active) colors.accentTint else colors.panel.copy(alpha = .57f))
-                    .selectable(active, role = Role.Tab, onClick = { onSelect(section) })
-                    .heightIn(min = 44.dp)
-                    .padding(horizontal = 15.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                EncoText(
-                    stringResource(section.title),
-                    color = if (active) colors.accent else colors.muted,
-                    weight = if (active) FontWeight.Bold else FontWeight.Medium,
-                    size = 13.sp,
-                )
             }
         }
     }
