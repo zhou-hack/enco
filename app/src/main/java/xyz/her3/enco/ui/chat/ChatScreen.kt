@@ -74,7 +74,6 @@ import xyz.her3.enco.ui.theme.floatingSurface
 internal fun ChatScreen(
     state: ChatState,
     onEditDraft: (String) -> Unit,
-    voiceButton: @Composable () -> Unit,
     onSend: () -> Unit,
     onRemoveScreenshot: () -> Unit,
     onNewChat: () -> Unit,
@@ -285,7 +284,7 @@ internal fun ChatScreen(
                     EncoText(task.statusText(), size = 12.sp, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            Composer(state, task.running, onEditDraft, voiceButton, onSend, onStop, onStopPhoneTask, onPhoneControl, onModelSettings)
+            Composer(state, task.running, onEditDraft, onSend, onStop, onStopPhoneTask, onPhoneControl, onModelSettings)
         }
 
         if (drawer) {
@@ -544,7 +543,6 @@ private fun Composer(
     state: ChatState,
     taskRunning: Boolean,
     onEditDraft: (String) -> Unit,
-    voiceButton: @Composable () -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
     onStopPhoneTask: () -> Unit,
@@ -582,7 +580,6 @@ private fun Composer(
                 }
             },
         )
-        voiceButton()
         when {
             taskRunning -> {
                 ChatIconButton(ControlSymbol.STOP, R.string.phone_task_stop, primary = true, floating = false, onClick = onStopPhoneTask)

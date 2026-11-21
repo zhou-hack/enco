@@ -195,8 +195,9 @@ class MainActivity : ComponentActivity() {
                     commandOpen = false
                     page = Page.entries.first { it.tab == tab }
                 }
-                val voiceButton: @Composable () -> Unit = {
+                val voiceButton: @Composable (Boolean) -> Unit = { enabled ->
                     EncoVoiceButton(
+                        enabled = enabled,
                         phase = voicePhase,
                         onStart = start@{
                             if (!activityResumed) return@start false
@@ -221,12 +222,9 @@ class MainActivity : ComponentActivity() {
                                             courseDraft = courseDraft.appendTranscript(text).take(CAMPUS_COMMAND_LIMIT)
                                         }
 
-                                        Page.CAMPUS -> {
-                                            campusDraft = campusDraft.appendTranscript(text).take(CAMPUS_COMMAND_LIMIT)
-                                        }
-
                                         else -> {
-                                            return@transcript
+                                            campusDraft = campusDraft.appendTranscript(text).take(CAMPUS_COMMAND_LIMIT)
+                                            page = Page.CAMPUS
                                         }
                                     }
                                 },
@@ -242,6 +240,7 @@ class MainActivity : ComponentActivity() {
                     active = (if (page == Page.DETAIL) detailBack else page).tab,
                     pageHandlesIme = page == Page.CAMPUS || page == Page.COURSE,
                     onTab = openTab,
+                    voiceButton = voiceButton,
                 ) {
                     RetainedPages(page, pageStates) { screen, visible ->
                         when (screen) {
@@ -254,7 +253,6 @@ class MainActivity : ComponentActivity() {
                                     editing = visible && commandOpen,
                                     draft = campusDraft,
                                     onEditDraft = { campusDraft = it },
-                                    voiceButton = voiceButton,
                                     onOpenInput = { commandOpen = true },
                                     onCloseInput = { commandOpen = false },
                                     onText = campus::submit,
@@ -275,7 +273,6 @@ class MainActivity : ComponentActivity() {
                                     editing = visible && commandOpen,
                                     draft = courseDraft,
                                     onEditDraft = { courseDraft = it },
-                                    voiceButton = voiceButton,
                                     showDialogs = visible,
                                     onOpenInput = { commandOpen = true },
                                     onCloseInput = { commandOpen = false },
@@ -346,7 +343,6 @@ class MainActivity : ComponentActivity() {
                                 ChatScreen(
                                     state = state,
                                     onEditDraft = chat::editDraft,
-                                    voiceButton = voiceButton,
                                     onSend = chat::send,
                                     onRemoveScreenshot = chat::removeScreenshot,
                                     onNewChat = chat::newChat,

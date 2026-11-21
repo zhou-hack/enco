@@ -84,6 +84,7 @@ internal fun EncoShell(
     active: EncoTab?,
     pageHandlesIme: Boolean,
     onTab: (EncoTab) -> Unit,
+    voiceButton: @Composable (Boolean) -> Unit,
     content: @Composable () -> Unit,
 ) {
     val ime = WindowInsets.ime
@@ -122,6 +123,7 @@ internal fun EncoShell(
                         active = active,
                         enabled = !keyboardVisible,
                         onTab = onTab,
+                        voiceButton = voiceButton,
                     )
                 }
             },
@@ -147,6 +149,7 @@ private fun EncoToolbar(
     active: EncoTab,
     enabled: Boolean,
     onTab: (EncoTab) -> Unit,
+    voiceButton: @Composable (Boolean) -> Unit,
 ) {
     val colors = LocalEncoColors.current
     val shape = RoundedCornerShape(24.dp)
@@ -164,6 +167,9 @@ private fun EncoToolbar(
     ) {
         ToolbarTab(Modifier.weight(1f), EncoTab.HOME, active, enabled, onTab)
         ToolbarTab(Modifier.weight(1f), EncoTab.COURSE, active, enabled, onTab)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            voiceButton(enabled)
+        }
         ToolbarTab(Modifier.weight(1f), EncoTab.CHAT, active, enabled, onTab)
         ToolbarTab(Modifier.weight(1f), EncoTab.SETTINGS, active, enabled, onTab)
     }
@@ -171,6 +177,7 @@ private fun EncoToolbar(
 
 @Composable
 internal fun EncoVoiceButton(
+    enabled: Boolean,
     phase: VoiceInputPhase,
     onStart: () -> Boolean,
     onEnd: (Boolean) -> Unit,
@@ -208,13 +215,13 @@ internal fun EncoVoiceButton(
     val haptics = LocalHapticFeedback.current
     val background = if (recording) colors.error else colors.accent
     val foreground = if (recording) colors.panel else colors.onAccent
-    Row(
+    Column(
         Modifier
-            .widthIn(min = 52.dp)
-            .heightIn(min = 48.dp)
-            .clip(CircleShape)
-            .background(background)
-            .pointerInput(Unit) {
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(17.dp))
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
                 awaitEachGesture {
                     // 触摸在抬手时结束录音，按钮语义保留键盘和无障碍操作。
                     awaitFirstDown(pass = PointerEventPass.Initial).consume()
@@ -243,22 +250,28 @@ internal fun EncoVoiceButton(
                     }
                 }
             }.combinedClickable(
+                enabled = enabled,
                 role = Role.Button,
                 onClickLabel = label,
                 onLongClickLabel = holdLabel,
                 onLongClick = { startHold() },
                 onClick = onClick,
             ).semantics { contentDescription = label }
-            .padding(horizontal = 13.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
     ) {
         val symbol = if (phase == VoiceInputPhase.IDLE) ControlSymbol.MIC else ControlSymbol.STOP
-        ControlIcon(symbol, Modifier.size(22.dp), foreground)
-        if (phase != VoiceInputPhase.IDLE) {
-            val status = if (recording) R.string.voice_recording else R.string.voice_transcribing
-            EncoText(stringResource(status), maxLines = 1, size = 11.sp, color = foreground, weight = FontWeight.SemiBold)
+        Box(Modifier.size(42.dp).background(background, CircleShape), contentAlignment = Alignment.Center) {
+            ControlIcon(symbol, Modifier.size(22.dp), foreground)
         }
+        val status =
+            when (phase) {
+                VoiceInputPhase.IDLE -> R.string.enco_tab_voice
+                VoiceInputPhase.RECORDING -> R.string.voice_recording
+                VoiceInputPhase.TRANSCRIBING -> R.string.voice_transcribing
+            }
+        EncoText(stringResource(status), maxLines = 1, size = 10.sp, color = background, weight = FontWeight.SemiBold)
     }
 }
 

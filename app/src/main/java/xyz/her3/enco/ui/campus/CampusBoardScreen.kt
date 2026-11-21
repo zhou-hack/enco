@@ -89,7 +89,6 @@ internal fun CampusBoardScreen(
     editing: Boolean,
     draft: String,
     onEditDraft: (String) -> Unit,
-    voiceButton: @Composable () -> Unit,
     onOpenInput: () -> Unit,
     onCloseInput: () -> Unit,
     onText: (String) -> Unit,
@@ -118,7 +117,7 @@ internal fun CampusBoardScreen(
             today.format(DateTimeFormatter.ofPattern(datePattern, Locale.SIMPLIFIED_CHINESE))
         }
     EncoContentPage(
-        footer = { CampusComposer(state, editing, draft, onEditDraft, voiceButton, onOpenInput, onCloseInput, onText, onUndo) },
+        footer = { CampusComposer(state, editing, draft, onEditDraft, onOpenInput, onCloseInput, onText, onUndo) },
     ) {
         Column(
             Modifier.fillMaxWidth().padding(bottom = 12.dp),
@@ -287,7 +286,6 @@ internal fun CampusComposer(
     editing: Boolean,
     draft: String,
     onEditDraft: (String) -> Unit,
-    voiceButton: @Composable () -> Unit,
     onOpen: () -> Unit,
     onClose: () -> Unit,
     onText: (String) -> Unit,
@@ -396,7 +394,6 @@ internal fun CampusComposer(
                     }
                 },
             )
-            voiceButton()
             ChatIconButton(
                 ControlSymbol.SEND,
                 R.string.chat_send,
