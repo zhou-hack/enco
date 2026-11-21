@@ -82,6 +82,8 @@ internal fun CampusBoardScreen(
     onOpenChat: () -> Unit,
     onOpenSchedule: () -> Unit,
     editing: Boolean,
+    draft: String,
+    onEditDraft: (String) -> Unit,
     onCloseInput: () -> Unit,
     onText: (String) -> Unit,
     onUndo: () -> Unit,
@@ -108,7 +110,7 @@ internal fun CampusBoardScreen(
         remember(today, datePattern) {
             today.format(DateTimeFormatter.ofPattern(datePattern, Locale.SIMPLIFIED_CHINESE))
         }
-    EncoContentPage(footer = { CampusComposer(state, editing, onCloseInput, onText, onUndo) }) {
+    EncoContentPage(footer = { CampusComposer(state, editing, draft, onEditDraft, onCloseInput, onText, onUndo) }) {
         Column(
             Modifier.fillMaxWidth().padding(bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -262,11 +264,15 @@ private fun BoardSections(
     }
 }
 
+internal const val CAMPUS_COMMAND_LIMIT = 500
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CampusComposer(
     state: CampusBoardState,
     editing: Boolean,
+    draft: String,
+    onEditDraft: (String) -> Unit,
     onClose: () -> Unit,
     onText: (String) -> Unit,
     onUndo: () -> Unit,
@@ -277,7 +283,6 @@ internal fun CampusComposer(
     val imeTarget = WindowInsets.imeAnimationTarget
     val density = LocalDensity.current
     val closeInput by rememberUpdatedState(onClose)
-    var draft by rememberSaveable { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     val enabled = state.canWrite
     var editorReady by remember { mutableStateOf(false) }
@@ -302,7 +307,7 @@ internal fun CampusComposer(
     val submit = {
         if (enabled && draft.isNotBlank()) {
             onText(draft)
-            draft = ""
+            onEditDraft("")
             keyboard?.hide()
             onClose()
         }
@@ -355,7 +360,7 @@ internal fun CampusComposer(
                     }
                     BasicTextField(
                         value = draft,
-                        onValueChange = { draft = it.take(500) },
+                        onValueChange = { onEditDraft(it.take(CAMPUS_COMMAND_LIMIT)) },
                         modifier =
                             Modifier
                                 .weight(1f)

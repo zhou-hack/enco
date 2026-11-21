@@ -83,6 +83,8 @@ internal fun CourseScheduleScreen(
     schedule: CourseScheduleState,
     editor: CourseScheduleViewModel,
     editing: Boolean,
+    draft: String,
+    onEditDraft: (String) -> Unit,
     showDialogs: Boolean,
     onOpenInput: () -> Unit,
     onCloseInput: () -> Unit,
@@ -117,7 +119,7 @@ internal fun CourseScheduleScreen(
     }
     EncoContentPage(
         horizontalPadding = 12.dp,
-        footer = { CampusComposer(state, editing, onCloseInput, onText, onUndo, course = true) },
+        footer = { CampusComposer(state, editing, draft, onEditDraft, onCloseInput, onText, onUndo, course = true) },
     ) {
         Row(
             Modifier.fillMaxWidth().padding(bottom = 9.dp),

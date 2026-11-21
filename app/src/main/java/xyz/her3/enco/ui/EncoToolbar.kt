@@ -5,6 +5,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
@@ -44,8 +48,12 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -77,7 +85,9 @@ internal fun EncoShell(
     pageHandlesIme: Boolean,
     onTab: (EncoTab) -> Unit,
     onKeyboard: () -> Unit,
-    onVoice: () -> Unit,
+    voicePhase: VoiceInputPhase,
+    onVoiceStart: () -> Boolean,
+    onVoiceEnd: (Boolean) -> Unit,
     content: @Composable () -> Unit,
 ) {
     val ime = WindowInsets.ime
@@ -117,7 +127,9 @@ internal fun EncoShell(
                         enabled = !keyboardVisible,
                         onTab = onTab,
                         onKeyboard = onKeyboard,
-                        onVoice = onVoice,
+                        voicePhase = voicePhase,
+                        onVoiceStart = onVoiceStart,
+                        onVoiceEnd = onVoiceEnd,
                     )
                 }
             },
@@ -144,10 +156,27 @@ private fun EncoToolbar(
     enabled: Boolean,
     onTab: (EncoTab) -> Unit,
     onKeyboard: () -> Unit,
-    onVoice: () -> Unit,
+    voicePhase: VoiceInputPhase,
+    onVoiceStart: () -> Boolean,
+    onVoiceEnd: (Boolean) -> Unit,
 ) {
     val colors = LocalEncoColors.current
-    val keyboardLabel = stringResource(R.string.campus_open_keyboard)
+    val recording = voicePhase == VoiceInputPhase.RECORDING
+    val voiceLabel =
+        stringResource(
+            when (voicePhase) {
+                VoiceInputPhase.IDLE -> R.string.enco_tab_voice
+                VoiceInputPhase.RECORDING -> R.string.voice_recording
+                VoiceInputPhase.TRANSCRIBING -> R.string.voice_transcribing
+            },
+        )
+    val clickLabel =
+        stringResource(if (recording) R.string.voice_finish_recording else R.string.campus_open_keyboard)
+    val onClick = { if (recording) onVoiceEnd(true) else onKeyboard() }
+    val currentClick by rememberUpdatedState(onClick)
+    val currentVoiceStart by rememberUpdatedState(onVoiceStart)
+    val currentVoiceEnd by rememberUpdatedState(onVoiceEnd)
+    val haptics = LocalHapticFeedback.current
     val shape = RoundedCornerShape(24.dp)
     Row(
         modifier
@@ -167,14 +196,43 @@ private fun EncoToolbar(
             Modifier
                 .weight(1f)
                 .clip(RoundedCornerShape(17.dp))
-                .combinedClickable(
+                .pointerInput(enabled) {
+                    if (!enabled) return@pointerInput
+                    awaitEachGesture {
+                        // 触摸手势在抬手时结束录音，无障碍和键盘继续由按钮语义处理。
+                        awaitFirstDown(pass = PointerEventPass.Initial).consume()
+                        var endedEarly = false
+                        val tap =
+                            withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                                waitForUpOrCancellation(PointerEventPass.Initial).also { endedEarly = true }
+                            }
+                        if (endedEarly) {
+                            if (tap != null) {
+                                tap.consume()
+                                currentClick()
+                            }
+                        } else if (currentVoiceStart()) {
+                            var released = false
+                            try {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                val up = waitForUpOrCancellation(PointerEventPass.Initial)
+                                if (up != null) {
+                                    up.consume()
+                                    released = true
+                                }
+                            } finally {
+                                currentVoiceEnd(released)
+                            }
+                        }
+                    }
+                }.combinedClickable(
                     enabled = enabled,
                     role = Role.Button,
-                    onClickLabel = keyboardLabel,
+                    onClickLabel = clickLabel,
                     onLongClickLabel = stringResource(R.string.campus_open_voice),
-                    onLongClick = onVoice,
-                    onClick = onKeyboard,
-                ).semantics { contentDescription = keyboardLabel }
+                    onLongClick = { onVoiceStart() },
+                    onClick = onClick,
+                ).semantics { contentDescription = if (voicePhase == VoiceInputPhase.IDLE) clickLabel else voiceLabel }
                 .heightIn(min = 48.dp)
                 .padding(vertical = 2.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -183,12 +241,12 @@ private fun EncoToolbar(
             Box(
                 Modifier
                     .size(30.dp)
-                    .background(colors.accent, CircleShape),
+                    .background(if (recording) colors.error else colors.accent, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 ControlIcon(ControlSymbol.MIC, Modifier.size(17.dp), colors.onAccent)
             }
-            EncoText(stringResource(R.string.enco_tab_voice), size = 10.sp, color = colors.accent, weight = FontWeight.SemiBold)
+            EncoText(voiceLabel, size = 10.sp, color = if (recording) colors.error else colors.accent, weight = FontWeight.SemiBold)
         }
         ToolbarTab(Modifier.weight(1f), EncoTab.CHAT, active, enabled, onTab)
         ToolbarTab(Modifier.weight(1f), EncoTab.SETTINGS, active, enabled, onTab)

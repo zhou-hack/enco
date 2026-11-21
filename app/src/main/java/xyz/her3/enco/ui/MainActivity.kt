@@ -1,5 +1,6 @@
 package xyz.her3.enco.ui
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,6 +8,7 @@ import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
@@ -60,6 +62,7 @@ import xyz.her3.enco.device.service.PhoneTaskService
 import xyz.her3.enco.device.service.needsInstalledAppPermission
 import xyz.her3.enco.device.shizuku.ShizukuConnection
 import xyz.her3.enco.device.shizuku.ShizukuStatus
+import xyz.her3.enco.ui.campus.CAMPUS_COMMAND_LIMIT
 import xyz.her3.enco.ui.campus.CampusBoardScreen
 import xyz.her3.enco.ui.campus.CampusBoardViewModel
 import xyz.her3.enco.ui.campus.CampusCardDetailScreen
@@ -88,6 +91,7 @@ class MainActivity : ComponentActivity() {
     private val campus by viewModels<CampusBoardViewModel>()
     private val scheduleEditor by viewModels<CourseScheduleViewModel>()
     private val transcription by viewModels<TranscriptionSettingsViewModel>()
+    private val voiceInput by viewModels<VoiceInputViewModel>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -102,6 +106,8 @@ class MainActivity : ComponentActivity() {
                 var detailBack by rememberSaveable { mutableStateOf(Page.CAMPUS) }
                 var detailId by rememberSaveable { mutableStateOf<String?>(null) }
                 var commandOpen by rememberSaveable { mutableStateOf(false) }
+                var campusDraft by rememberSaveable { mutableStateOf("") }
+                var courseDraft by rememberSaveable { mutableStateOf("") }
                 val pageStates = rememberSaveableStateHolder()
                 var waitingForShizuku by rememberSaveable { mutableStateOf<ApprovedTask?>(null) }
                 var waitingForAppListPermission by rememberSaveable { mutableStateOf<ApprovedTask?>(null) }
@@ -109,6 +115,14 @@ class MainActivity : ComponentActivity() {
                 val board by campus.state.collectAsState()
                 val detail by campus.detail.collectAsState()
                 val task by PhoneTaskService.status.collectAsState()
+                val voicePhase by voiceInput.phase.collectAsState()
+                DisposableEffect(page, state.chatId) {
+                    onDispose { voiceInput.cancel() }
+                }
+                val requestMicrophone =
+                    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                        showVoiceNotice(if (granted) R.string.voice_permission_ready else R.string.voice_permission_denied)
+                    }
                 LaunchedEffect(openedReminder) {
                     openedReminder?.let {
                         page = if (it == EncoTab.COURSE) Page.COURSE else Page.CAMPUS
@@ -188,7 +202,44 @@ class MainActivity : ComponentActivity() {
                         page = if (page == Page.COURSE) Page.COURSE else Page.CAMPUS
                         commandOpen = true
                     },
-                    onVoice = { Toast.makeText(this, R.string.campus_voice_pending, Toast.LENGTH_SHORT).show() },
+                    voicePhase = voicePhase,
+                    onVoiceStart = start@{
+                        if (!activityResumed) return@start false
+                        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                            requestMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+                            return@start false
+                        }
+                        val source = page
+                        val chatId = state.chatId
+                        voiceInput.start(
+                            onTranscript = transcript@{ text ->
+                                if (page != source || chat.state.value.chatId != chatId) return@transcript
+                                when (source) {
+                                    Page.CHAT -> {
+                                        chat.editDraft(
+                                            chat.state.value.draft
+                                                .appendTranscript(text),
+                                        )
+                                    }
+
+                                    Page.COURSE -> {
+                                        courseDraft = courseDraft.appendTranscript(text).take(CAMPUS_COMMAND_LIMIT)
+                                        commandOpen = true
+                                    }
+
+                                    else -> {
+                                        campusDraft = campusDraft.appendTranscript(text).take(CAMPUS_COMMAND_LIMIT)
+                                        page = Page.CAMPUS
+                                        commandOpen = true
+                                    }
+                                }
+                            },
+                            onNotice = ::showVoiceNotice,
+                        )
+                    },
+                    onVoiceEnd = { released ->
+                        if (released) voiceInput.release() else voiceInput.cancel()
+                    },
                 ) {
                     RetainedPages(page, pageStates) { screen, visible ->
                         when (screen) {
@@ -199,6 +250,8 @@ class MainActivity : ComponentActivity() {
                                     onOpenChat = { page = Page.CHAT },
                                     onOpenSchedule = { openTab(EncoTab.COURSE) },
                                     editing = visible && commandOpen,
+                                    draft = campusDraft,
+                                    onEditDraft = { campusDraft = it },
                                     onCloseInput = { commandOpen = false },
                                     onText = campus::submit,
                                     onUndo = campus::undo,
@@ -216,6 +269,8 @@ class MainActivity : ComponentActivity() {
                                     schedule = schedule,
                                     editor = scheduleEditor,
                                     editing = visible && commandOpen,
+                                    draft = courseDraft,
+                                    onEditDraft = { courseDraft = it },
                                     showDialogs = visible,
                                     onOpenInput = { commandOpen = true },
                                     onCloseInput = { commandOpen = false },
@@ -547,8 +602,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         activityResumed = false
+        voiceInput.cancel()
         super.onPause()
     }
+
+    private fun showVoiceNotice(message: Int) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    }
+
+    private fun String.appendTranscript(text: String): String = if (isBlank()) text else "${trimEnd()} $text"
 
     private fun refreshPermissionState() {
         overlayAllowed = Settings.canDrawOverlays(this)
