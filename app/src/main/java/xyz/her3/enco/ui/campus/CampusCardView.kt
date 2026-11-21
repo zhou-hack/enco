@@ -105,6 +105,7 @@ internal fun CampusCardView(
             .fillMaxWidth()
             .clip(shape)
             .background(palette.surface)
+            .border(1.dp, palette.outline, shape)
             .then(if (onOpen == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = openLabel, onClick = onOpen))
             .padding(if (compact) 10.dp else 15.dp),
         verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 9.dp),

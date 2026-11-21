@@ -1,6 +1,7 @@
 package xyz.her3.enco.ui.campus
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -103,10 +104,13 @@ private fun OverviewPanel(
 ) {
     val colors = LocalEncoColors.current
     val palette = tone.palette()
+    val surface = lerp(colors.panel, palette.surface, .55f)
+    val shape = RoundedCornerShape(22.dp)
     Column(
         modifier
             .fillMaxWidth()
-            .background(lerp(colors.panel, palette.surface, .55f), RoundedCornerShape(22.dp))
+            .background(surface, shape)
+            .border(1.dp, lerp(surface, palette.outline, .82f), shape)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {

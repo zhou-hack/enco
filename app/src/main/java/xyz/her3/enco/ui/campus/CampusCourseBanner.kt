@@ -1,6 +1,7 @@
 package xyz.her3.enco.ui.campus
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -85,12 +86,14 @@ internal fun CampusCourseBanner(
         }
     val information = listOf(day, time, course.room).filter(String::isNotBlank).joinToString(" · ")
     val openLabel = stringResource(R.string.campus_course_banner_open)
+    val shape = RoundedCornerShape(20.dp)
     Row(
         Modifier
             .fillMaxWidth()
             .padding(bottom = 12.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .clip(shape)
             .background(palette.surface)
+            .border(1.dp, palette.outline, shape)
             .clickable(role = Role.Button, onClickLabel = openLabel, onClick = onOpenSchedule)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
