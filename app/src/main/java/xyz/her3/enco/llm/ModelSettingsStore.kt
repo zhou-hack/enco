@@ -10,6 +10,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -17,18 +18,26 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 private val Context.modelSettings by preferencesDataStore("model_settings")
+private val Context.transcriptionSettings by preferencesDataStore("transcription_settings")
+
+internal class TranscriptionConfig(
+    val endpoint: HttpUrl,
+    val model: String,
+    val apiKey: String,
+)
 
 internal class ModelSettingsStore(
     context: Context,
 ) {
     private val store = context.applicationContext.modelSettings
+    private val voiceStore = context.applicationContext.transcriptionSettings
 
     suspend fun load(): ModelConfig? =
         withContext(Dispatchers.IO) {
             val values = store.data.first()
             val endpoint = values[ENDPOINT]?.let(::chatEndpoint) ?: return@withContext null
             val model = values[MODEL] ?: return@withContext null
-            val secret = values[SECRET]?.let(::decrypt).orEmpty()
+            val secret = values[SECRET]?.let { decrypt(it, KEY_ALIAS) }.orEmpty()
             ModelConfig(endpoint, model, secret)
         }
 
@@ -40,33 +49,66 @@ internal class ModelSettingsStore(
                 if (config.apiKey.isEmpty()) {
                     values.remove(SECRET)
                 } else {
-                    values[SECRET] = encrypt(config.apiKey)
+                    values[SECRET] = encrypt(config.apiKey, KEY_ALIAS)
                 }
             }
         }
 
-    private fun encrypt(value: String): String {
+    suspend fun loadTranscription(): TranscriptionConfig? =
+        withContext(Dispatchers.IO) {
+            val values = voiceStore.data.first()
+            val endpoint = values[ENDPOINT]?.let(::transcriptionEndpoint) ?: return@withContext null
+            val model = values[MODEL] ?: return@withContext null
+            TranscriptionConfig(endpoint, model, values[SECRET]?.let { decrypt(it, VOICE_KEY_ALIAS) }.orEmpty())
+        }
+
+    suspend fun saveTranscription(
+        endpoint: HttpUrl,
+        model: String,
+        apiKey: String,
+    ) = withContext(Dispatchers.IO) {
+        voiceStore.edit { values ->
+            if (apiKey.isNotEmpty()) {
+                values[SECRET] = encrypt(apiKey, VOICE_KEY_ALIAS)
+            } else if (values[ENDPOINT] != endpoint.toString()) {
+                values.remove(SECRET)
+            }
+            values[ENDPOINT] = endpoint.toString()
+            values[MODEL] = model
+        }
+    }
+
+    private fun encrypt(
+        value: String,
+        alias: String,
+    ): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, key(create = true))
+        cipher.init(Cipher.ENCRYPT_MODE, key(alias, create = true))
         return Base64.encodeToString(cipher.iv + cipher.doFinal(value.toByteArray()), Base64.NO_WRAP)
     }
 
-    private fun decrypt(value: String): String {
+    private fun decrypt(
+        value: String,
+        alias: String,
+    ): String {
         val bytes = Base64.decode(value, Base64.NO_WRAP)
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, key(create = false), GCMParameterSpec(128, bytes, 0, IV_LENGTH))
+        cipher.init(Cipher.DECRYPT_MODE, key(alias, create = false), GCMParameterSpec(128, bytes, 0, IV_LENGTH))
         return cipher.doFinal(bytes, IV_LENGTH, bytes.size - IV_LENGTH).decodeToString()
     }
 
-    private fun key(create: Boolean): SecretKey {
+    private fun key(
+        alias: String,
+        create: Boolean,
+    ): SecretKey {
         val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        val existing = keys.getKey(KEY_ALIAS, null) as? SecretKey
+        val existing = keys.getKey(alias, null) as? SecretKey
         if (existing != null) return existing
         check(create) { "模型设置密钥不可用" }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
             init(
                 KeyGenParameterSpec
-                    .Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                    .Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                     .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                     .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                     .setKeySize(256)
@@ -81,6 +123,7 @@ internal class ModelSettingsStore(
         val MODEL = stringPreferencesKey("model")
         val SECRET = stringPreferencesKey("secret")
         const val KEY_ALIAS = "enco.model_key"
+        const val VOICE_KEY_ALIAS = "enco.transcription_key"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_LENGTH = 12
     }

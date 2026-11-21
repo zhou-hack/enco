@@ -70,6 +70,8 @@ import xyz.her3.enco.ui.chat.ChatViewModel
 import xyz.her3.enco.ui.confirm.PhoneTaskPermissionDialog
 import xyz.her3.enco.ui.screen.ScreenControlService
 import xyz.her3.enco.ui.settings.model.ModelSettingsScreen
+import xyz.her3.enco.ui.settings.model.TranscriptionSettingsScreen
+import xyz.her3.enco.ui.settings.model.TranscriptionSettingsViewModel
 import xyz.her3.enco.ui.theme.EncoTheme
 import java.util.UUID
 
@@ -85,6 +87,7 @@ class MainActivity : ComponentActivity() {
     private val chat by viewModels<ChatViewModel>()
     private val campus by viewModels<CampusBoardViewModel>()
     private val scheduleEditor by viewModels<CourseScheduleViewModel>()
+    private val transcription by viewModels<TranscriptionSettingsViewModel>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -158,6 +161,7 @@ class MainActivity : ComponentActivity() {
                     page =
                         when (page) {
                             Page.MODELS -> settingsBack
+                            Page.TRANSCRIPTION -> Page.SETTINGS
                             Page.PHONE -> phoneBack
                             Page.DETAIL -> detailBack
                             else -> Page.CAMPUS
@@ -236,6 +240,7 @@ class MainActivity : ComponentActivity() {
                                         settingsBack = Page.SETTINGS
                                         page = Page.MODELS
                                     },
+                                    onTranscription = { page = Page.TRANSCRIPTION },
                                     onPhone = {
                                         phoneBack = Page.SETTINGS
                                         page = Page.PHONE
@@ -312,6 +317,19 @@ class MainActivity : ComponentActivity() {
                                     onBack = back,
                                     onSubmit = { endpoint, model, key, testOnly ->
                                         chat.submitSettings(endpoint, model, key, testOnly) { page = settingsBack }
+                                    },
+                                )
+                            }
+
+                            Page.TRANSCRIPTION -> {
+                                val voiceState by transcription.state.collectAsState()
+                                TranscriptionSettingsScreen(
+                                    state = voiceState,
+                                    onBack = back,
+                                    onSave = { endpoint, model, key ->
+                                        transcription.save(endpoint, model, key) {
+                                            if (page == Page.TRANSCRIPTION) page = Page.SETTINGS
+                                        }
                                     },
                                 )
                             }
@@ -623,6 +641,7 @@ class MainActivity : ComponentActivity() {
         SETTINGS(EncoTab.SETTINGS),
         DETAIL,
         MODELS,
+        TRANSCRIPTION,
         PHONE,
     }
 

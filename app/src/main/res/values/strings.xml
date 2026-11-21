@@ -116,6 +116,9 @@
     <string name="chat_stopped">已停止生成。你可以编辑并重新发送。</string>
     <string name="chat_error">消息发送失败。你可以重试。</string>
     <string name="model_settings">模型设置</string>
+    <string name="voice_transcription_settings">语音转写</string>
+    <string name="voice_transcription_hint">配置转写服务地址和模型</string>
+    <string name="voice_transcription_url_hint">填写 Base URL 或完整的 /v1/audio/transcriptions 接口地址。</string>
     <string name="model_base_url">Base URL</string>
     <string name="model_name">模型名称</string>
     <string name="model_api_key">API Key</string>

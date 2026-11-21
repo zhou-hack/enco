@@ -116,16 +116,28 @@ internal class ChatException(
 ) : IOException(reason.name)
 
 internal fun chatEndpoint(input: String): HttpUrl? {
-    val url = input.trim().toHttpUrlOrNull() ?: return null
-    if (!url.isHttps && url.host !in setOf("127.0.0.1", "localhost")) return null
-    if (url.username.isNotEmpty() || url.password.isNotEmpty() || url.query != null || url.fragment != null) return null
-
+    val url = compatibleApiUrl(input) ?: return null
     val path = url.encodedPath.trimEnd('/')
     return url
         .newBuilder()
         .encodedPath(
             if (path.endsWith("/chat/completions")) path else "$path/chat/completions",
         ).build()
+}
+
+internal fun transcriptionEndpoint(input: String): HttpUrl? {
+    val url = compatibleApiUrl(input) ?: return null
+    val path = url.encodedPath.trimEnd('/')
+    if (path.endsWith("/chat/completions")) return null
+    if (path.endsWith("/audio/transcriptions")) return url.newBuilder().encodedPath(path).build()
+    return url.newBuilder().encodedPath("${path.ifEmpty { "/v1" }}/audio/transcriptions").build()
+}
+
+private fun compatibleApiUrl(input: String): HttpUrl? {
+    val url = input.trim().toHttpUrlOrNull() ?: return null
+    if (!url.isHttps && url.host !in setOf("127.0.0.1", "localhost")) return null
+    if (url.username.isNotEmpty() || url.password.isNotEmpty() || url.query != null || url.fragment != null) return null
+    return url
 }
 
 internal class ChatClient(

@@ -33,6 +33,7 @@ internal fun EncoSettingsPage(
     onReminderNotifications: () -> Unit,
     onExactReminders: () -> Unit,
     onModels: () -> Unit,
+    onTranscription: () -> Unit,
     onPhone: () -> Unit,
 ) {
     EncoContentPage {
@@ -43,6 +44,12 @@ internal fun EncoSettingsPage(
                 detail = model.ifBlank { stringResource(R.string.chat_session_unconfigured) },
                 symbol = ControlSymbol.LAYERS,
                 onOpen = onModels,
+            )
+            SettingsEntry(
+                title = stringResource(R.string.voice_transcription_settings),
+                detail = stringResource(R.string.voice_transcription_hint),
+                symbol = ControlSymbol.MIC,
+                onOpen = onTranscription,
             )
             SettingsEntry(
                 title = stringResource(R.string.screen_control_title),

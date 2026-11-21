@@ -99,7 +99,7 @@ internal fun ModelSettingsScreen(
 }
 
 @Composable
-private fun ModelField(
+internal fun ModelField(
     label: Int,
     value: String,
     onEdit: (String) -> Unit,
@@ -132,7 +132,7 @@ private fun ModelField(
 }
 
 @Composable
-private fun SettingsButton(
+internal fun SettingsButton(
     label: Int,
     enabled: Boolean,
     primary: Boolean,
