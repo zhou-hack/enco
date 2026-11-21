@@ -49,8 +49,8 @@ internal fun CampusBoardOverview(
         }
     }
     val inbox: @Composable (Modifier) -> Unit = { modifier ->
-        OverviewPanel(R.string.campus_inbox, CampusCardTone.INBOX, ControlSymbol.LAYERS, modifier.heightIn(min = 108.dp)) {
-            if (overview.inbox.isEmpty()) OverviewEmpty(R.string.campus_board_empty_inbox)
+        OverviewPanel(R.string.campus_board_parcels, CampusCardTone.INBOX, ControlSymbol.LAYERS, modifier.heightIn(min = 108.dp)) {
+            if (overview.inbox.isEmpty()) OverviewEmpty(R.string.campus_board_empty_parcels)
             for (card in overview.inbox) key(card.id) { renderCard(card, false) }
         }
     }
