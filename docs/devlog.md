@@ -640,3 +640,9 @@
 - **完成** 用 Android 分享和打开入口接收网页、文本、PDF、DOCX、PPTX、XLSX 和 TXT。复用日程的顶部预览样式，自动提炼最多五条重点。公开网页提取可读正文，扫描 PDF 交给支持视觉输入的模型处理前几页。摘要 Prompt 将外部文字和图片作为资料，以免正文里的命令进入执行流程。
 - **验证** 独立暂存版通过 Spotless、Debug 构建、Lint 和 145 项 JVM 单测。Android 15 真机已安装新版，系统解析器可找到支持格式的分享及打开入口，合成文字自动生成了顶部摘要。
 - **AI 工具** Codex 接入 Android 文件授权与分享入口，编写正文提取、摘要 Prompt 和回归测试。
+
+### enco 自适应图标
+
+- **完成** 将用户提供的 SVG 转为 VectorDrawable，保留手机、四角星和带镂空间隙的光环。设置浅色与深色渐变和底色，复用矢量前景作为系统主题图标的单色层。参考 [Android 自适应图标指南](https://developer.android.com/develop/ui/compose/system/icon_design_adaptive)。
+- **验证** 独立暂存版通过 Spotless、Debug 构建、Lint 和 145 项 JVM 单测。Android 15 真机已安装，分别在两种系统外观下打开应用信息，通过资源查询和屏幕取样核对图标。重新打开应用信息后可刷新系统图标缓存，测试后恢复原外观。
+- **AI 工具** Codex 转换 SVG 路径和遮罩，生成 Android XML，并通过 ADB 验证。

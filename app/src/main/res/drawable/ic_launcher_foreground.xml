@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="864"
+    android:viewportHeight="864">
+    <group
+        android:translateX="176"
+        android:translateY="176">
+        <group
+            android:pivotX="265"
+            android:pivotY="260"
+            android:rotation="11">
+            <!-- 将 SVG 的光环遮罩转换为留有镂空区的裁剪路径。 -->
+            <clip-path
+                android:fillType="evenOdd"
+                android:pathData="M 0 0 H 512 V 512 H 0 Z
+                M 118.85,267.05
+                L 122.52,263.64 124.63,259.09 124.98,255.34 123.77,250.48 120.81,246.44 116.54,243.82 111.59,243.01
+                L 106.71,244.12 93.12,250.49 80.07,257.35 66.24,265.55 54.84,273.17 43.03,282.10 33.48,290.32
+                L 23.93,299.81 16.57,308.41 7.91,321.05 2.16,332.80 -1.38,344.91 -2.37,355.91 -2.01,361.43
+                L -1.04,366.91 0.57,372.27 2.80,377.48 5.65,382.47 9.29,387.46 12.89,391.36 17.44,395.35
+                L 26.27,401.16 37.42,406.24 48.15,409.57 61.76,412.31 76.31,413.90 92.22,414.48 108.96,414.07
+                L 129.53,412.44 148.23,410.06 170.77,406.24 190.90,402.07 214.96,396.25 239.57,389.41 264.54,381.64
+                L 289.80,372.93 311.53,364.78 336.82,354.50 358.33,345.07 382.70,333.73 401.42,324.20 418.86,314.47
+                L 435.05,304.55 449.81,294.54 464.65,283.23 476.44,273.00 486.65,262.78 495.31,252.49 502.35,242.09
+                L 507.54,231.75 510.69,222.05 512.03,212.40 511.48,203.14 510.23,197.73 508.29,192.50 502.66,183.04
+                L 494.53,173.89 484.08,165.76 471.65,159.11 458.06,154.28 449.22,152.14 439.99,150.60 433.97,150.00
+                L 430.17,150.58 427.80,151.57 424.73,153.89 421.93,158.17 421.00,163.20 422.09,168.20 423.34,170.44
+                L 425.99,173.24 435.91,178.86 441.72,182.72 446.87,186.96 450.95,191.43 453.62,195.89 454.83,200.31
+                L 454.64,204.84 453.14,209.67 449.45,215.94 443.54,223.15 435.52,230.92 426.73,238.10 416.49,245.45
+                L 404.93,252.87 392.16,260.31 376.47,268.62 357.59,277.73 335.30,287.47 313.85,296.01 289.22,304.95
+                L 263.51,313.41 237.86,321.02 212.84,327.67 188.71,333.30 165.74,337.83 144.20,341.20 124.38,343.33
+                L 108.26,344.15 94.05,343.90 80.84,342.41 70.81,339.80 66.50,337.89 63.53,335.94 61.52,333.86
+                L 60.41,331.52 60.17,328.80 60.76,325.14 64.43,316.53 71.32,306.54 80.71,296.25 91.81,286.26
+                L 104.97,276.22 Z" />
+            <path
+                android:pathData="M 196 75 H 334 A 46 46 0 0 1 380 121 V 394 A 46 46 0 0 1 334 440 H 196 A 46 46 0 0 1 150 394 V 121 A 46 46 0 0 1 196 75 Z"
+                android:strokeWidth="32">
+                <aapt:attr name="android:strokeColor">
+                    <gradient
+                        android:startX="150.000"
+                        android:startY="294.000"
+                        android:endX="385.460"
+                        android:endY="264.326"
+                        android:type="linear">
+                        <item android:color="@color/launcher_blue" android:offset="0" />
+                        <item android:color="@color/launcher_indigo" android:offset="0.5" />
+                        <item android:color="@color/launcher_violet" android:offset="1" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+            <path android:pathData="M 241 118 H 289 A 9 9 0 0 1 289 136 H 241 A 9 9 0 0 1 241 118 Z">
+                <aapt:attr name="android:fillColor">
+                    <gradient
+                        android:startX="232.000"
+                        android:startY="128.800"
+                        android:endX="276.636"
+                        android:endY="96.067"
+                        android:type="linear">
+                        <item android:color="@color/launcher_blue" android:offset="0" />
+                        <item android:color="@color/launcher_indigo" android:offset="0.5" />
+                        <item android:color="@color/launcher_violet" android:offset="1" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+        </group>
+        <path android:pathData="M 270 184 Q 275 230 322 238 Q 275 246 270 292 Q 265 246 218 238 Q 265 230 270 184 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:startX="218.000"
+                    android:startY="248.800"
+                    android:endX="322.292"
+                    android:endY="228.714"
+                    android:type="linear">
+                    <item android:color="@color/launcher_blue" android:offset="0" />
+                    <item android:color="@color/launcher_indigo" android:offset="0.5" />
+                    <item android:color="@color/launcher_violet" android:offset="1" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path android:pathData="M 112 256 C 35 290, -10 345, 20 380 C 60 425, 220 395, 360 330 C 460 285, 515 230, 495 195 C 482 173, 455 165, 434 163 C 458 175, 475 192, 465 215 C 448 252, 365 295, 270 325 C 165 358, 68 370, 50 340 C 38 320, 65 285, 112 256 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:startX="10.625"
+                    android:startY="306.090"
+                    android:endX="445.619"
+                    android:endY="127.904"
+                    android:type="linear">
+                    <item android:color="@color/launcher_blue" android:offset="0" />
+                    <item android:color="@color/launcher_indigo" android:offset="0.5" />
+                    <item android:color="@color/launcher_violet" android:offset="1" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+</vector>
