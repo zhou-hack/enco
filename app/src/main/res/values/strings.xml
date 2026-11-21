@@ -226,14 +226,13 @@
     <string name="campus_loading">正在读取卡片</string>
     <string name="campus_load_failed">卡片读取失败</string>
     <string name="campus_retry">重试</string>
-    <string name="campus_open_voice">使用语音输入</string>
-    <string name="voice_hold_to_record">按住录音</string>
+    <string name="voice_hold_to_record">按住说话</string>
     <string name="voice_cancel_transcription">取消转写</string>
     <string name="voice_cancel_calibration">取消校准</string>
     <string name="voice_recording">录音中</string>
+    <string name="voice_release_to_transcribe">松开转写</string>
     <string name="voice_transcribing">转写中</string>
     <string name="voice_calibrating">校准中</string>
-    <string name="voice_finish_recording">结束录音并转写</string>
     <string name="voice_permission_ready">麦克风已授权，再次按住语音按钮说话。</string>
     <string name="voice_permission_denied">请允许 enco 使用麦克风后再试。</string>
     <string name="voice_missing_settings">请先在「设置 → 语音转写」填写服务地址和模型。</string>
@@ -277,7 +276,6 @@
     <string name="campus_step_planned">计划中</string>
     <string name="enco_tab_home">主页</string>
     <string name="enco_tab_course">课表</string>
-    <string name="enco_tab_voice">语音</string>
     <string name="enco_tab_settings">设置</string>
     <string name="enco_settings_phone_hint">设备连接、悬浮球与权限</string>
     <string name="campus_section_all">全部</string>

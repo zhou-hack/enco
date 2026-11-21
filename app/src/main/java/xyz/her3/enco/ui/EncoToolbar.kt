@@ -1,9 +1,15 @@
 package xyz.her3.enco.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -23,6 +29,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imeAnimationSource
@@ -33,6 +40,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
@@ -50,6 +58,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -60,8 +71,11 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,6 +86,9 @@ import xyz.her3.enco.R
 import xyz.her3.enco.ui.theme.EncoBackdrop
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.LocalEncoColors
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
 
 private val NavigationItemShape = RoundedCornerShape(15.dp)
 
@@ -90,6 +107,7 @@ internal enum class EncoTab(
 internal fun EncoShell(
     active: EncoTab?,
     pageHandlesIme: Boolean,
+    voicePhase: VoiceInputPhase,
     onTab: (EncoTab) -> Unit,
     voiceButton: @Composable (Boolean) -> Unit,
     onSystemNavigationAppearance: (dark: Boolean, coveredByApp: Boolean) -> Unit,
@@ -152,6 +170,7 @@ internal fun EncoShell(
                     ) {
                         EncoToolbar(active, enabled = !keyboardVisible, onTab, voiceButton)
                     }
+                    if (voicePhase == VoiceInputPhase.RECORDING) VoiceRecordingIndicator()
                 }
             },
         ) { children, constraints ->
@@ -162,9 +181,11 @@ internal fun EncoShell(
             val keyboardHeight = if (pageHandlesIme) 0 else ime.getBottom(this)
             val pageHeight = (height - maxOf(bottomHeight, keyboardHeight)).coerceAtLeast(0)
             val page = children.first().measure(Constraints.fixed(width, pageHeight))
+            val recording = children.getOrNull(2)?.measure(Constraints(maxWidth = width, maxHeight = pageHeight))
             layout(width, height) {
                 page.place(0, 0)
                 toolbar?.place(0, height - toolbar.height)
+                recording?.place((width - recording.width) / 2, pageHeight - recording.height)
             }
         }
     }
@@ -207,74 +228,65 @@ internal fun EncoVoiceButton(
     onEnd: (Boolean) -> Unit,
 ) {
     val recording = phase == VoiceInputPhase.RECORDING
-    val label =
-        stringResource(
-            when (phase) {
-                VoiceInputPhase.IDLE -> R.string.campus_open_voice
-                VoiceInputPhase.RECORDING -> R.string.voice_finish_recording
-                VoiceInputPhase.TRANSCRIBING -> R.string.voice_cancel_transcription
-                VoiceInputPhase.CALIBRATING -> R.string.voice_cancel_calibration
-            },
-        )
-    val holdLabel = stringResource(R.string.voice_hold_to_record)
-    val onClick = {
+    val cancelLabel =
         when (phase) {
-            VoiceInputPhase.IDLE -> {
-                onStart()
-            }
-
-            VoiceInputPhase.RECORDING -> {
-                onEnd(true)
-            }
-
-            VoiceInputPhase.TRANSCRIBING, VoiceInputPhase.CALIBRATING -> {
-                onEnd(false)
-            }
+            VoiceInputPhase.TRANSCRIBING -> stringResource(R.string.voice_cancel_transcription)
+            VoiceInputPhase.CALIBRATING -> stringResource(R.string.voice_cancel_calibration)
+            else -> null
         }
-        Unit
-    }
-    val currentClick by rememberUpdatedState(onClick)
-    val startHold by rememberUpdatedState { recording || (phase == VoiceInputPhase.IDLE && onStart()) }
+    val canStart by rememberUpdatedState(phase == VoiceInputPhase.IDLE)
+    val startHold by rememberUpdatedState(onStart)
     val finishHold by rememberUpdatedState(onEnd)
     val haptics = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
-    val keyPressed by interaction.collectIsPressedAsState()
+    val pressed by interaction.collectIsPressedAsState()
     val focused by interaction.collectIsFocusedAsState()
     var touchPressed by remember { mutableStateOf(false) }
     val status =
         when (phase) {
-            VoiceInputPhase.IDLE -> R.string.enco_tab_voice
+            VoiceInputPhase.IDLE -> R.string.voice_hold_to_record
             VoiceInputPhase.RECORDING -> R.string.voice_recording
             VoiceInputPhase.TRANSCRIBING -> R.string.voice_transcribing
             VoiceInputPhase.CALIBRATING -> R.string.voice_calibrating
         }
+    val action =
+        if (cancelLabel == null) {
+            Modifier.semantics(mergeDescendants = true) { role = Role.Button }
+        } else {
+            Modifier
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClickLabel = cancelLabel,
+                    onClick = { onEnd(false) },
+                ).semantics { contentDescription = cancelLabel }
+        }
     NavigationItem(
         title = status,
-        symbol = if (phase == VoiceInputPhase.IDLE) ControlSymbol.MIC else ControlSymbol.STOP,
+        symbol = if (cancelLabel == null) ControlSymbol.MIC else ControlSymbol.STOP,
         highlighted = phase != VoiceInputPhase.IDLE,
-        pressedOrFocused = touchPressed || keyPressed || focused,
+        pressedOrFocused = touchPressed || pressed || focused,
         enabled = enabled,
+        recording = recording,
         modifier =
             Modifier
                 .fillMaxWidth()
-                .pointerInput(enabled) {
+                .pointerInput(enabled, haptics) {
                     if (!enabled) return@pointerInput
                     awaitEachGesture {
-                        // 触摸在抬手时结束录音，按钮语义保留键盘和无障碍操作。
-                        awaitFirstDown(pass = PointerEventPass.Initial).consume()
+                        val down = awaitFirstDown(pass = PointerEventPass.Initial)
+                        if (!canStart) return@awaitEachGesture
+                        down.consume()
                         touchPressed = true
                         try {
-                            var endedEarly = false
-                            val tap =
+                            val held =
                                 withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                                    waitForUpOrCancellation(PointerEventPass.Initial).also { endedEarly = true }
-                                }
-                            if (endedEarly) {
-                                if (tap != null) {
-                                    tap.consume()
-                                    currentClick()
-                                }
-                            } else if (startHold()) {
+                                    waitForUpOrCancellation(PointerEventPass.Initial)?.consume()
+                                    false
+                                } == null
+                            if (held && canStart && startHold()) {
                                 var released = false
                                 try {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -291,17 +303,54 @@ internal fun EncoVoiceButton(
                             touchPressed = false
                         }
                     }
-                }.combinedClickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    enabled = enabled,
-                    role = Role.Button,
-                    onClickLabel = label,
-                    onLongClickLabel = holdLabel,
-                    onLongClick = { startHold() },
-                    onClick = onClick,
-                ).semantics { contentDescription = label },
+                }.then(action),
     )
+}
+
+@Composable
+private fun VoiceRecordingIndicator() {
+    val colors = LocalEncoColors.current
+    val pulse = rememberInfiniteTransition(label = "voiceRecording")
+    val phase by pulse.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(850, easing = LinearEasing), RepeatMode.Restart),
+        label = "voiceWave",
+    )
+    Column(
+        Modifier
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .widthIn(max = 208.dp)
+            .fillMaxWidth()
+            .background(colors.positive, RoundedCornerShape(22.dp))
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Canvas(Modifier.width(68.dp).height(27.dp)) {
+            val barWidth = 4.dp.toPx()
+            val spacing = (size.width - barWidth) / 8
+            repeat(9) { index ->
+                val wave = (sin((phase + index * .16f) * 2 * PI).toFloat() + 1f) / 2f
+                val envelope = 1f - abs(index - 4) * .14f
+                val height = size.height * (.22f + .78f * wave * envelope)
+                drawRoundRect(
+                    color = colors.background,
+                    topLeft = Offset(index * spacing, (size.height - height) / 2f),
+                    size = Size(barWidth, height),
+                    cornerRadius = CornerRadius(barWidth / 2),
+                )
+            }
+        }
+        EncoText(
+            stringResource(R.string.voice_recording),
+            size = 16.sp,
+            color = colors.background,
+            weight = FontWeight.SemiBold,
+        )
+        EncoText(stringResource(R.string.voice_release_to_transcribe), size = 13.sp, color = colors.background)
+    }
 }
 
 @Composable
@@ -342,17 +391,21 @@ private fun NavigationItem(
     pressedOrFocused: Boolean,
     enabled: Boolean,
     modifier: Modifier,
+    recording: Boolean = false,
 ) {
-    val colors = LocalEncoColors.current.navigation
+    val theme = LocalEncoColors.current
+    val colors = theme.navigation
     val foreground =
         when {
             !enabled -> colors.disabledContent
+            recording -> theme.background
             highlighted || pressedOrFocused -> colors.selectedContent
             else -> colors.mutedContent
         }
     val background by
         animateColorAsState(
             when {
+                recording -> theme.positive
                 enabled && pressedOrFocused -> colors.pressed
                 highlighted -> colors.selected
                 else -> colors.surface

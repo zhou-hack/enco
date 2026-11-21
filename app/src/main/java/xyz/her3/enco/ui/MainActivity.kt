@@ -250,6 +250,7 @@ class MainActivity : ComponentActivity() {
                 EncoShell(
                     active = (if (page == Page.DETAIL) detailBack else page).tab,
                     pageHandlesIme = page == Page.CAMPUS || page == Page.COURSE,
+                    voicePhase = voicePhase,
                     onTab = openTab,
                     voiceButton = voiceButton,
                     onSystemNavigationAppearance = { dark, coveredByApp ->
