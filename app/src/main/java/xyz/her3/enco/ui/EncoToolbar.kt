@@ -113,7 +113,6 @@ internal fun EncoShell(
         }
     val showNavigation = active != null && !keyboardTargetVisible
     val systemDark = isSystemInDarkTheme()
-    val navigationColors = LocalEncoColors.current.navigation
     val systemNavigationOnSide by
         remember(navigationInsets, density, layoutDirection) {
             derivedStateOf {
@@ -148,8 +147,7 @@ internal fun EncoShell(
                                     val covered = (ime.getBottom(this) - bottom).coerceIn(0, start) / start.toFloat()
                                     alpha = 1f - covered
                                     translationY = 12.dp.toPx() * covered
-                                }.background(navigationColors.backdrop)
-                                .windowInsetsPadding(systemInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
+                                }.windowInsetsPadding(systemInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
                         contentAlignment = Alignment.Center,
                     ) {
                         EncoToolbar(active, enabled = !keyboardVisible, onTab, voiceButton)

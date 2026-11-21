@@ -646,3 +646,9 @@
 - **完成** 将用户提供的 SVG 转为 VectorDrawable，保留手机、四角星和带镂空间隙的光环。设置浅色与深色渐变和底色，复用矢量前景作为系统主题图标的单色层。参考 [Android 自适应图标指南](https://developer.android.com/develop/ui/compose/system/icon_design_adaptive)。
 - **验证** 独立暂存版通过 Spotless、Debug 构建、Lint 和 145 项 JVM 单测。Android 15 真机已安装，分别在两种系统外观下打开应用信息，通过资源查询和屏幕取样核对图标。重新打开应用信息后可刷新系统图标缓存，测试后恢复原外观。
 - **AI 工具** Codex 转换 SVG 路径和遮罩，生成 Android XML，并通过 ADB 验证。
+
+### 米色浅色外观与底部背景
+
+- **完成** 将浅色主背景换成暖米色 `#FAF9F5`，同步调整输入区和导航容器。移除导航周围的独立底色，让两种外观的页面背景延伸到系统手势区域。配色参考 [Anthropic 首页](https://www.anthropic.com/)。
+- **验证** 独立暂存版通过 Spotless、Debug 构建、Lint 和 145 项 JVM 单测。Android 15 真机分别截取浅色和深色校园看板，取样确认底部安全区衔接页面背景；测试后恢复深色外观。
+- **AI 工具** Codex 调整 Compose 主题和底部背景，通过 ADB 截图并核对色值。

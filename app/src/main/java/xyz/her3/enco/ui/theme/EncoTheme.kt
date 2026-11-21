@@ -27,7 +27,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal data class EncoNavigationColors(
-    val backdrop: Color,
     val surface: Color,
     val selectedContent: Color,
     val mutedContent: Color,
@@ -57,14 +56,14 @@ internal data class EncoColors(
 
 private val Light =
     EncoColors(
-        backdrop = Color(0xFFDCE6FC),
-        glow = Color(0xFFC6D7FB),
-        background = Color(0xFFF0EFF8),
-        panel = Color(0xFFFDFDFF),
-        inset = Color(0xFFEAEAF1),
-        line = Color(0xFFD9DDE9),
-        text = Color(0xFF192235),
-        muted = Color(0xFF525D75),
+        backdrop = Color(0xFFF0EEE6),
+        glow = Color(0xFFFAF9F5),
+        background = Color(0xFFFAF9F5),
+        panel = Color(0xFFFFFDF8),
+        inset = Color(0xFFF0EEE6),
+        line = Color(0xFFE1DCD2),
+        text = Color(0xFF25231F),
+        muted = Color(0xFF645F54),
         accent = Color(0xFF435BA9),
         onAccent = Color.White,
         accentTint = Color(0xFFD9E4FA),
@@ -74,13 +73,12 @@ private val Light =
         error = Color(0xFFA23542),
         navigation =
             EncoNavigationColors(
-                backdrop = Color(0xFFF0F1F3),
-                surface = Color.White,
-                selectedContent = Color(0xFF202124),
-                mutedContent = Color(0xFF62666D),
-                disabledContent = Color(0xFF8A8D94),
-                selected = Color(0xFFEBEDF0),
-                pressed = Color(0xFFDFE2E6),
+                surface = Color(0xFFF0EEE6),
+                selectedContent = Color(0xFF25231F),
+                mutedContent = Color(0xFF645F54),
+                disabledContent = Color(0xFF858075),
+                selected = Color(0xFFE6E2D8),
+                pressed = Color(0xFFDBD6CB),
             ),
     )
 
@@ -103,13 +101,12 @@ private val Dark =
         error = Color(0xFFFFACB3),
         navigation =
             EncoNavigationColors(
-                backdrop = Color.Black,
-                surface = Color(0xFF1F1F1F),
-                selectedContent = Color.White,
-                mutedContent = Color(0xFFA6A6A6),
-                disabledContent = Color(0xFF757575),
-                selected = Color(0xFF292929),
-                pressed = Color(0xFF343434),
+                surface = Color(0xFF2A2E39),
+                selectedContent = Color(0xFFEDF0F8),
+                mutedContent = Color(0xFFB0B8C8),
+                disabledContent = Color(0xFF777F90),
+                selected = Color(0xFF363C4B),
+                pressed = Color(0xFF414756),
             ),
     )
 
