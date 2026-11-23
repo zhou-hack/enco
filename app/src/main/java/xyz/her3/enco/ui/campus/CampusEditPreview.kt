@@ -37,12 +37,10 @@ import java.time.LocalDate
 internal fun CampusEditPreview(
     state: CampusEditPreviewState,
     onDismiss: () -> Unit,
-    onConfirm: () -> Unit,
     onUndo: () -> Unit,
 ) {
-    val ready = state as? CampusEditPreviewState.Ready
     val saved = state as? CampusEditPreviewState.Saved
-    val saving = ready?.saving == true || saved?.undoing == true
+    val saving = saved?.undoing == true
     val insets = WindowInsets.safeDrawing
     val offset = with(LocalDensity.current) { insets.getTop(this) + 12.dp.roundToPx() }
     val maxHeight = (LocalConfiguration.current.screenHeightDp - 24).coerceIn(40, 420).dp
@@ -62,11 +60,9 @@ internal fun CampusEditPreview(
                 .fillMaxWidth()
                 .padding(4.dp)
                 .heightIn(max = maxHeight),
-            finished = ready == null,
+            finished = true,
             saving = saving,
             onDismiss = onDismiss,
-            onConfirm = onConfirm.takeIf { ready != null },
-            confirmLabel = ready.confirmLabel(),
             onUndo = onUndo.takeIf { saved?.undo != null },
         ) {
             CampusEditPreviewContent(state)
@@ -78,8 +74,6 @@ internal fun CampusEditPreview(
 internal fun CampusChatEditPreview(
     state: CampusEditPreviewState,
     canSave: Boolean,
-    onCancel: () -> Unit,
-    onConfirm: () -> Unit,
     onUndo: () -> Unit,
 ) {
     val colors = LocalEncoColors.current
@@ -88,17 +82,6 @@ internal fun CampusChatEditPreview(
         verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         CampusEditPreviewContent(state, showTotal = true)
-        if (state is CampusEditPreviewState.Ready) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                PreviewAction(R.string.schedule_cancel, enabled = !state.saving, onClick = onCancel)
-                PreviewAction(
-                    if (state.saving) R.string.screenshot_schedule_saving else state.confirmLabel(),
-                    enabled = canSave && !state.saving,
-                    primary = true,
-                    onClick = onConfirm,
-                )
-            }
-        }
         if (state is CampusEditPreviewState.Saved && state.undo != null) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 PreviewAction(R.string.campus_undo, enabled = canSave && !state.undoing, onClick = onUndo)
@@ -114,29 +97,21 @@ private fun CampusEditPreviewContent(
 ) {
     val colors = LocalEncoColors.current
     when (state) {
-        is CampusEditPreviewState.Ready -> {
-            val draft = state.draft
-            if (draft.removed.isNotEmpty()) {
-                EncoText(stringResource(R.string.campus_delete_confirmation), weight = FontWeight.SemiBold)
-                for (card in draft.removed) EncoText(card.title, color = colors.error)
-            }
-            CampusChangedCards(draft)
-            if (state.failed) EncoText(stringResource(R.string.screenshot_schedule_save_failed), color = colors.error)
-        }
-
         is CampusEditPreviewState.Saved -> {
             val draft = state.draft
+            val written = draft.schedules.size + draft.tasks.size + draft.other.size
             EncoText(
-                if (state.photo || showTotal) {
-                    val size = draft.schedules.size + draft.tasks.size + draft.other.size + draft.removed.size
-                    stringResource(R.string.campus_photo_preview_saved, size)
-                } else {
-                    stringResource(R.string.campus_voice_preview_saved, draft.schedules.size, draft.tasks.size)
+                when {
+                    written == 0 && draft.removed.isNotEmpty() -> stringResource(R.string.campus_edit_deleted, draft.removed.size)
+                    draft.removed.isNotEmpty() -> stringResource(R.string.campus_edit_mixed, written, draft.removed.size)
+                    state.photo || showTotal -> stringResource(R.string.campus_photo_preview_saved, written)
+                    else -> stringResource(R.string.campus_voice_preview_saved, draft.schedules.size, draft.tasks.size)
                 },
                 color = colors.positive,
                 weight = FontWeight.SemiBold,
             )
             CampusChangedCards(draft)
+            for (card in draft.removed) EncoText(card.title, color = colors.muted)
             for (warning in state.warnings) CampusScheduleWarnings(warning)
             state.undoNotice?.let { EncoText(stringResource(it), color = colors.error) }
         }
@@ -152,10 +127,6 @@ private fun CampusEditPreviewContent(
         is CampusEditPreviewState.Changed -> {
             EncoText(stringResource(R.string.campus_card_changed), color = colors.error)
         }
-
-        CampusEditPreviewState.Cancelled -> {
-            EncoText(stringResource(R.string.campus_batch_cancelled), color = colors.muted)
-        }
     }
 }
 
@@ -166,10 +137,3 @@ private fun CampusChangedCards(draft: CampusChangePreview) {
     CampusPreviewCards(R.string.campus_board_tasks, draft.tasks, today)
     CampusPreviewCards(R.string.campus_voice_preview_other, draft.other, today)
 }
-
-private fun CampusEditPreviewState.Ready?.confirmLabel(): Int =
-    if (this?.draft?.removed?.isNotEmpty() == true) {
-        R.string.campus_confirm_delete
-    } else {
-        R.string.campus_voice_preview_confirm
-    }

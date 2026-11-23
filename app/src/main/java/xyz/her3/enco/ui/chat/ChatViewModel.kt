@@ -224,7 +224,6 @@ internal class ChatViewModel(
                             val status =
                                 when (edit.preview) {
                                     is CampusEditPreviewState.Saved -> "saved"
-                                    is CampusEditPreviewState.Ready -> "awaiting_delete_confirmation"
                                     else -> if (edit.needsClarification) "needs_clarification" else "not_saved"
                                 }
                             val result = ChatMessage("tool", buildJsonObject { put("status", status) }.toString(), toolCallId = call.id)
@@ -313,25 +312,6 @@ internal class ChatViewModel(
                     mutableState.update { it.copy(generating = false) }
                 }
             }
-    }
-
-    fun cancelEditPreview(message: Int) {
-        val current = state.value
-        val ready = current.editPreviews[message] as? CampusEditPreviewState.Ready ?: return
-        if (!ready.saving) updateEditPreview(current.chatId, message, CampusEditPreviewState.Cancelled)
-    }
-
-    fun confirmEditPreview(
-        message: Int,
-        save: suspend (CampusEditPreviewState.Ready) -> CampusEditPreviewState,
-    ) {
-        val current = state.value
-        val ready = current.editPreviews[message] as? CampusEditPreviewState.Ready ?: return
-        if (ready.saving) return
-        updateEditPreview(current.chatId, message, ready.copy(saving = true, failed = false))
-        viewModelScope.launch {
-            updateEditPreview(current.chatId, message, save(ready))
-        }
     }
 
     fun undoEditPreview(

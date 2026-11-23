@@ -8,6 +8,7 @@ import kotlinx.serialization.json.put
 import xyz.her3.enco.core.agent.agentReply
 import xyz.her3.enco.core.agent.decodeAgentReply
 import xyz.her3.enco.core.api.LlmClient
+import xyz.her3.enco.core.guard.CampusDeleteGuard
 import xyz.her3.enco.core.protocol.encoJson
 import java.time.DayOfWeek
 import java.time.ZonedDateTime
@@ -47,6 +48,7 @@ class CampusCardEditor(
         imageUrl: String?,
     ): CampusCardDecision? {
         val eligible = scope.select(cards, now.toLocalDate())
+        val allowDelete = CampusDeleteGuard.allows(instruction, previousInstruction, previousQuestion)
         val input =
             buildJsonObject {
                 put("instruction", instruction)
@@ -97,7 +99,19 @@ class CampusCardEditor(
                             ?.takeIf { answer -> answer.length in 1..6000 }
                             ?.let(CampusCardDecision::Answer)
                     } else {
-                        parseDecision(it, visibleCards, periods, if (imageUrl != null) MAX_IMAGE_BATCH_SIZE else MAX_BATCH_SIZE)
+                        parseDecision(
+                            it,
+                            visibleCards,
+                            periods,
+                            if (imageUrl !=
+                                null
+                            ) {
+                                MAX_IMAGE_BATCH_SIZE
+                            } else {
+                                MAX_BATCH_SIZE
+                            },
+                            allowDelete,
+                        )
                     }
                 }
             if (decision is CampusCardDecision.Clarify || (decision != null && scope == CampusCardScope.BOARD)) return decision
@@ -115,6 +129,7 @@ class CampusCardEditor(
         cards: List<CampusCard>,
         periods: List<CoursePeriod>,
         maxBatchSize: Int,
+        allowDelete: Boolean,
     ): CampusCardDecision? {
         if (reply.keys == setOf("op", "question") && reply["op"].stringValue() == "clarify") {
             return reply["question"]
@@ -129,19 +144,20 @@ class CampusCardEditor(
             var remaining = cards
             val changes =
                 operations.map { operation ->
-                    val change = parseChange(operation as? JsonObject ?: return null, remaining, periods) ?: return null
+                    val change = parseChange(operation as? JsonObject ?: return null, remaining, periods, allowDelete) ?: return null
                     remaining = change.applyTo(remaining) ?: return null
                     change
                 }
             return CampusCardChange.Batch(changes)
         }
-        return parseChange(reply, cards, periods)
+        return parseChange(reply, cards, periods, allowDelete)
     }
 
     private fun parseChange(
         reply: JsonObject,
         cards: List<CampusCard>,
         periods: List<CoursePeriod>,
+        allowDelete: Boolean,
     ): CampusCardChange? {
         val op = reply["op"].stringValue()
         val id = reply["id"].stringValue()
@@ -156,7 +172,7 @@ class CampusCardEditor(
                 mergeCampusCard(card, fields)?.takeIf { it.hasCourseRows(periods) }?.let { CampusCardChange.Update(card, it) }
             }
 
-            op == "delete" && reply.keys == setOf("op", "id") -> {
+            allowDelete && op == "delete" && reply.keys == setOf("op", "id") -> {
                 cards.singleOrNull { it.id == id }?.let(CampusCardChange::Delete)
             }
 

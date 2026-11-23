@@ -358,36 +358,6 @@ internal fun CampusComposer(
 }
 
 @Composable
-internal fun CampusDeletionDialog(
-    titles: List<String>,
-    onDecision: (Boolean) -> Unit,
-) {
-    val colors = LocalEncoColors.current
-    Dialog(onDismissRequest = { onDecision(false) }) {
-        Column(
-            Modifier
-                .widthIn(max = 400.dp)
-                .fillMaxWidth()
-                .background(colors.panel, RoundedCornerShape(24.dp))
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            EncoText(stringResource(R.string.campus_delete_confirmation), size = 20.sp, weight = FontWeight.Bold)
-            Column(
-                Modifier.fillMaxWidth().heightIn(max = 160.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                for (title in titles) EncoText(title, color = colors.error)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(R.string.schedule_cancel) { onDecision(false) }
-                TextButton(R.string.campus_confirm_delete) { onDecision(true) }
-            }
-        }
-    }
-}
-
-@Composable
 private fun TextButton(
     label: Int,
     enabled: Boolean = true,

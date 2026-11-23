@@ -74,7 +74,6 @@ import xyz.her3.enco.device.stage.WirelessDebuggingSetup
 import xyz.her3.enco.ui.campus.CampusBoardScreen
 import xyz.her3.enco.ui.campus.CampusBoardViewModel
 import xyz.her3.enco.ui.campus.CampusCardDetailScreen
-import xyz.her3.enco.ui.campus.CampusDeletionDialog
 import xyz.her3.enco.ui.campus.CampusEditPreview
 import xyz.her3.enco.ui.campus.CampusQueryDialog
 import xyz.her3.enco.ui.campus.CourseScheduleScreen
@@ -465,8 +464,6 @@ class MainActivity : ComponentActivity() {
                                     onSaveCard = { card -> campus.saveChatCard(card, chat::showCardWriteError) },
                                     onToggleSavedItem = { card, index -> campus.toggleItem(card, index, chat::showCardWriteError) },
                                     onTogglePreviewItem = chat::toggleCardPreview,
-                                    onCancelEditPreview = chat::cancelEditPreview,
-                                    onConfirmEditPreview = { message -> chat.confirmEditPreview(message, campus::saveChatEditPreview) },
                                     onUndoEditPreview = { message -> chat.undoEditPreview(message, campus::undoSavedEdit) },
                                     onStop = chat::stop,
                                     onModelSettings = {
@@ -590,22 +587,18 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                if (board.pendingDeletion.isNotEmpty()) {
-                    CampusDeletionDialog(board.pendingDeletion, campus::resolveDeletion)
-                }
                 board.editPreview?.let {
                     CampusEditPreview(
                         it,
                         campus::dismissEditPreview,
-                        campus::confirmEditPreview,
                         campus::undoEditPreview,
                     )
                 }
-                if ((page == Page.CAMPUS || page == Page.COURSE) && board.pendingDeletion.isEmpty()) {
+                if (page == Page.CAMPUS || page == Page.COURSE) {
                     board.answer?.let { CampusQueryDialog(it, campus::dismissAnswer) }
                 }
                 val request = state.phoneRequest
-                if (request != null && board.pendingDeletion.isEmpty() && board.editPreview == null &&
+                if (request != null && board.editPreview == null &&
                     waitingForShizuku == null && waitingForAppListPermission == null && !state.generating
                 ) {
                     if (task.running) {
@@ -648,7 +641,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 val failedLaunch = task.taskId
-                if (activityResumed && request == null && board.pendingDeletion.isEmpty() && board.editPreview == null &&
+                if (activityResumed && request == null && board.editPreview == null &&
                     task.message == R.string.phone_task_app_launch_failed && failedLaunch != null && failedLaunch != dismissedLaunchHelp
                 ) {
                     PhoneTaskLaunchHelpDialog { dismissedLaunchHelp = failedLaunch }

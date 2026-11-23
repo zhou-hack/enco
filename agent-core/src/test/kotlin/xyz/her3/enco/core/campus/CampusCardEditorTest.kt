@@ -216,6 +216,18 @@ class CampusCardEditorTest {
             assertTrue(checkNotNull(model.inputs[1]["cards"]).toString().contains("report"))
         }
 
+    @Test
+    fun rejectsModelDeletionWhenUserOnlyRequestsAnAddition() =
+        runBlocking {
+            val injected = """{"op":"delete","id":"report"}"""
+            val expected = """{"op":"create","fields":{"title":"交新报告"}}"""
+            val model = ScriptedModel(injected, expected)
+            val result = CampusCardEditor(model).decide("增加待办：交新报告", listOf(report), now)
+            val saved = (result as CampusCardChange.Create).applyTo(listOf(report))
+            assertEquals(listOf("物理实验报告", "交新报告"), saved?.map(CampusCard::title))
+            assertEquals(2, model.inputs.size)
+        }
+
     private class ScriptedModel(
         vararg replies: String,
     ) : LlmClient {

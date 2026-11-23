@@ -320,7 +320,6 @@
     <string name="voice_send_deferred">暂时无法自动发送，语音文字已保留在输入框。</string>
     <string name="campus_query_result">查询结果</string>
     <string name="campus_voice_preview_title">语音识别</string>
-    <string name="campus_voice_preview_confirm">确认保存</string>
     <string name="campus_voice_preview_other">其他变更</string>
     <string name="campus_voice_preview_saved">已保存 %1$d 项日程、%2$d 项待办</string>
     <string name="campus_close_input">收起输入</string>
@@ -335,9 +334,8 @@
     <string name="campus_card_updated">已修改卡片</string>
     <string name="campus_card_deleted">已删除卡片</string>
     <string name="campus_batch_applied">已完成 %1$d 项卡片操作</string>
-    <string name="campus_batch_cancelled">已取消卡片操作</string>
-    <string name="campus_delete_confirmation">确认删除以下卡片</string>
-    <string name="campus_confirm_delete">确认执行</string>
+    <string name="campus_edit_deleted">已删除 %1$d 项看板记录</string>
+    <string name="campus_edit_mixed">已保存 %1$d 项，已删除 %2$d 项</string>
     <string name="campus_undo">撤销</string>
     <string name="campus_changes_undone">已撤销看板改动</string>
     <string name="campus_undo_changed">卡片之后已有改动，无法撤销这次保存。</string>

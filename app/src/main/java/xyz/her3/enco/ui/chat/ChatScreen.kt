@@ -86,8 +86,6 @@ internal fun ChatScreen(
     onSaveCard: (CampusCard) -> Unit,
     onToggleSavedItem: (CampusCard, Int) -> Unit,
     onTogglePreviewItem: (Int, Int) -> Unit,
-    onCancelEditPreview: (Int) -> Unit,
-    onConfirmEditPreview: (Int) -> Unit,
     onUndoEditPreview: (Int) -> Unit,
     onStop: () -> Unit,
     onModelSettings: () -> Unit,
@@ -230,8 +228,6 @@ internal fun ChatScreen(
                                     CampusChatEditPreview(
                                         editPreview,
                                         canSave = board.canWrite && !busy,
-                                        onCancel = { onCancelEditPreview(index) },
-                                        onConfirm = { onConfirmEditPreview(index) },
                                         onUndo = { onUndoEditPreview(index) },
                                     )
                                 }
