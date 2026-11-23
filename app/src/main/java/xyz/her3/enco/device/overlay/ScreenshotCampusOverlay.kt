@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -26,44 +27,45 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import xyz.her3.enco.R
+import xyz.her3.enco.campus.ScreenshotEventWarning
+import xyz.her3.enco.campus.ScreenshotImportResult
 import xyz.her3.enco.core.campus.CampusCard
 import xyz.her3.enco.core.campus.CampusCardContent
-import xyz.her3.enco.core.campus.CampusScheduleConflict
+import xyz.her3.enco.core.campus.ScreenshotCampusDraft
 import xyz.her3.enco.ui.ControlSymbol
 import xyz.her3.enco.ui.PreviewAction
 import xyz.her3.enco.ui.PreviewPanel
+import xyz.her3.enco.ui.campus.CampusCardView
 import xyz.her3.enco.ui.campus.campusEventTime
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.EncoTheme
 import xyz.her3.enco.ui.theme.LocalEncoColors
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
-internal sealed interface ScreenshotScheduleState {
-    data object Loading : ScreenshotScheduleState
+internal sealed interface ScreenshotCampusState {
+    data object Loading : ScreenshotCampusState
 
     data class Preview(
-        val card: CampusCard,
+        val draft: ScreenshotCampusDraft,
         val saving: Boolean = false,
         val failed: Boolean = false,
-    ) : ScreenshotScheduleState
+    ) : ScreenshotCampusState
 
     data class Notice(
         val message: Int,
-    ) : ScreenshotScheduleState
+    ) : ScreenshotCampusState
 
     data class Saved(
-        val card: CampusCard,
-        val conflicts: List<CampusScheduleConflict>,
-    ) : ScreenshotScheduleState
+        val result: ScreenshotImportResult,
+    ) : ScreenshotCampusState
 }
 
-internal class ScreenshotScheduleOverlay(
+internal class ScreenshotCampusOverlay(
     private val context: Context,
     accessibilityWindow: Boolean,
     private val onDismiss: () -> Unit,
-    private val onConfirm: (CampusCard) -> Unit,
+    private val onConfirm: () -> Unit,
 ) {
     private val windows = context.getSystemService(WindowManager::class.java)
     private val power = context.getSystemService(PowerManager::class.java)
@@ -72,7 +74,7 @@ internal class ScreenshotScheduleOverlay(
     private var owner: OverlayContentOwner? = null
     private var hidden = false
     private var maxHeight by mutableStateOf(420.dp)
-    var state by mutableStateOf<ScreenshotScheduleState?>(null)
+    var state by mutableStateOf<ScreenshotCampusState?>(null)
         private set
     private val params =
         WindowManager
@@ -89,10 +91,10 @@ internal class ScreenshotScheduleOverlay(
             ).apply {
                 gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
                 setFitInsetsTypes(0)
-                title = context.getString(R.string.screenshot_schedule_title)
+                title = context.getString(R.string.screenshot_campus_title)
             }
 
-    fun show(next: ScreenshotScheduleState): Boolean {
+    fun show(next: ScreenshotCampusState): Boolean {
         if (!power.isInteractive || keyguard.isKeyguardLocked) return false
         state = next
         if (view != null) return true
@@ -105,7 +107,7 @@ internal class ScreenshotScheduleOverlay(
             compose.setContent {
                 EncoTheme {
                     state?.let { current ->
-                        ScreenshotSchedulePanel(
+                        ScreenshotCampusPanel(
                             current,
                             Modifier.fillMaxWidth().padding(4.dp).heightIn(max = maxHeight),
                             onDismiss,
@@ -119,7 +121,7 @@ internal class ScreenshotScheduleOverlay(
             owner = contentOwner
             true
         } catch (error: RuntimeException) {
-            Log.w("enco.device", "无法显示截图日程浮层：${error.javaClass.simpleName}")
+            Log.w("enco.device", "无法显示截图识别浮层：${error.javaClass.simpleName}")
             contentOwner.close()
             state = null
             false
@@ -168,89 +170,125 @@ internal class ScreenshotScheduleOverlay(
 }
 
 @Composable
-private fun ScreenshotSchedulePanel(
-    state: ScreenshotScheduleState,
+private fun ScreenshotCampusPanel(
+    state: ScreenshotCampusState,
     modifier: Modifier,
     onDismiss: () -> Unit,
-    onConfirm: (CampusCard) -> Unit,
+    onConfirm: () -> Unit,
 ) {
     val colors = LocalEncoColors.current
-    val draft = state as? ScreenshotScheduleState.Preview
+    val draft = state as? ScreenshotCampusState.Preview
     val saving = draft?.saving == true
-    PreviewPanel(R.string.screenshot_schedule_title, ControlSymbol.CALENDAR, modifier) {
+    val finished = state is ScreenshotCampusState.Notice || state is ScreenshotCampusState.Saved
+    PreviewPanel(
+        R.string.screenshot_campus_title,
+        ControlSymbol.CAPTURE,
+        modifier,
+        footer = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                PreviewAction(
+                    if (finished) R.string.screenshot_schedule_close else R.string.schedule_cancel,
+                    enabled = !saving,
+                    onClick = onDismiss,
+                )
+                if (draft != null) {
+                    PreviewAction(
+                        if (saving) R.string.screenshot_schedule_saving else R.string.screenshot_schedule_confirm,
+                        primary = true,
+                        enabled = !saving,
+                        onClick = onConfirm,
+                    )
+                }
+            }
+        },
+    ) {
         when (state) {
-            ScreenshotScheduleState.Loading -> {
-                EncoText(stringResource(R.string.screenshot_schedule_working))
+            ScreenshotCampusState.Loading -> {
+                EncoText(stringResource(R.string.screenshot_campus_working))
             }
 
-            is ScreenshotScheduleState.Notice -> {
+            is ScreenshotCampusState.Notice -> {
                 EncoText(stringResource(state.message))
             }
 
-            is ScreenshotScheduleState.Preview -> {
-                val card = state.card
-                val event = card.content as CampusCardContent.CalendarEvent
-                val datePattern = stringResource(R.string.screenshot_schedule_date_format)
-                val date = LocalDate.parse(checkNotNull(card.date)).format(DateTimeFormatter.ofPattern(datePattern))
-                val clock = campusEventTime(card.time, event.endTime)
-                EncoText(card.title, size = 20.sp, weight = FontWeight.Bold)
-                EncoText(listOfNotNull(date, clock).joinToString(" · "), color = colors.accent, weight = FontWeight.SemiBold)
-                if (event.location.isNotBlank()) EncoText(event.location, color = colors.muted)
-                if (card.detail.isNotBlank()) EncoText(card.detail, size = 13.sp, color = colors.muted)
+            is ScreenshotCampusState.Preview -> {
+                val today = LocalDate.now()
+                ScreenshotCards(
+                    R.string.enco_tab_course,
+                    state.draft.timetable
+                        ?.courses
+                        .orEmpty(),
+                    today,
+                )
+                ScreenshotCards(
+                    R.string.campus_board_important_dates,
+                    state.draft.cards.filter { it.content is CampusCardContent.CalendarEvent },
+                    today,
+                )
+                ScreenshotCards(
+                    R.string.campus_board_parcels,
+                    state.draft.cards.filter { it.content is CampusCardContent.Parcel },
+                    today,
+                )
+                if (state.draft.unreadable > 0) {
+                    EncoText(stringResource(R.string.screenshot_campus_unreadable, state.draft.unreadable), color = colors.warning)
+                }
                 if (state.failed) EncoText(stringResource(R.string.screenshot_schedule_save_failed), color = colors.error)
             }
 
-            is ScreenshotScheduleState.Saved -> {
-                EncoText(stringResource(R.string.screenshot_schedule_saved), color = colors.positive, weight = FontWeight.SemiBold)
-                EncoText(state.card.title, size = 20.sp, weight = FontWeight.Bold)
-                if (state.conflicts.isNotEmpty()) {
-                    EncoText(
-                        stringResource(R.string.screenshot_schedule_conflicts, state.conflicts.size),
-                        color = colors.warning,
-                        weight = FontWeight.SemiBold,
-                    )
-                    for (conflict in state.conflicts) {
-                        val kind = if (conflict.isCourse) R.string.enco_tab_course else R.string.screenshot_schedule_conflict_event
-                        EncoText(
-                            stringResource(
-                                R.string.screenshot_schedule_conflict_entry,
-                                stringResource(kind),
-                                conflict.title,
-                                campusEventTime(conflict.start, conflict.end).orEmpty(),
-                            ),
-                            color = colors.muted,
-                            size = 13.sp,
-                        )
-                    }
-                }
-                val event = state.card.content as CampusCardContent.CalendarEvent
-                val missingTime =
-                    when {
-                        state.card.time == null -> R.string.screenshot_schedule_missing_start
-                        event.endTime == null -> R.string.screenshot_schedule_missing_end
-                        else -> null
-                    }
-                if (missingTime != null) EncoText(stringResource(missingTime), color = colors.warning, size = 13.sp)
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-            PreviewAction(
-                if (state is ScreenshotScheduleState.Notice || state is ScreenshotScheduleState.Saved) {
-                    R.string.screenshot_schedule_close
-                } else {
-                    R.string.schedule_cancel
-                },
-                enabled = !saving,
-                onClick = onDismiss,
-            )
-            if (draft != null) {
-                PreviewAction(
-                    if (saving) R.string.screenshot_schedule_saving else R.string.screenshot_schedule_confirm,
-                    primary = true,
-                    enabled = !saving,
-                    onClick = { onConfirm(draft.card) },
+            is ScreenshotCampusState.Saved -> {
+                val result = state.result
+                EncoText(
+                    stringResource(R.string.screenshot_campus_saved, result.courses.courses, result.events, result.parcels),
+                    color = colors.positive,
+                    weight = FontWeight.SemiBold,
                 )
+                if (result.courses.periods > 0) {
+                    EncoText(stringResource(R.string.screenshot_campus_periods_added, result.courses.periods), color = colors.muted)
+                }
+                for (warning in result.warnings) ScreenshotScheduleWarnings(warning)
             }
         }
     }
+}
+
+@Composable
+private fun ScreenshotCards(
+    heading: Int,
+    cards: List<CampusCard>,
+    today: LocalDate,
+) {
+    if (cards.isEmpty()) return
+    EncoText(stringResource(heading), weight = FontWeight.SemiBold)
+    for (card in cards) key(card.id) { CampusCardView(card, today, compact = true, showDateYear = true) }
+}
+
+@Composable
+private fun ScreenshotScheduleWarnings(warning: ScreenshotEventWarning) {
+    val colors = LocalEncoColors.current
+    val event = warning.card.content as CampusCardContent.CalendarEvent
+    EncoText(warning.card.title, weight = FontWeight.SemiBold)
+    if (warning.conflicts.isNotEmpty()) {
+        EncoText(stringResource(R.string.screenshot_schedule_conflicts, warning.conflicts.size), color = colors.warning)
+        for (conflict in warning.conflicts) {
+            val kind = if (conflict.isCourse) R.string.enco_tab_course else R.string.screenshot_schedule_conflict_event
+            EncoText(
+                stringResource(
+                    R.string.screenshot_schedule_conflict_entry,
+                    stringResource(kind),
+                    conflict.title,
+                    campusEventTime(conflict.start, conflict.end).orEmpty(),
+                ),
+                color = colors.muted,
+                size = 13.sp,
+            )
+        }
+    }
+    val missingTime =
+        when {
+            warning.card.time == null -> R.string.screenshot_schedule_missing_start
+            event.endTime == null -> R.string.screenshot_schedule_missing_end
+            else -> null
+        }
+    if (missingTime != null) EncoText(stringResource(missingTime), color = colors.warning, size = 13.sp)
 }

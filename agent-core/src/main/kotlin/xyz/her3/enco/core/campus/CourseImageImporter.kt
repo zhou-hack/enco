@@ -38,82 +38,101 @@ class CourseImageImporter(
             buildJsonObject {
                 put("periods", encoJson.encodeToJsonElement(slots))
             }.toString()
-        val reply = StringBuilder()
-        var tooLong = false
-        model
-            .stream(
-                listOf(LlmMessage(LlmRole.SYSTEM, prompt), LlmMessage(LlmRole.USER, listOf(LlmPart.Text(input), LlmPart.Image(imageUrl)))),
-            ).takeWhile { chunk ->
-                tooLong = chunk.length > MAX_REPLY_LENGTH - reply.length
-                !tooLong
-            }.collect { reply.append(it) }
-        if (tooLong) return null
-        val result = decodeAgentReply<JsonObject>(reply.toString()) ?: return null
-        val courses = result["courses"] as? JsonArray ?: return null
-        if (courses.size > MAX_COURSES) return null
-        val recognized =
-            courses.mapNotNull {
-                try {
-                    encoJson.decodeFromJsonElement<RecognizedCourse>(it)
-                } catch (_: SerializationException) {
-                    null
-                }
-            }
-        val referenced = recognized.mapNotNull(RecognizedCourse::span).flatMap { listOf(it.first, it.last) }
-        val periodCount = maxOf(result.count("periodCount"), referenced.filterNot(CoursePeriodRef::noon).maxOfOrNull { it.number } ?: 0)
-        val noonCount = maxOf(result.count("noonCount"), referenced.filter(CoursePeriodRef::noon).maxOfOrNull { it.number } ?: 0)
-        val effective = coursePeriodsWithRows(slots, periodCount, noonCount)
-        val valid = recognized.mapNotNull { it.toCard(effective) }
-        val unreadable = (result["unreadable"] as? JsonPrimitive)?.intOrNull?.coerceIn(0, MAX_COURSES) ?: 0
-        return CourseImportBatch(newCourseCards(emptyList(), valid), unreadable + courses.size - valid.size, periodCount, noonCount)
-    }
-
-    private fun JsonObject.count(key: String): Int = (get(key) as? JsonPrimitive)?.intOrNull?.takeIf { it in 1..MAX_COURSE_PERIODS } ?: 0
-
-    @Serializable
-    private data class RecognizedCourse(
-        val title: String,
-        val weekday: Int,
-        val start: String? = null,
-        val end: String? = null,
-        val firstPeriod: Int? = null,
-        val lastPeriod: Int? = null,
-        val firstIsNoon: Boolean = false,
-        val lastIsNoon: Boolean = false,
-        val room: String = "",
-        val detail: String = "",
-    ) {
-        fun span(): CoursePeriodSpan? {
-            val first = firstPeriod ?: return null
-            val last = lastPeriod ?: return null
-            return CoursePeriodSpan(CoursePeriodRef(first, firstIsNoon), CoursePeriodRef(last, lastIsNoon)).takeIf { it.isValid }
-        }
-
-        fun toCard(periods: List<CoursePeriod>): CampusCard? {
-            val span = span()
-            val course =
-                if (span != null) {
-                    CampusCardContent.Course(weekday, room = room.trim(), periodSpan = span)
-                } else if (start != null && end != null && minutesOfDay(start) != null && minutesOfDay(end) != null && start < end) {
-                    CampusCardContent.Course(weekday, start, end, room.trim())
-                } else {
-                    return null
-                }
-            return createCampusCard(
-                buildJsonObject {
-                    put("title", title)
-                    put("detail", detail)
-                    put("content", encoJson.encodeToJsonElement<CampusCardContent>(course))
-                },
-            )?.withCourseTimes(periods)
-        }
+        val result = model.recognizeCampusImage(prompt, input, imageUrl) ?: return null
+        return parseCourseImage(result, periods)
     }
 
     private companion object {
-        val prompt = checkNotNull(CourseImageImporter::class.java.getResource("/prompts/course-image-import.md")).readText()
-        const val MAX_COURSES = 168
-        const val MAX_REPLY_LENGTH = 65_536
+        val prompt = campusImagePrompt("course-image-import")
     }
+}
+
+internal fun parseCourseImage(
+    result: JsonObject,
+    periods: List<CoursePeriod>,
+): CourseImportBatch? {
+    val slots = validatedCoursePeriods(periods) ?: return null
+    val courses = result["courses"] as? JsonArray ?: return null
+    if (courses.size > MAX_COURSES) return null
+    val recognized =
+        courses.mapNotNull {
+            try {
+                encoJson.decodeFromJsonElement<RecognizedCourse>(it)
+            } catch (_: SerializationException) {
+                null
+            }
+        }
+    val referenced = recognized.mapNotNull(RecognizedCourse::span).flatMap { listOf(it.first, it.last) }
+    val periodCount = maxOf(result.count("periodCount"), referenced.filterNot(CoursePeriodRef::noon).maxOfOrNull { it.number } ?: 0)
+    val noonCount = maxOf(result.count("noonCount"), referenced.filter(CoursePeriodRef::noon).maxOfOrNull { it.number } ?: 0)
+    val effective = coursePeriodsWithRows(slots, periodCount, noonCount)
+    val valid = recognized.mapNotNull { it.toCard(effective) }
+    val unreadable = (result["unreadable"] as? JsonPrimitive)?.intOrNull?.coerceIn(0, MAX_COURSES) ?: 0
+    return CourseImportBatch(newCourseCards(emptyList(), valid), unreadable + courses.size - valid.size, periodCount, noonCount)
+}
+
+private fun JsonObject.count(key: String): Int = (get(key) as? JsonPrimitive)?.intOrNull?.takeIf { it in 1..MAX_COURSE_PERIODS } ?: 0
+
+@Serializable
+private data class RecognizedCourse(
+    val title: String,
+    val weekday: Int,
+    val start: String? = null,
+    val end: String? = null,
+    val firstPeriod: Int? = null,
+    val lastPeriod: Int? = null,
+    val firstIsNoon: Boolean = false,
+    val lastIsNoon: Boolean = false,
+    val room: String = "",
+    val detail: String = "",
+) {
+    fun span(): CoursePeriodSpan? {
+        val first = firstPeriod ?: return null
+        val last = lastPeriod ?: return null
+        return CoursePeriodSpan(CoursePeriodRef(first, firstIsNoon), CoursePeriodRef(last, lastIsNoon)).takeIf { it.isValid }
+    }
+
+    fun toCard(periods: List<CoursePeriod>): CampusCard? {
+        val span = span()
+        val course =
+            if (span != null) {
+                CampusCardContent.Course(weekday, room = room.trim(), periodSpan = span)
+            } else if (start != null && end != null && minutesOfDay(start) != null && minutesOfDay(end) != null && start < end) {
+                CampusCardContent.Course(weekday, start, end, room.trim())
+            } else {
+                return null
+            }
+        return createCampusCard(
+            buildJsonObject {
+                put("title", title)
+                put("detail", detail)
+                put("content", encoJson.encodeToJsonElement<CampusCardContent>(course))
+            },
+        )?.withCourseTimes(periods)
+    }
+}
+
+private const val MAX_COURSES = 168
+
+internal fun campusImagePrompt(name: String): String =
+    checkNotNull(CourseImageImporter::class.java.getResource("/prompts/$name.md")).readText().replace(
+        "{{course_rules}}",
+        checkNotNull(CourseImageImporter::class.java.getResource("/prompts/course-image-rules.md")).readText(),
+    )
+
+internal suspend fun LlmClient.recognizeCampusImage(
+    prompt: String,
+    input: String,
+    imageUrl: String,
+): JsonObject? {
+    val reply = StringBuilder()
+    var tooLong = false
+    stream(listOf(LlmMessage(LlmRole.SYSTEM, prompt), LlmMessage(LlmRole.USER, listOf(LlmPart.Text(input), LlmPart.Image(imageUrl)))))
+        .takeWhile { chunk ->
+            tooLong = chunk.length > 65_536 - reply.length
+            !tooLong
+        }.collect { reply.append(it) }
+    return if (tooLong) null else decodeAgentReply(reply.toString())
 }
 
 fun newCourseCards(

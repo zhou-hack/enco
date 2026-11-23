@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -62,11 +63,14 @@ import kotlinx.coroutines.flow.first
 import xyz.her3.enco.R
 import xyz.her3.enco.core.campus.CampusCard
 import xyz.her3.enco.core.campus.CampusCardGroup
+import xyz.her3.enco.core.campus.CampusCardScope
 import xyz.her3.enco.core.campus.campusOverview
 import xyz.her3.enco.device.service.PhoneTaskStatus
 import xyz.her3.enco.ui.ControlIcon
 import xyz.her3.enco.ui.ControlSymbol
 import xyz.her3.enco.ui.EncoContentPage
+import xyz.her3.enco.ui.PreviewAction
+import xyz.her3.enco.ui.PreviewPanel
 import xyz.her3.enco.ui.chat.ChatIconButton
 import xyz.her3.enco.ui.statusText
 import xyz.her3.enco.ui.theme.EncoText
@@ -78,6 +82,8 @@ import java.util.Locale
 internal fun CampusBoardScreen(
     state: CampusBoardState,
     task: PhoneTaskStatus,
+    requestedSection: CampusCardScope?,
+    onSectionShown: () -> Unit,
     onOpenChat: () -> Unit,
     onOpenSchedule: () -> Unit,
     editing: Boolean,
@@ -152,7 +158,7 @@ internal fun CampusBoardScreen(
                     else -> {
                         item(key = "overview") {
                             Box(Modifier.heightIn(min = minimumContentHeight)) {
-                                CampusBoardOverview(overview) { card, isTask ->
+                                CampusBoardOverview(overview, requestedSection, onSectionShown) { card, isTask ->
                                     CampusCardView(
                                         card,
                                         today,
@@ -167,6 +173,27 @@ internal fun CampusBoardScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun CampusQueryDialog(
+    answer: String,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        PreviewPanel(
+            R.string.campus_query_result,
+            ControlSymbol.PLAN,
+            Modifier.fillMaxWidth().heightIn(max = 420.dp),
+            footer = {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    PreviewAction(R.string.screenshot_schedule_close, primary = true, onClick = onDismiss)
+                }
+            },
+        ) {
+            SelectionContainer { EncoText(answer) }
         }
     }
 }

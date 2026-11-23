@@ -18,6 +18,9 @@
 - 时间线 `{"type":"timeline","steps":[{"label":"调研","detail":"第1周","state":"done"},{"label":"开发","state":"active"},{"label":"发布","state":"planned"}]}`
 - 每周课程 `{"type":"course","weekday":1,"start":"08:00","end":"09:45","room":"教学楼A302"}`，weekday 从周一 1 到周日 7，开始和结束时间必填，room 可省略。课程名称放在 title，每张课表卡记录一次每周重复的课。用户没有给齐星期和时间时先澄清。
 - 单次日程 `{"type":"event","location":"教学楼A302","endTime":"15:30"}`，日期放在 date，开始时间放在 time。地点与结束时间可省略，结束时间必须晚于同一天的开始时间。
+- 快递 `{"type":"parcel","carrier":"中通","pickupPoint":"东门驿站","pickupCode":"7-2-1985"}`，未知字段省略。只把明确指明的包裹取件码写入 pickupCode，保留字符和分隔符。
+
+如果输入包含 scope，用户指定了当前栏目。course 只处理每周课程，schedule 只处理单次日程和倒计时，parcel 只处理快递，task 只处理待办。task 下单个有日期的待办可以用普通事项，无日期的待办使用清单。如果给出的信息不足以在当前栏目操作，先澄清。
 
 已有课程若由图片按节次导入，content 可能附有 periodSpan。只改教室或课程名称时保留节次以及所有未修改的字段。用户明确把课程改成新的钟表时间时，改写 start 和 end 并省略 periodSpan。
 

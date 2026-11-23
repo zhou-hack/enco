@@ -22,7 +22,9 @@ class CampusCardEditor(
         now: ZonedDateTime,
         previousInstruction: String? = null,
         previousQuestion: String? = null,
+        scope: CampusCardScope = CampusCardScope.BOARD,
     ): CampusCardDecision? {
+        val eligible = scope.select(cards, now.toLocalDate())
         val input =
             buildJsonObject {
                 put("instruction", instruction)
@@ -39,12 +41,18 @@ class CampusCardEditor(
                 put("week_ends_on", now.toLocalDate().with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY)).toString())
                 previousInstruction?.let { put("previous_instruction", it) }
                 previousQuestion?.let { put("previous_question", it) }
-                put("cards", encoJson.encodeToJsonElement(cards.map { it.copy(document = null) }))
+                if (scope != CampusCardScope.BOARD) put("scope", scope.name.lowercase())
+                put("cards", encoJson.encodeToJsonElement(eligible.map { it.copy(document = null) }))
             }.toString()
         var correction = ""
         repeat(3) {
             val reply = decodeAgentReply<JsonObject>(model.agentReply(prompt, input + correction))
-            reply?.let { parseDecision(it, cards) }?.let { return it }
+            val decision = reply?.let { parseDecision(it, eligible) }
+            if (decision is CampusCardDecision.Clarify || (decision != null && scope == CampusCardScope.BOARD)) return decision
+            if (decision is CampusCardChange) {
+                val next = decision.applyTo(eligible)
+                if (next != null && scope.select(next, now.toLocalDate()).size == next.size) return decision
+            }
             correction = "\n上一条回复的操作、字段、日期或目标 ID 无效。请按协议返回一个 JSON 对象。"
         }
         return null

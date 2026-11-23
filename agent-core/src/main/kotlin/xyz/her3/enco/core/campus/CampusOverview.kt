@@ -8,6 +8,27 @@ data class CampusOverview(
     val inbox: List<CampusCard>,
 )
 
+enum class CampusCardScope {
+    BOARD,
+    COURSE,
+    SCHEDULE,
+    PARCEL,
+    TASK,
+    ;
+
+    fun select(
+        cards: List<CampusCard>,
+        today: LocalDate,
+    ): List<CampusCard> =
+        when (this) {
+            BOARD -> cards
+            COURSE -> cards.filter { it.content is CampusCardContent.Course }
+            SCHEDULE -> campusOverview(cards, today).importantDates
+            PARCEL -> cards.filter { it.content is CampusCardContent.Parcel }
+            TASK -> campusOverview(cards, today).tasks.values.flatten()
+        }
+}
+
 fun campusOverview(
     cards: List<CampusCard>,
     today: LocalDate,

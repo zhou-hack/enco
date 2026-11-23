@@ -79,11 +79,12 @@ internal fun CampusCardView(
     onOpen: (() -> Unit)? = null,
     compact: Boolean = false,
     onToggleTask: (() -> Unit)? = null,
+    showDateYear: Boolean = false,
     footer: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalEncoColors.current
     val palette = card.tone.palette()
-    val datePattern = stringResource(R.string.campus_card_date_format)
+    val datePattern = stringResource(if (showDateYear) R.string.campus_card_full_date_format else R.string.campus_card_date_format)
     val date = remember(card.date) { card.date?.let(LocalDate::parse) }
     val event = card.content as? CampusCardContent.CalendarEvent
     val clock = campusEventTime(card.time, event?.endTime)
@@ -94,7 +95,7 @@ internal fun CampusCardView(
     val symbol =
         when (card.content) {
             is CampusCardContent.Checklist, is CampusCardContent.Goal -> ControlSymbol.CHECK
-            is CampusCardContent.Comparison, is CampusCardContent.BarChart -> ControlSymbol.LAYERS
+            is CampusCardContent.Comparison, is CampusCardContent.BarChart, is CampusCardContent.Parcel -> ControlSymbol.LAYERS
             is CampusCardContent.Course, is CampusCardContent.CalendarEvent, CampusCardContent.Countdown -> ControlSymbol.CALENDAR
             else -> ControlSymbol.PLAN
         }
@@ -194,6 +195,22 @@ internal fun CampusCardView(
                         color = colors.muted,
                         maxLines = if (compact) 2 else Int.MAX_VALUE,
                         overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            is CampusCardContent.Parcel -> {
+                val description =
+                    listOf(content.carrier.takeUnless { card.title.contains(it) }.orEmpty(), content.pickupPoint)
+                        .filter(String::isNotBlank)
+                        .joinToString(" · ")
+                if (description.isNotBlank()) EncoText(description, size = 13.sp, color = colors.muted)
+                if (content.pickupCode.isNotBlank()) {
+                    EncoText(
+                        stringResource(R.string.campus_parcel_pickup_code, content.pickupCode),
+                        size = 13.sp,
+                        color = palette.ink,
+                        weight = FontWeight.SemiBold,
                     )
                 }
             }

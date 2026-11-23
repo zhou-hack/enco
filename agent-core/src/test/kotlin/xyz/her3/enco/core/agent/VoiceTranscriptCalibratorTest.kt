@@ -10,6 +10,7 @@ import org.junit.Test
 import xyz.her3.enco.core.api.FakeLlmClient
 import xyz.her3.enco.core.api.LlmPart
 import xyz.her3.enco.core.api.LlmRole
+import xyz.her3.enco.core.campus.CampusCardScope
 import xyz.her3.enco.core.protocol.encoJson
 
 class VoiceTranscriptCalibratorTest {
@@ -66,5 +67,31 @@ class VoiceTranscriptCalibratorTest {
                     ).text,
                 )
             assertTrue("format_feedback" in retryInput)
+        }
+
+    @Test
+    fun `主页校准同时返回栏目和查询意图`() =
+        runBlocking {
+            val model = FakeLlmClient("""{"status":"ready","text":"我的快递取件码是多少？","destination":"parcel","action":"query"}""")
+            val result = VoiceTranscriptCalibrator(model).routeHome("我的快递取件码是多少", false)
+            assertEquals(VoiceRoute(CampusCardScope.PARCEL, VoiceAction.QUERY), result?.route)
+            val input =
+                (
+                    model.requests
+                        .single()
+                        .last()
+                        .parts
+                        .single() as LlmPart.Text
+                ).text
+            assertEquals(JsonPrimitive(true), encoJson.decodeFromString<JsonObject>(input)["route_home"])
+        }
+
+    @Test
+    fun `主页拒绝非法目的地以及修改编号的结果`() =
+        runBlocking {
+            val invalid = """{"status":"ready","text":"查取件码","destination":"settings","action":"open"}"""
+            assertNull(VoiceTranscriptCalibrator(FakeLlmClient(invalid, invalid)).routeHome("查取件码", false))
+            val changed = """{"status":"ready","text":"取件码是007-04","destination":"parcel","action":"edit"}"""
+            assertNull(VoiceTranscriptCalibrator(FakeLlmClient(changed)).routeHome("取件码是007-03", false))
         }
 }

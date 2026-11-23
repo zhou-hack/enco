@@ -23,6 +23,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -30,10 +31,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import xyz.her3.enco.R
 import xyz.her3.enco.campus.CampusCardStore
-import xyz.her3.enco.core.campus.CampusCard
-import xyz.her3.enco.core.campus.CampusCardContent
-import xyz.her3.enco.core.campus.ScreenshotScheduleExtractor
-import xyz.her3.enco.core.campus.ScreenshotScheduleResult
+import xyz.her3.enco.core.campus.ScreenshotCampusExtractor
 import xyz.her3.enco.device.ScreenCapture
 import xyz.her3.enco.device.a11y.ScreenCaptureAccessibilityService
 import xyz.her3.enco.device.a11y.ScreenshotAccessibilityRecovery
@@ -53,7 +51,7 @@ class PhoneTaskOverlayService : Service() {
     private var shortcutHost: Context? = null
     private var taskRendering: Job? = null
     private var captureJob: Job? = null
-    private var savingSchedule: Job? = null
+    private var savingScreenshot: Job? = null
     private var screenOffRegistered = false
     private val campusCards by lazy { CampusCardStore(this) }
     private val modelSettings by lazy { ModelSettingsStore(this) }
@@ -63,7 +61,7 @@ class PhoneTaskOverlayService : Service() {
             override fun onReceive(
                 context: Context,
                 intent: Intent,
-            ) = dismissSchedule()
+            ) = dismissScreenshot()
         }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -88,7 +86,7 @@ class PhoneTaskOverlayService : Service() {
             PhoneTaskService.status.collect {
                 val running = it.inChat && it.running
                 shortcutOverlay?.setVirtualTaskRunning(running)
-                if (running) dismissSchedule()
+                if (running) dismissScreenshot()
             }
         }
         return START_NOT_STICKY
@@ -123,10 +121,15 @@ class PhoneTaskOverlayService : Service() {
             }
             if (shortcutHost !== host) {
                 val previousDock = shortcutOverlay?.dock
-                if (shortcutHost != null) dismissSchedule()
+                if (shortcutHost != null) dismissScreenshot()
                 shortcutOverlay?.close()
-                scheduleOverlay =
-                    ScreenshotScheduleOverlay(host, host is ScreenCaptureAccessibilityService, ::dismissSchedule, ::confirmSchedule).also {
+                campusOverlay =
+                    ScreenshotCampusOverlay(
+                        host,
+                        host is ScreenCaptureAccessibilityService,
+                        ::dismissScreenshot,
+                        ::confirmScreenshot,
+                    ).also {
                         it.setCaptureHidden(captureHidden)
                     }
                 val shortcut =
@@ -155,22 +158,22 @@ class PhoneTaskOverlayService : Service() {
         if (screenOffRegistered) unregisterReceiver(screenOff)
         taskOverlay?.close()
         shortcutOverlay?.close()
-        scheduleOverlay?.close()
+        campusOverlay?.close()
         taskOverlay = null
         shortcutOverlay = null
-        scheduleOverlay = null
+        campusOverlay = null
         super.onDestroy()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         shortcutOverlay?.onConfigurationChanged()
-        scheduleOverlay?.onConfigurationChanged()
+        campusOverlay?.onConfigurationChanged()
     }
 
     private fun capture(ask: Boolean) {
-        if (captureJob?.isActive == true || savingSchedule?.isActive == true) return
-        scheduleOverlay?.close()
+        if (captureJob?.isActive == true || savingScreenshot?.isActive == true) return
+        campusOverlay?.close()
         captureJob =
             scope.launch {
                 try {
@@ -179,7 +182,7 @@ class PhoneTaskOverlayService : Service() {
                         MainActivity.showScreenshot(this@PhoneTaskOverlayService, image)
                     } else {
                         try {
-                            recognizeSchedule(image)
+                            recognizeScreenshot(image)
                         } finally {
                             image.recycle()
                         }
@@ -191,8 +194,8 @@ class PhoneTaskOverlayService : Service() {
                 } catch (error: Exception) {
                     Log.w("enco.device", "快捷球截图处理失败：${error.javaClass.simpleName}")
                     val message =
-                        if (scheduleOverlay?.state == ScreenshotScheduleState.Loading) {
-                            R.string.screenshot_schedule_failed
+                        if (campusOverlay?.state == ScreenshotCampusState.Loading) {
+                            R.string.screenshot_campus_failed
                         } else {
                             R.string.screen_control_failed
                         }
@@ -201,23 +204,23 @@ class PhoneTaskOverlayService : Service() {
             }
     }
 
-    private suspend fun recognizeSchedule(image: Bitmap) {
+    private suspend fun recognizeScreenshot(image: Bitmap) {
         val now = ZonedDateTime.now()
-        if (scheduleOverlay?.show(ScreenshotScheduleState.Loading) != true) return
+        if (campusOverlay?.show(ScreenshotCampusState.Loading) != true) return
         val config = modelSettings.load()
         if (config == null) {
             captureError(false, R.string.campus_model_required)
             return
         }
         val result =
-            withTimeoutOrNull(60_000L) {
-                val imageUrl = ScreenCapture.imageDataUrl(image)
-                ScreenshotScheduleExtractor(ChatLlmClient(config, modelClient)).recognize(imageUrl, now)
+            withTimeoutOrNull(90_000L) {
+                val imageUrl = ScreenCapture.imageDataUrl(image, 2048)
+                ScreenshotCampusExtractor(ChatLlmClient(config, modelClient)).recognize(imageUrl, now, campusCards.periods.first())
             }
-        when (result) {
-            is ScreenshotScheduleResult.Draft -> scheduleOverlay?.show(ScreenshotScheduleState.Preview(result.card))
-            ScreenshotScheduleResult.NoEvent -> captureError(false, R.string.screenshot_schedule_empty)
-            null -> captureError(false, R.string.screenshot_schedule_failed)
+        when {
+            result == null -> captureError(false, R.string.screenshot_campus_failed)
+            result.isEmpty -> captureError(false, R.string.screenshot_campus_empty)
+            else -> campusOverlay?.show(ScreenshotCampusState.Preview(result))
         }
     }
 
@@ -225,41 +228,37 @@ class PhoneTaskOverlayService : Service() {
         ask: Boolean,
         message: Int,
     ) {
-        if (!ask && scheduleOverlay?.show(ScreenshotScheduleState.Notice(message)) == true) return
+        if (!ask && campusOverlay?.show(ScreenshotCampusState.Notice(message)) == true) return
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
 
-    private fun dismissSchedule() {
+    private fun dismissScreenshot() {
         captureJob?.cancel()
-        scheduleOverlay?.close()
+        campusOverlay?.close()
     }
 
-    private fun confirmSchedule(card: CampusCard) {
-        if (savingSchedule?.isActive == true) return
-        val overlay = scheduleOverlay ?: return
-        val preview = overlay.state as? ScreenshotScheduleState.Preview ?: return
-        if (preview.card != card || preview.saving || !overlay.isVisible) return
+    private fun confirmScreenshot() {
+        if (savingScreenshot?.isActive == true) return
+        val overlay = campusOverlay ?: return
+        val preview = overlay.state as? ScreenshotCampusState.Preview ?: return
+        if (preview.saving || !overlay.isVisible) return
         if (!overlay.show(preview.copy(saving = true, failed = false))) return
-        savingSchedule =
+        savingScreenshot =
             scope.launch {
-                val conflicts =
+                val result =
                     try {
-                        campusCards.saveScreenshotSchedule(card)
+                        campusCards.importScreenshot(preview.draft)
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {
-                        Log.w("enco.campus", "保存截图日程失败：${error.javaClass.simpleName}")
+                        Log.w("enco.campus", "保存截图识别结果失败：${error.javaClass.simpleName}")
                         null
                     }
-                if (conflicts != null) {
-                    val event = card.content as CampusCardContent.CalendarEvent
-                    val hasWarning = conflicts.isNotEmpty() || card.time == null || event.endTime == null
-                    if (hasWarning && overlay.isVisible && overlay.show(ScreenshotScheduleState.Saved(card, conflicts))) return@launch
-                    overlay.close()
-                    val message = if (hasWarning) R.string.screenshot_schedule_saved_warning else R.string.screenshot_schedule_saved
-                    Toast.makeText(this@PhoneTaskOverlayService, message, Toast.LENGTH_SHORT).show()
-                } else if (overlay.state != null) {
-                    overlay.show(preview.copy(failed = true))
+                if (!overlay.isVisible) return@launch
+                when {
+                    result == null -> overlay.show(preview.copy(failed = true))
+                    result.isEmpty -> overlay.show(ScreenshotCampusState.Notice(R.string.screenshot_campus_duplicates))
+                    else -> overlay.show(ScreenshotCampusState.Saved(result))
                 }
             }
     }
@@ -294,14 +293,14 @@ class PhoneTaskOverlayService : Service() {
         private const val NOTIFICATION = 3
         private var taskOverlay: PhoneTaskOverlay? = null
         private var shortcutOverlay: ScreenshotShortcutOverlay? = null
-        private var scheduleOverlay: ScreenshotScheduleOverlay? = null
+        private var campusOverlay: ScreenshotCampusOverlay? = null
         private val captureMutex = Mutex()
         private var captureHidden = false
         internal val isVisible: Boolean get() = taskOverlay?.isVisible == true
         private val anyOverlayVisible: Boolean
             get() =
                 taskOverlay?.isVisible == true || shortcutOverlay?.isVisible == true ||
-                    scheduleOverlay?.isVisible == true || ScreenControlOverlay.active?.isVisible == true
+                    campusOverlay?.isVisible == true || ScreenControlOverlay.active?.isVisible == true
 
         private fun canShowShortcut(context: Context): Boolean =
             Settings.canDrawOverlays(context) || ScreenCaptureAccessibilityService.service.value != null
@@ -353,7 +352,7 @@ class PhoneTaskOverlayService : Service() {
             listOfNotNull(
                 taskOverlay?.captureBounds(),
                 shortcutOverlay?.captureBounds(),
-                scheduleOverlay?.captureBounds(),
+                campusOverlay?.captureBounds(),
                 ScreenControlOverlay.active?.captureBounds(),
             )
 
@@ -382,7 +381,7 @@ class PhoneTaskOverlayService : Service() {
             try {
                 taskOverlay?.setCaptureHidden(true)
                 shortcutOverlay?.setCaptureHidden(true)
-                scheduleOverlay?.setCaptureHidden(true)
+                campusOverlay?.setCaptureHidden(true)
                 ScreenControlOverlay.active?.setHidden(true)
                 // 等悬浮窗退出合成，再截图或注入触摸。
                 if (wasVisible) delay(200)
@@ -391,7 +390,7 @@ class PhoneTaskOverlayService : Service() {
                 captureHidden = false
                 taskOverlay?.setCaptureHidden(false)
                 shortcutOverlay?.setCaptureHidden(false)
-                scheduleOverlay?.setCaptureHidden(false)
+                campusOverlay?.setCaptureHidden(false)
                 ScreenControlOverlay.active?.setHidden(false)
             }
         }

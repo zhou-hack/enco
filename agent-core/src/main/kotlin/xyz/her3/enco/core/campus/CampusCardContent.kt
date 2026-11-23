@@ -33,6 +33,14 @@ sealed interface CampusCardContent {
     ) : CampusCardContent
 
     @Serializable
+    @SerialName("parcel")
+    data class Parcel(
+        val carrier: String = "",
+        val pickupPoint: String = "",
+        val pickupCode: String = "",
+    ) : CampusCardContent
+
+    @Serializable
     @SerialName("comparison")
     data class Comparison(
         val columns: List<String>,

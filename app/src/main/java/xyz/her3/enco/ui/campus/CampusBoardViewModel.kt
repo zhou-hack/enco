@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import xyz.her3.enco.R
 import xyz.her3.enco.campus.CampusCardStore
+import xyz.her3.enco.core.agent.VoiceAction
 import xyz.her3.enco.core.campus.CampusCard
 import xyz.her3.enco.core.campus.CampusCardChange
 import xyz.her3.enco.core.campus.CampusCardContent
@@ -21,6 +22,8 @@ import xyz.her3.enco.core.campus.CampusCardDecision
 import xyz.her3.enco.core.campus.CampusCardDetailWriter
 import xyz.her3.enco.core.campus.CampusCardDocument
 import xyz.her3.enco.core.campus.CampusCardEditor
+import xyz.her3.enco.core.campus.CampusCardQuery
+import xyz.her3.enco.core.campus.CampusCardScope
 import xyz.her3.enco.core.campus.CoursePeriod
 import xyz.her3.enco.core.campus.CoursePeriodRef
 import xyz.her3.enco.core.campus.moveCourse
@@ -37,6 +40,7 @@ internal data class CampusBoardState(
     val notice: Int? = null,
     val batchSize: Int = 0,
     val question: String? = null,
+    val answer: String? = null,
     val canUndo: Boolean = false,
     val pendingDeletion: List<String> = emptyList(),
 ) {
@@ -73,10 +77,33 @@ internal class CampusBoardViewModel(
     }
 
     fun submit(text: String) {
+        runCommand(text, CampusCardScope.BOARD, query = false)
+    }
+
+    fun submitVoice(
+        text: String,
+        scope: CampusCardScope,
+        action: VoiceAction,
+    ): Boolean =
+        when (action) {
+            VoiceAction.QUERY -> runCommand(text, scope, query = true)
+            VoiceAction.EDIT -> runCommand(text, scope, query = false)
+            else -> false
+        }
+
+    fun dismissAnswer() {
+        mutableState.update { it.copy(answer = null) }
+    }
+
+    private fun runCommand(
+        text: String,
+        scope: CampusCardScope,
+        query: Boolean,
+    ): Boolean {
         val instruction = text.trim()
         val current = mutableState.value
-        if (instruction.isEmpty() || !current.canWrite) return
-        mutableState.update { it.copy(busy = true, notice = null) }
+        if (instruction.isEmpty() || !current.canWrite) return false
+        mutableState.update { it.copy(busy = true, notice = null, answer = null) }
         viewModelScope.launch {
             try {
                 val config = settings.load()
@@ -85,14 +112,22 @@ internal class CampusBoardViewModel(
                     return@launch
                 }
                 val cards = store.cards.first()
+                val model = ChatLlmClient(config, client)
+                val now = ZonedDateTime.now()
+                if (query) {
+                    val answer = withTimeoutOrNull(60_000L) { CampusCardQuery(model).answer(instruction, scope, cards, now) }
+                    if (answer == null) showNotice(R.string.campus_command_invalid) else mutableState.update { it.copy(answer = answer) }
+                    return@launch
+                }
                 val decision =
                     withTimeoutOrNull(60_000L) {
-                        CampusCardEditor(ChatLlmClient(config, client)).decide(
+                        CampusCardEditor(model).decide(
                             instruction,
                             cards,
-                            ZonedDateTime.now(),
+                            now,
                             previousInstruction,
                             current.question,
+                            scope,
                         )
                     }
                 when (decision) {
@@ -124,6 +159,7 @@ internal class CampusBoardViewModel(
                 mutableState.update { it.copy(busy = false) }
             }
         }
+        return true
     }
 
     fun generateDetail(

@@ -34,13 +34,14 @@ internal fun PreviewPanel(
     title: Int,
     icon: ControlSymbol,
     modifier: Modifier,
+    footer: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalEncoColors.current
     Column(
         modifier
             .floatingSurface(RoundedCornerShape(22.dp))
-            .verticalScroll(rememberScrollState())
+            .then(if (footer == null) Modifier.verticalScroll(rememberScrollState()) else Modifier)
             .semantics { liveRegion = LiveRegionMode.Polite }
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp),
@@ -49,7 +50,16 @@ internal fun PreviewPanel(
             ControlIcon(icon, Modifier.size(17.dp), colors.accent)
             EncoText(stringResource(title), size = 14.sp, weight = FontWeight.SemiBold, color = colors.accent)
         }
-        content()
+        if (footer == null) {
+            content()
+        } else {
+            Column(
+                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
+                content = content,
+            )
+            footer()
+        }
     }
 }
 

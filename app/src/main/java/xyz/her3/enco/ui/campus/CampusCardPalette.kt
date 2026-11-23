@@ -66,6 +66,7 @@ internal val CampusCard.tone: CampusCardTone
             is CampusCardContent.Checklist, is CampusCardContent.Goal -> CampusCardTone.TASK
             is CampusCardContent.Comparison, is CampusCardContent.BarChart -> CampusCardTone.DATA
             is CampusCardContent.Course -> CampusCardTone.COURSE
+            is CampusCardContent.Parcel -> CampusCardTone.INBOX
             is CampusCardContent.Timeline -> CampusCardTone.TIMELINE
             null -> if (date == null) CampusCardTone.INBOX else CampusCardTone.TASK
         }

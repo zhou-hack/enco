@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import xyz.her3.enco.R
+import xyz.her3.enco.core.agent.VoiceRoute
 import xyz.her3.enco.core.agent.VoiceTranscriptCalibrator
 import xyz.her3.enco.device.voice.recordVoiceWav
 import xyz.her3.enco.llm.ChatClient
@@ -41,7 +42,9 @@ internal class VoiceInputViewModel(
     private var released: CompletableDeferred<Unit>? = null
 
     fun start(
-        onTranscript: (text: String, ready: Boolean) -> Unit,
+        routeHome: Boolean,
+        hasCampusQuestion: Boolean,
+        onTranscript: (text: String, ready: Boolean, route: VoiceRoute?) -> Unit,
         onNotice: (Int) -> Unit,
     ): Boolean {
         if (job?.isCompleted == false) return false
@@ -72,9 +75,16 @@ internal class VoiceInputViewModel(
                         return@launch
                     }
                     mutablePhase.value = VoiceInputPhase.CALIBRATING
-                    val corrected = calibrate(transcript)
+                    val corrected =
+                        calibrate { calibrator ->
+                            if (routeHome) {
+                                calibrator.routeHome(transcript, hasCampusQuestion)?.let { it.text to it.route }
+                            } else {
+                                calibrator.check(transcript)?.let { it to null }
+                            }
+                        }
                     ensureActive()
-                    onTranscript(corrected ?: transcript, corrected != null)
+                    onTranscript(corrected?.first ?: transcript, corrected != null, corrected?.second)
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: TranscriptionException) {
@@ -96,11 +106,11 @@ internal class VoiceInputViewModel(
         return true
     }
 
-    private suspend fun calibrate(transcript: String): String? =
+    private suspend fun calibrate(check: suspend (VoiceTranscriptCalibrator) -> Pair<String, VoiceRoute?>?): Pair<String, VoiceRoute?>? =
         try {
             withTimeoutOrNull(15_000L) {
                 val config = store.load() ?: return@withTimeoutOrNull null
-                VoiceTranscriptCalibrator(ChatLlmClient(config, chatClient)).check(transcript)
+                check(VoiceTranscriptCalibrator(ChatLlmClient(config, chatClient)))
             }
         } catch (error: CancellationException) {
             throw error

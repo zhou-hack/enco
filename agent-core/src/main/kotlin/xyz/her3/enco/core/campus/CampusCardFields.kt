@@ -100,6 +100,10 @@ private fun CampusCardContent.isValid(
             date != null && location.length <= 100 && (endTime == null || (time != null && endTime.validTime() && endTime > time))
         }
 
+        is CampusCardContent.Parcel -> {
+            carrier.length <= 40 && pickupPoint.length <= 100 && pickupCode.length <= 40
+        }
+
         is CampusCardContent.Comparison -> {
             columns.size in 2..4 && columns.all { it.validLabel(40) } && columns.map { it.trim() }.distinct().size == columns.size &&
                 rows.size in 1..8 &&

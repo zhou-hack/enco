@@ -10,9 +10,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.lerp
@@ -26,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import xyz.her3.enco.R
 import xyz.her3.enco.core.campus.CampusCard
 import xyz.her3.enco.core.campus.CampusCardGroup
+import xyz.her3.enco.core.campus.CampusCardScope
 import xyz.her3.enco.core.campus.CampusOverview
 import xyz.her3.enco.ui.ControlIcon
 import xyz.her3.enco.ui.ControlSymbol
@@ -35,22 +40,39 @@ import xyz.her3.enco.ui.theme.LocalEncoColors
 @Composable
 internal fun CampusBoardOverview(
     overview: CampusOverview,
+    requestedSection: CampusCardScope?,
+    onSectionShown: () -> Unit,
     renderCard: @Composable (CampusCard, Boolean) -> Unit,
 ) {
     val fontScale = LocalDensity.current.fontScale
+    val requester = remember { BringIntoViewRequester() }
+    LaunchedEffect(requestedSection) {
+        if (requestedSection != null) {
+            requester.bringIntoView()
+            onSectionShown()
+        }
+    }
+    val headingModifier = Modifier.bringIntoViewRequester(requester)
     val schedule: @Composable (Modifier) -> Unit = { modifier ->
         OverviewPanel(
             R.string.campus_board_important_dates,
             CampusCardTone.SCHEDULE,
             ControlSymbol.CALENDAR,
             modifier.heightIn(min = 132.dp),
+            headingModifier.takeIf { requestedSection == CampusCardScope.SCHEDULE } ?: Modifier,
         ) {
             if (overview.importantDates.isEmpty()) OverviewEmpty(R.string.campus_board_empty_dates)
             for (card in overview.importantDates) key(card.id) { renderCard(card, false) }
         }
     }
     val inbox: @Composable (Modifier) -> Unit = { modifier ->
-        OverviewPanel(R.string.campus_board_parcels, CampusCardTone.INBOX, ControlSymbol.LAYERS, modifier.heightIn(min = 108.dp)) {
+        OverviewPanel(
+            R.string.campus_board_parcels,
+            CampusCardTone.INBOX,
+            ControlSymbol.LAYERS,
+            modifier.heightIn(min = 108.dp),
+            headingModifier.takeIf { requestedSection == CampusCardScope.PARCEL } ?: Modifier,
+        ) {
             if (overview.inbox.isEmpty()) OverviewEmpty(R.string.campus_board_empty_parcels)
             for (card in overview.inbox) key(card.id) { renderCard(card, false) }
         }
@@ -73,7 +95,13 @@ internal fun CampusBoardOverview(
                 }
             }
         }
-        OverviewPanel(R.string.campus_board_tasks, CampusCardTone.TASK, ControlSymbol.CHECK, Modifier.heightIn(min = 108.dp)) {
+        OverviewPanel(
+            R.string.campus_board_tasks,
+            CampusCardTone.TASK,
+            ControlSymbol.CHECK,
+            Modifier.heightIn(min = 108.dp),
+            headingModifier.takeIf { requestedSection == CampusCardScope.TASK } ?: Modifier,
+        ) {
             if (overview.tasks.isEmpty()) {
                 OverviewEmpty(R.string.campus_empty_title)
                 OverviewEmpty(R.string.campus_empty_hint)
@@ -100,6 +128,7 @@ private fun OverviewPanel(
     tone: CampusCardTone,
     icon: ControlSymbol,
     modifier: Modifier = Modifier,
+    heading: Modifier = Modifier,
     body: @Composable () -> Unit,
 ) {
     val colors = LocalEncoColors.current
@@ -115,7 +144,7 @@ private fun OverviewPanel(
         verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         Row(
-            Modifier.padding(start = 2.dp, bottom = 2.dp),
+            heading.padding(start = 2.dp, bottom = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

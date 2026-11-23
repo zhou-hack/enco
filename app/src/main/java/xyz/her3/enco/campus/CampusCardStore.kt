@@ -14,6 +14,7 @@ import xyz.her3.enco.core.campus.CampusCardChange
 import xyz.her3.enco.core.campus.CampusCardContent
 import xyz.her3.enco.core.campus.CampusScheduleConflict
 import xyz.her3.enco.core.campus.CoursePeriod
+import xyz.her3.enco.core.campus.ScreenshotCampusDraft
 import xyz.her3.enco.core.campus.campusScheduleConflicts
 import xyz.her3.enco.core.campus.coursePeriodsWithRows
 import xyz.her3.enco.core.campus.migrateLegacyCourseCards
@@ -107,16 +108,54 @@ internal class CampusCardStore(
         courses: List<CampusCard>,
         periodCount: Int,
         noonCount: Int,
-    ): CourseImportResult {
-        var result = CourseImportResult(0, 0)
+    ): CourseImportResult = importCards(courses, periodCount, noonCount, emptyList()).courses
+
+    suspend fun importScreenshot(draft: ScreenshotCampusDraft): ScreenshotImportResult {
+        val timetable = draft.timetable?.takeIf { it.courses.isNotEmpty() }
+        return importCards(
+            timetable?.courses.orEmpty(),
+            timetable?.periodCount ?: 0,
+            timetable?.noonCount ?: 0,
+            draft.cards,
+        )
+    }
+
+    private suspend fun importCards(
+        courses: List<CampusCard>,
+        periodCount: Int,
+        noonCount: Int,
+        cards: List<CampusCard>,
+    ): ScreenshotImportResult {
+        var result = ScreenshotImportResult(CourseImportResult(0, 0), 0, 0, emptyList())
         store.edit { preferences ->
             val existing = decodeCards(preferences)
             val current = decodePeriods(preferences)
             val effective = coursePeriodsWithRows(current, periodCount, noonCount)
             val added = newCourseCards(existing, courses.map { it.withCourseTimes(effective) })
-            result = CourseImportResult(added.size, effective.size - current.size)
+            val other =
+                if (cards.isEmpty()) {
+                    emptyList()
+                } else {
+                    val fingerprints = existing.map { it.copy(id = "", document = null) }.toMutableSet()
+                    cards.filter { fingerprints.add(it.copy(id = "", document = null)) }
+                }
+            val next = existing + added + other
+            val events = other.filter { it.content is CampusCardContent.CalendarEvent }
+            val warnings =
+                events.mapNotNull { card ->
+                    val conflicts = campusScheduleConflicts(card, next)
+                    val event = card.content as CampusCardContent.CalendarEvent
+                    if (conflicts.isEmpty() && event.endTime != null) null else ScreenshotEventWarning(card, conflicts)
+                }
+            result =
+                ScreenshotImportResult(
+                    CourseImportResult(added.size, effective.size - current.size),
+                    events.size,
+                    other.count { it.content is CampusCardContent.Parcel },
+                    warnings,
+                )
             if (effective != current) preferences[periodsKey] = encoJson.encodeToString(effective)
-            if (added.isNotEmpty()) preferences[cardsKey] = encoJson.encodeToString(existing + added)
+            if (added.isNotEmpty() || other.isNotEmpty()) preferences[cardsKey] = encoJson.encodeToString(next)
         }
         return result
     }
@@ -125,9 +164,6 @@ internal class CampusCardStore(
         change: CampusCardChange,
         expectedPeriods: List<CoursePeriod>? = null,
     ): Boolean = writeChange(change, expectedPeriods) != null
-
-    suspend fun saveScreenshotSchedule(card: CampusCard): List<CampusScheduleConflict>? =
-        writeChange(CampusCardChange.Create(card), expectedPeriods = null)?.let { campusScheduleConflicts(card, it) }
 
     private suspend fun writeChange(
         change: CampusCardChange,
@@ -151,4 +187,18 @@ internal class CampusCardStore(
 internal data class CourseImportResult(
     val courses: Int,
     val periods: Int,
+)
+
+internal data class ScreenshotImportResult(
+    val courses: CourseImportResult,
+    val events: Int,
+    val parcels: Int,
+    val warnings: List<ScreenshotEventWarning>,
+) {
+    val isEmpty: Boolean get() = courses.courses == 0 && courses.periods == 0 && events == 0 && parcels == 0
+}
+
+internal data class ScreenshotEventWarning(
+    val card: CampusCard,
+    val conflicts: List<CampusScheduleConflict>,
 )

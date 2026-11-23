@@ -53,8 +53,10 @@ import kotlinx.coroutines.launch
 import xyz.her3.enco.R
 import xyz.her3.enco.campus.CampusReminders
 import xyz.her3.enco.core.agent.PhoneTaskRequest
+import xyz.her3.enco.core.agent.VoiceAction
 import xyz.her3.enco.core.api.StageKind
 import xyz.her3.enco.core.campus.CampusCard
+import xyz.her3.enco.core.campus.CampusCardScope
 import xyz.her3.enco.device.a11y.AccessibilityDevice
 import xyz.her3.enco.device.a11y.ScreenCaptureAccessibilityService
 import xyz.her3.enco.device.a11y.ScreenshotAccessibilityRecovery
@@ -73,6 +75,7 @@ import xyz.her3.enco.ui.campus.CampusBoardScreen
 import xyz.her3.enco.ui.campus.CampusBoardViewModel
 import xyz.her3.enco.ui.campus.CampusCardDetailScreen
 import xyz.her3.enco.ui.campus.CampusDeletionDialog
+import xyz.her3.enco.ui.campus.CampusQueryDialog
 import xyz.her3.enco.ui.campus.CourseScheduleScreen
 import xyz.her3.enco.ui.campus.CourseScheduleViewModel
 import xyz.her3.enco.ui.chat.ChatScreen
@@ -127,6 +130,7 @@ class MainActivity : ComponentActivity() {
                 var commandOpen by rememberSaveable { mutableStateOf(false) }
                 var campusDraft by rememberSaveable { mutableStateOf("") }
                 var courseDraft by rememberSaveable { mutableStateOf("") }
+                var boardSection by remember { mutableStateOf<CampusCardScope?>(null) }
                 val pageStates = rememberSaveableStateHolder()
                 var waitingForShizuku by rememberSaveable { mutableStateOf<ApprovedTask?>(null) }
                 var waitingForAppListPermission by rememberSaveable { mutableStateOf<ApprovedTask?>(null) }
@@ -227,8 +231,45 @@ class MainActivity : ComponentActivity() {
                             val source = page
                             val chatId = chat.state.value.chatId
                             voiceInput.start(
-                                onTranscript = transcript@{ text, ready ->
+                                routeHome = source == Page.CAMPUS,
+                                hasCampusQuestion = source == Page.CAMPUS && campus.state.value.question != null,
+                                onTranscript = transcript@{ text, ready, route ->
                                     if (page != source || chat.state.value.chatId != chatId) return@transcript
+                                    if (route != null) {
+                                        when (val scope = route.scope) {
+                                            null -> {
+                                                openTab(EncoTab.CHAT)
+                                                if (route.action == VoiceAction.OPEN || chat.sendVoice(text)) return@transcript
+                                                chat.editDraft(
+                                                    chat.state.value.draft
+                                                        .appendTranscript(text),
+                                                )
+                                            }
+
+                                            else -> {
+                                                val course = scope == CampusCardScope.COURSE
+                                                openTab(if (course) EncoTab.COURSE else EncoTab.HOME)
+                                                boardSection =
+                                                    scope.takeIf {
+                                                        it == CampusCardScope.SCHEDULE || it == CampusCardScope.PARCEL ||
+                                                            it == CampusCardScope.TASK
+                                                    }
+                                                val draft = if (course) courseDraft else campusDraft
+                                                if (route.action == VoiceAction.OPEN ||
+                                                    (draft.isBlank() && campus.submitVoice(text, scope, route.action))
+                                                ) {
+                                                    return@transcript
+                                                }
+                                                if (course) {
+                                                    courseDraft = draft.appendTranscript(text)
+                                                } else {
+                                                    campusDraft = draft.appendTranscript(text)
+                                                }
+                                            }
+                                        }
+                                        showVoiceNotice(R.string.voice_send_deferred)
+                                        return@transcript
+                                    }
                                     when (source) {
                                         Page.CHAT -> {
                                             if (ready && chat.sendVoice(text)) return@transcript
@@ -282,6 +323,8 @@ class MainActivity : ComponentActivity() {
                                 CampusBoardScreen(
                                     state = board,
                                     task = task,
+                                    requestedSection = boardSection.takeIf { visible },
+                                    onSectionShown = { boardSection = null },
                                     onOpenChat = { page = Page.CHAT },
                                     onOpenSchedule = { openTab(EncoTab.COURSE) },
                                     editing = visible && commandOpen,
@@ -509,6 +552,9 @@ class MainActivity : ComponentActivity() {
                 }
                 if (board.pendingDeletion.isNotEmpty()) {
                     CampusDeletionDialog(board.pendingDeletion, campus::resolveDeletion)
+                }
+                if ((page == Page.CAMPUS || page == Page.COURSE) && board.pendingDeletion.isEmpty()) {
+                    board.answer?.let { CampusQueryDialog(it, campus::dismissAnswer) }
                 }
                 val request = state.phoneRequest
                 if (request != null && board.pendingDeletion.isEmpty() &&
