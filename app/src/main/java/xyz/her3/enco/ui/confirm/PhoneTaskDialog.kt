@@ -21,8 +21,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -37,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.delay
 import xyz.her3.enco.R
 import xyz.her3.enco.core.api.StageKind
 import xyz.her3.enco.ui.ControlSymbol
@@ -48,25 +53,54 @@ import xyz.her3.enco.ui.theme.LocalEncoColors
 internal fun PhoneTaskPermissionDialog(
     body: String,
     canSelectVirtual: Boolean,
+    autoStart: Boolean,
     onCancel: () -> Unit,
     onAllow: (StageKind) -> Unit,
+    onAutoStart: () -> Unit,
 ) {
     var stage by rememberSaveable(body) { mutableStateOf(StageKind.MAIN) }
+    var stageSelected by rememberSaveable(body) { mutableStateOf(false) }
+    val countingDown = autoStart && !stageSelected
+    var seconds by remember(body, countingDown) { mutableIntStateOf(AUTO_START_SECONDS) }
+    val startAutomatically by rememberUpdatedState(onAutoStart)
+    LaunchedEffect(body, countingDown) {
+        if (!countingDown) return@LaunchedEffect
+        repeat(AUTO_START_SECONDS) {
+            delay(1_000)
+            seconds--
+        }
+        if (!stageSelected) startAutomatically()
+    }
     PhoneDialogFrame(
-        stringResource(R.string.phone_task_allow_title),
+        stringResource(if (countingDown) R.string.phone_task_auto_start_title else R.string.phone_task_allow_title),
         body,
         onCancel,
     ) {
         if (canSelectVirtual) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DialogAction(R.string.phone_task_stage_main, stage == StageKind.MAIN) { stage = StageKind.MAIN }
-                DialogAction(R.string.phone_task_stage_virtual, stage == StageKind.VIRTUAL_DISPLAY) { stage = StageKind.VIRTUAL_DISPLAY }
+                DialogAction(R.string.phone_task_stage_main, stage == StageKind.MAIN) {
+                    stageSelected = true
+                    stage = StageKind.MAIN
+                }
+                DialogAction(R.string.phone_task_stage_virtual, stage == StageKind.VIRTUAL_DISPLAY) {
+                    stageSelected = true
+                    stage = StageKind.VIRTUAL_DISPLAY
+                }
             }
         }
-
-        DialogAction(R.string.phone_task_allow_full, primary = true, modifier = Modifier.fillMaxWidth()) { onAllow(stage) }
+        if (countingDown && seconds > 0) {
+            EncoText(stringResource(R.string.phone_task_auto_start_seconds, seconds))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DialogAction(R.string.phone_task_undo_start, primary = false, modifier = Modifier.weight(1f), onClick = onCancel)
+                DialogAction(R.string.phone_task_start_now, primary = true, modifier = Modifier.weight(1f)) { onAllow(stage) }
+            }
+        } else {
+            DialogAction(R.string.phone_task_allow_full, primary = true, modifier = Modifier.fillMaxWidth()) { onAllow(stage) }
+        }
     }
 }
+
+private const val AUTO_START_SECONDS = 5
 
 @Composable
 internal fun PhoneTaskLaunchHelpDialog(onDismiss: () -> Unit) {

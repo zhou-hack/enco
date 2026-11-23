@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -66,6 +67,7 @@ import xyz.her3.enco.device.service.PhoneTaskStatus
 import xyz.her3.enco.ui.ControlIcon
 import xyz.her3.enco.ui.ControlSymbol
 import xyz.her3.enco.ui.statusText
+import xyz.her3.enco.ui.theme.EncoLogo
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.EncoTheme
 import xyz.her3.enco.ui.theme.LocalEncoColors
@@ -276,7 +278,7 @@ private fun CompletedTaskPill(
                 ).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ControlIcon(ControlSymbol.CHECK, Modifier.size(16.dp), green)
+        TaskLogo()
         EncoText(
             stringResource(if (onOpenResult == null) R.string.phone_task_overlay_completed else R.string.phone_task_open_result),
             Modifier.padding(start = 7.dp),
@@ -333,7 +335,7 @@ private fun PhoneTaskIsland(
                 .padding(start = 10.dp, end = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            EncoMark(colors.accent, colors.onAccent)
+            TaskLogo()
             EncoText(
                 if (status.canViewResult) stringResource(R.string.phone_task_open_result) else status.statusText(),
                 Modifier
@@ -369,14 +371,6 @@ private fun taskAccent(status: PhoneTaskStatus): Color {
 }
 
 @Composable
-private fun EncoMark(
-    accent: Color,
-    onAccent: Color,
-) {
-    Box(
-        Modifier.size(28.dp).background(accent, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        EncoText("e", size = 18.sp, color = onAccent, weight = FontWeight.Bold)
-    }
+private fun TaskLogo() {
+    EncoLogo(Modifier.size(32.dp).background(colorResource(R.color.launcher_background), CircleShape))
 }

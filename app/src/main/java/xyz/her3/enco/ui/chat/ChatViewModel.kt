@@ -68,6 +68,7 @@ internal data class ChatState(
     val settingsNotice: Int? = null,
 ) {
     val title: String? get() = (messages.firstOrNull()?.content ?: pending).lineSequence().firstOrNull()?.take(60)
+    val automaticPhoneGoal: String? get() = phoneRequest?.let { PhoneTaskTool.automaticStartGoal(pending, it) }
 }
 
 internal data class ChatSession(

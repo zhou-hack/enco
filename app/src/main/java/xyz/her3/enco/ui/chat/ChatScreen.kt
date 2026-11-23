@@ -66,6 +66,7 @@ import xyz.her3.enco.ui.campus.rememberCampusDate
 import xyz.her3.enco.ui.confirm.PhoneTaskPreview
 import xyz.her3.enco.ui.phaseText
 import xyz.her3.enco.ui.statusText
+import xyz.her3.enco.ui.theme.EncoLogo
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.LocalEncoColors
 import xyz.her3.enco.ui.theme.floatingSurface
@@ -474,12 +475,7 @@ private fun TaskProcess(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val success = process.message == R.string.phone_task_finished
-            ControlIcon(
-                if (success) ControlSymbol.CHECK else ControlSymbol.PHONE,
-                Modifier.size(16.dp),
-                if (success) colors.positive else colors.accent,
-            )
+            EncoLogo(Modifier.size(30.dp))
             EncoText(summary, Modifier.weight(1f), size = 13.sp, color = colors.muted)
             if (process.phases.isNotEmpty()) {
                 ControlIcon(if (expanded) ControlSymbol.UP else ControlSymbol.DOWN, Modifier.size(16.dp), colors.muted)

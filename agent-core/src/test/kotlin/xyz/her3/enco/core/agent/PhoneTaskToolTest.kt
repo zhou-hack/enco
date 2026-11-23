@@ -29,5 +29,32 @@ class PhoneTaskToolTest {
         assertNull(parse("直接打开微信"))
     }
 
+    @Test
+    fun automaticStartUsesTheOriginalExplicitCommand() {
+        val request = PhoneTaskRequest("打开时钟并启动秒表", listOf("时钟"))
+        val userCommand = "帮我打开时钟，切到秒表页面"
+        assertEquals(userCommand, PhoneTaskTool.automaticStartGoal(userCommand, request))
+        val browser = PhoneTaskRequest("搜索天气", listOf("小米浏览器"))
+        assertEquals("在小米浏览器搜索今日天气", PhoneTaskTool.automaticStartGoal("在小米浏览器搜索今日天气", browser))
+    }
+
+    @Test
+    fun automaticStartNeedsASingleNamedAppAndAnExplicitCommand() {
+        val request = PhoneTaskRequest("打开时钟", listOf("时钟"))
+        assertNull(PhoneTaskTool.automaticStartGoal("如何打开时钟？", request))
+        assertNull(PhoneTaskTool.automaticStartGoal("打开时钟店的网站", request))
+        assertNull(PhoneTaskTool.automaticStartGoal("打开它", request))
+        assertNull(PhoneTaskTool.automaticStartGoal("打开浏览器，搜索时钟", request))
+        assertNull(PhoneTaskTool.automaticStartGoal("打开时钟", request.copy(apps = listOf("时钟", "浏览器"))))
+    }
+
+    @Test
+    fun automaticStartLeavesExternalActionsForExplicitApproval() {
+        val request = PhoneTaskRequest("打开微信", listOf("微信"))
+        assertNull(PhoneTaskTool.automaticStartGoal("打开微信发送消息", request))
+        assertNull(PhoneTaskTool.automaticStartGoal("打开微信，删除聊天记录", request))
+        assertNull(PhoneTaskTool.automaticStartGoal("在微信里查看账单并付款", request))
+    }
+
     private fun parse(arguments: String) = PhoneTaskTool.parse(PhoneTaskTool.NAME, arguments)
 }

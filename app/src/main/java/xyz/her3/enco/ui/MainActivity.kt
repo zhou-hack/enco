@@ -601,17 +601,35 @@ class MainActivity : ComponentActivity() {
                             chat.declinePhoneRequest(R.string.phone_task_busy)
                         }
                     } else {
+                        val automaticGoal = state.automaticPhoneGoal
+                        val allow: (StageKind) -> Unit = allow@{ stage ->
+                            if (!activityResumed || chat.state.value.phoneRequest != request) return@allow
+                            val approved = ApprovedTask(request, stage, automaticGoal)
+                            if (needsInstalledAppPermission()) {
+                                waitingForAppListPermission = approved
+                                requestAppListPermission.launch(INSTALLED_APP_PERMISSION)
+                            } else {
+                                continueTask(approved)
+                            }
+                        }
                         PhoneTaskPermissionDialog(
-                            body = stringResource(R.string.phone_task_allow_app, request.goal, request.apps.joinToString("、")),
+                            body =
+                                stringResource(
+                                    R.string.phone_task_allow_app,
+                                    automaticGoal ?: request.goal,
+                                    request.apps.joinToString("、"),
+                                ),
                             canSelectVirtual = Build.VERSION.SDK_INT >= 34,
+                            autoStart =
+                                automaticGoal != null && activityResumed && page == Page.CHAT &&
+                                    !needsInstalledAppPermission() && phoneControlRouter.ready(StageKind.MAIN),
                             onCancel = { chat.declinePhoneRequest() },
-                            onAllow = { stage ->
-                                val approved = ApprovedTask(request, stage)
-                                if (needsInstalledAppPermission()) {
-                                    waitingForAppListPermission = approved
-                                    requestAppListPermission.launch(INSTALLED_APP_PERMISSION)
-                                } else {
-                                    continueTask(approved)
+                            onAllow = allow,
+                            onAutoStart = {
+                                if (activityResumed && page == Page.CHAT && !needsInstalledAppPermission() &&
+                                    phoneControlRouter.ready(StageKind.MAIN)
+                                ) {
+                                    allow(StageKind.MAIN)
                                 }
                             },
                         )
@@ -661,7 +679,7 @@ class MainActivity : ComponentActivity() {
         approved: ApprovedTask,
         taskId: String,
     ): Boolean {
-        val goal = approved.request.goal
+        val goal = approved.automaticGoal ?: approved.request.goal
         try {
             stopService(Intent(this, ScreenControlService::class.java))
             if (approved.stage == StageKind.MAIN) PhoneTaskOverlayService.startIfAllowed(this)
@@ -670,7 +688,8 @@ class MainActivity : ComponentActivity() {
                     .putExtra(PhoneTaskService.TASK_ID, taskId)
                     .putExtra(PhoneTaskService.GOAL, goal)
                     .putStringArrayListExtra(PhoneTaskService.APPS, ArrayList(approved.request.apps))
-                    .putExtra(PhoneTaskService.STAGE, approved.stage.name),
+                    .putExtra(PhoneTaskService.STAGE, approved.stage.name)
+                    .putExtra(PhoneTaskService.STRICT_EXTERNAL_ACTIONS, approved.automaticGoal != null),
             )
             return true
         } catch (_: RuntimeException) {
@@ -928,6 +947,7 @@ class MainActivity : ComponentActivity() {
     private data class ApprovedTask(
         val request: PhoneTaskRequest,
         val stage: StageKind,
+        val automaticGoal: String?,
     ) : java.io.Serializable
 
     companion object {

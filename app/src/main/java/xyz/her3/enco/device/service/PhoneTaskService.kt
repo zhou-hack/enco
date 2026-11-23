@@ -104,6 +104,7 @@ class PhoneTaskService : Service() {
         taskId = intent?.getStringExtra(TASK_ID)
         val goal = intent?.getStringExtra(GOAL)?.trim()
         val apps = intent?.getStringArrayListExtra(APPS).orEmpty()
+        val strictExternalActions = intent?.getBooleanExtra(STRICT_EXTERNAL_ACTIONS, false) == true
         stage = if (intent?.getStringExtra(STAGE) == StageKind.VIRTUAL_DISPLAY.name) StageKind.VIRTUAL_DISPLAY else StageKind.MAIN
         if (goal == null || !PhoneTaskTool.validGoal(goal) || !PhoneTaskTool.validApps(apps)) {
             update(PhoneTaskStatus(R.string.phone_task_error))
@@ -133,7 +134,7 @@ class PhoneTaskService : Service() {
                     }
                     val result =
                         withTimeoutOrNull(600_000) {
-                            runAppControl(goal, apps, ChatLlmClient(config, ChatClient()))
+                            runAppControl(goal, apps, ChatLlmClient(config, ChatClient()), strictExternalActions)
                         }
                     val finalStatus = finishStatus(result ?: PhoneTaskStatus(R.string.phone_task_limit))
                     update(finalStatus)
@@ -156,6 +157,7 @@ class PhoneTaskService : Service() {
         goal: String,
         requested: List<String>,
         model: ChatLlmClient,
+        strictExternalActions: Boolean,
     ): PhoneTaskStatus {
         if (needsInstalledAppPermission()) {
             endReason = "APP_LIST_DENIED"
@@ -187,7 +189,7 @@ class PhoneTaskService : Service() {
                         postActionPolls = if (device.usesShizuku) 3 else 1,
                         actionTimeoutMs = 20_000,
                         preferText = !device.usesShizuku,
-                        requireExternalConfirmation = !device.usesShizuku,
+                        requireExternalConfirmation = strictExternalActions || !device.usesShizuku,
                         observeDispatchedAction = !device.usesShizuku,
                     ).run(
                         goal = goal,
@@ -647,6 +649,7 @@ class PhoneTaskService : Service() {
         internal const val GOAL = "goal"
         internal const val APPS = "apps"
         internal const val STAGE = "stage"
+        internal const val STRICT_EXTERNAL_ACTIONS = "strict_external_actions"
         private const val STOP = "xyz.her3.enco.action.STOP_PHONE_TASK"
         private const val CHANNEL = "phone_task"
         private const val NOTIFICATION = 2
