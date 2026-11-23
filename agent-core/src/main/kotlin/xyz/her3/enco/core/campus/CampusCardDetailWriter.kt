@@ -41,6 +41,7 @@ class CampusCardDetailWriter(
                         "课程",
                         buildJsonObject {
                             put("上课日", DayOfWeek.of(content.weekday).getDisplayName(TextStyle.FULL, Locale.SIMPLIFIED_CHINESE))
+                            content.date?.let { put("日期", it) }
                             if (content.start.isNotBlank()) put("开始", content.start)
                             if (content.end.isNotBlank()) put("结束", content.end)
                             content.periodSpan?.let { span ->

@@ -337,7 +337,11 @@
     <string name="campus_detail_summary">摘要</string>
     <string name="campus_course_slot">%1$s · %2$s–%3$s</string>
     <string name="campus_course_add">录入课程</string>
-    <string name="campus_course_input_hint">输入课程、星期、时间和教室</string>
+    <string name="campus_course_input_hint">输入课程、日期或星期、节次和教室</string>
+    <string name="schedule_previous_week">上一周</string>
+    <string name="schedule_next_week">下一周</string>
+    <string name="schedule_this_week">回到本周</string>
+    <string name="schedule_week_dates">%1$s–%2$s</string>
     <string name="schedule_periods_short">节次</string>
     <string name="schedule_periods_edit">编辑节次时间</string>
     <string name="schedule_period_hints">按节次顺序填写 24 小时制起止时间。未确定的节次可以留空。</string>

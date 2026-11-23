@@ -27,6 +27,12 @@ fun upcomingCampusReminders(
                 is CampusCardContent.Course -> {
                     val time = content.start.toReminderTime() ?: return@mapNotNull null
                     if (content.weekday !in 1..7) return@mapNotNull null
+                    if (content.date != null) {
+                        val date = parseCampusDate(content.date) ?: return@mapNotNull null
+                        val start = date.atTime(time).atZone(now.zone)
+                        if (!start.isAfter(now)) return@mapNotNull null
+                        return@mapNotNull CampusReminder(card, start, start.minusMinutes(15), false, content.room)
+                    }
                     val days = Math.floorMod(content.weekday - now.dayOfWeek.value, 7)
                     val date = now.toLocalDate().plusDays(days.toLong())
                     val thisWeek = date.atTime(time).atZone(now.zone)

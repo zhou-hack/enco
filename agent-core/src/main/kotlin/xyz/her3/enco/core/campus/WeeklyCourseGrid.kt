@@ -1,5 +1,8 @@
 package xyz.her3.enco.core.campus
 
+import java.time.DayOfWeek
+import java.time.LocalDate
+
 data class CourseGridRow(
     val period: CoursePeriod,
     val offset: Float,
@@ -23,11 +26,20 @@ data class WeeklyCourseGrid(
 fun weeklyCourseGrid(
     periods: List<CoursePeriod>,
     cards: List<CampusCard>,
+    weekOf: LocalDate = LocalDate.now(),
 ): WeeklyCourseGrid {
     val schedule = validatedCoursePeriods(periods) ?: defaultCoursePeriods
-    val fixed =
+    val startOfWeek = weekOf.with(DayOfWeek.MONDAY)
+    val endOfWeek = startOfWeek.plusDays(6)
+    val courses =
         cards.mapNotNull { card ->
             val course = card.content as? CampusCardContent.Course ?: return@mapNotNull null
+            val date = course.date?.let { parseCampusDate(it) ?: return@mapNotNull null }
+            if (date != null && date !in startOfWeek..endOfWeek) return@mapNotNull null
+            card to course
+        }
+    val fixed =
+        courses.mapNotNull { (card, course) ->
             if (course.periodSpan != null) return@mapNotNull null
             val start = minutesOfDay(course.start) ?: return@mapNotNull null
             val end = minutesOfDay(course.end) ?: return@mapNotNull null
@@ -89,8 +101,7 @@ fun weeklyCourseGrid(
             val weekday = (card.content as CampusCardContent.Course).weekday
             Lesson(card, weekday, coordinate(slot.start), coordinate(slot.end, end = true))
         } +
-            cards.mapNotNull { card ->
-                val course = card.content as? CampusCardContent.Course ?: return@mapNotNull null
+            courses.mapNotNull { (card, course) ->
                 val span = course.periodSpan ?: return@mapNotNull null
                 val start = offsets[span.first] ?: return@mapNotNull null
                 val end = offsets[span.last] ?: return@mapNotNull null

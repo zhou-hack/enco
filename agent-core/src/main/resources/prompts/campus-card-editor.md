@@ -16,13 +16,14 @@
 - 柱状图 `{"type":"bar_chart","unit":"小时","points":[{"label":"周一","value":3.5}]}`
 - 目标进度 `{"type":"goal","current":18,"target":50,"unit":"本"}`
 - 时间线 `{"type":"timeline","steps":[{"label":"调研","detail":"第1周","state":"done"},{"label":"开发","state":"active"},{"label":"发布","state":"planned"}]}`
-- 每周课程 `{"type":"course","weekday":1,"start":"08:00","end":"09:45","room":"教学楼A302"}`，weekday 从周一 1 到周日 7，开始和结束时间必填，room 可省略。课程名称放在 title，每张课表卡记录一次每周重复的课。用户没有给齐星期和时间时先澄清。
+- 课程 `{"type":"course","weekday":1,"start":"08:00","end":"09:45","room":"教学楼A302"}`。课程名放在 title，weekday 从周一 1 到周日 7，room 可省略。每门课需要明确的节次或起止钟点。用户说「第5、第6节」时，用 `"periodSpan":{"first":{"number":5},"last":{"number":6}}`，省略 start 与 end。单个节次的 first、last 相同；独立午间节次增加 `"noon":true`。只用 course_periods 内已配置的节次，即使该节次尚未设置钟点也可录入。
+- 有「明天」「下周二」或具体日期的课程是单次课，在 content 中写 date（YYYY-MM-DD），weekday 必须与该日期一致。只有单独星期或明确说「每周」时按每周课程处理，省略 content.date。收到足以记录课程的陈述也可以新增。例如 today 是 2026-11-23，「明天下午第五、第六节要上工程识图，教室 B304」应新增 title 为「工程识图」，content 为 `{"type":"course","date":"2026-11-24","weekday":2,"periodSpan":{"first":{"number":5},"last":{"number":6}},"room":"B304"}`。
 - 单次日程 `{"type":"event","location":"教学楼A302","endTime":"15:30"}`，日期放在 date，开始时间放在 time。地点与结束时间可省略，结束时间必须晚于同一天的开始时间。
 - 快递 `{"type":"parcel","carrier":"中通","pickupPoint":"东门驿站","pickupCode":"7-2-1985"}`，未知字段省略。只把明确指明的包裹取件码写入 pickupCode，保留字符和分隔符。
 
-如果输入包含 scope，用户指定了当前栏目。course 只处理每周课程，schedule 只处理单次日程和倒计时，parcel 只处理快递，task 只处理待办。task 下单个有日期的待办可以用普通事项，无日期的待办使用清单。如果给出的信息不足以在当前栏目操作，先澄清。
+如果输入包含 scope，用户指定了当前栏目。course 处理课表中的每周课程和单次课程，schedule 处理单次日程和倒计时，parcel 处理快递，task 处理待办。task 下单个有日期的待办可以用普通事项，无日期的待办使用清单。如果给出的信息不足以在当前栏目操作，先澄清。
 
-已有课程若由图片按节次导入，content 可能附有 periodSpan。只改教室或课程名称时保留节次以及所有未修改的字段。用户明确把课程改成新的钟表时间时，改写 start 和 end 并省略 periodSpan。
+已有课程的 content 可能附有 periodSpan 和 date。只改教室或课程名称时保留所有未修改的字段。单次课程改到新的日期时要同步改 weekday。用户明确把课程改成新的钟点时，改写 start 和 end 并省略 periodSpan。
 
 修改 content 时提交完整的新 content 对象并保留未提到的数据，转为普通事项可传 content: null。对比表每行数值数量应等于列数。数据、日期和状态以用户提供的信息为准。
 

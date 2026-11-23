@@ -249,8 +249,14 @@ private fun CourseSummary(
     palette: CampusCardPalette,
 ) {
     val colors = LocalEncoColors.current
-    val weekday = stringArrayResource(R.array.campus_days)[course.weekday - 1]
-    EncoText(courseScheduleLabel(course, weekday), size = 13.sp, color = palette.ink)
+    val day =
+        if (course.date == null) {
+            stringArrayResource(R.array.campus_days)[course.weekday - 1]
+        } else {
+            val format = stringResource(R.string.campus_card_full_date_format)
+            LocalDate.parse(course.date).format(DateTimeFormatter.ofPattern(format))
+        }
+    EncoText(courseScheduleLabel(course, day), size = 13.sp, color = palette.ink)
     if (course.room.isNotBlank()) EncoText(course.room, size = 13.sp, color = colors.muted)
 }
 

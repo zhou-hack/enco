@@ -115,6 +115,11 @@ fun CampusCard.withCourseTimes(periods: List<CoursePeriod>): CampusCard {
     return if (updated == course) this else copy(content = updated, document = null)
 }
 
+fun CampusCard.hasCourseRows(periods: List<CoursePeriod>): Boolean {
+    val span = (content as? CampusCardContent.Course)?.periodSpan ?: return true
+    return periods.any { it.ref == span.first } && periods.any { it.ref == span.last }
+}
+
 fun CampusCard.moveCourse(
     weekday: Int,
     target: CoursePeriodRef?,
@@ -122,7 +127,9 @@ fun CampusCard.moveCourse(
 ): CampusCard? {
     val course = content as? CampusCardContent.Course ?: return null
     if (weekday !in 1..7) return null
-    val onDay = course.copy(weekday = weekday)
+    val date = course.date?.let { parseCampusDate(it) ?: return null }
+    val movedDate = date?.plusDays((weekday - date.dayOfWeek.value).toLong())?.toString()
+    val onDay = course.copy(weekday = weekday, date = movedDate)
     val moved = if (target == null) onDay else onDay.moveToPeriod(target, periods) ?: return null
     return if (moved == course) this else copy(content = moved, document = null).withCourseTimes(periods)
 }

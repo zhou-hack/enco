@@ -23,6 +23,7 @@ class CampusCardEditor(
         previousInstruction: String? = null,
         previousQuestion: String? = null,
         scope: CampusCardScope = CampusCardScope.BOARD,
+        periods: List<CoursePeriod> = defaultCoursePeriods,
     ): CampusCardDecision? {
         val eligible = scope.select(cards, now.toLocalDate())
         val input =
@@ -42,12 +43,15 @@ class CampusCardEditor(
                 previousInstruction?.let { put("previous_instruction", it) }
                 previousQuestion?.let { put("previous_question", it) }
                 if (scope != CampusCardScope.BOARD) put("scope", scope.name.lowercase())
+                if (scope == CampusCardScope.BOARD || scope == CampusCardScope.COURSE) {
+                    put("course_periods", encoJson.encodeToJsonElement(periods))
+                }
                 put("cards", encoJson.encodeToJsonElement(eligible.map { it.copy(document = null) }))
             }.toString()
         var correction = ""
         repeat(3) {
             val reply = decodeAgentReply<JsonObject>(model.agentReply(prompt, input + correction))
-            val decision = reply?.let { parseDecision(it, eligible) }
+            val decision = reply?.let { parseDecision(it, eligible, periods) }
             if (decision is CampusCardDecision.Clarify || (decision != null && scope == CampusCardScope.BOARD)) return decision
             if (decision is CampusCardChange) {
                 val next = decision.applyTo(eligible)
@@ -61,6 +65,7 @@ class CampusCardEditor(
     private fun parseDecision(
         reply: JsonObject,
         cards: List<CampusCard>,
+        periods: List<CoursePeriod>,
     ): CampusCardDecision? {
         if (reply.keys == setOf("op", "question") && reply["op"].stringValue() == "clarify") {
             return reply["question"]
@@ -75,30 +80,31 @@ class CampusCardEditor(
             var remaining = cards
             val changes =
                 operations.map { operation ->
-                    val change = parseChange(operation as? JsonObject ?: return null, remaining) ?: return null
+                    val change = parseChange(operation as? JsonObject ?: return null, remaining, periods) ?: return null
                     remaining = change.applyTo(remaining) ?: return null
                     change
                 }
             return CampusCardChange.Batch(changes)
         }
-        return parseChange(reply, cards)
+        return parseChange(reply, cards, periods)
     }
 
     private fun parseChange(
         reply: JsonObject,
         cards: List<CampusCard>,
+        periods: List<CoursePeriod>,
     ): CampusCardChange? {
         val op = reply["op"].stringValue()
         val id = reply["id"].stringValue()
         val fields = reply["fields"] as? JsonObject
         return when {
             op == "create" && reply.keys == setOf("op", "fields") && fields != null -> {
-                createCampusCard(fields)?.let(CampusCardChange::Create)
+                createCampusCard(fields)?.takeIf { it.hasCourseRows(periods) }?.let(CampusCardChange::Create)
             }
 
             op == "update" && reply.keys == setOf("op", "id", "fields") && fields != null -> {
                 val card = cards.singleOrNull { it.id == id } ?: return null
-                mergeCampusCard(card, fields)?.let { CampusCardChange.Update(card, it) }
+                mergeCampusCard(card, fields)?.takeIf { it.hasCourseRows(periods) }?.let { CampusCardChange.Update(card, it) }
             }
 
             op == "delete" && reply.keys == setOf("op", "id") -> {

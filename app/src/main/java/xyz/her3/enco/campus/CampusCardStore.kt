@@ -17,6 +17,7 @@ import xyz.her3.enco.core.campus.CoursePeriod
 import xyz.her3.enco.core.campus.ScreenshotCampusDraft
 import xyz.her3.enco.core.campus.campusScheduleConflicts
 import xyz.her3.enco.core.campus.coursePeriodsWithRows
+import xyz.her3.enco.core.campus.hasCourseRows
 import xyz.her3.enco.core.campus.migrateLegacyCourseCards
 import xyz.her3.enco.core.campus.newCourseCards
 import xyz.her3.enco.core.campus.storedCoursePeriods
@@ -173,7 +174,10 @@ internal class CampusCardStore(
         store.edit { preferences ->
             val current = decodePeriods(preferences)
             if (expectedPeriods != null && expectedPeriods != current) return@edit
-            val next = change.applyTo(decodeCards(preferences)) ?: return@edit
+            val saved = decodeCards(preferences)
+            val next = change.applyTo(saved) ?: return@edit
+            val savedById = saved.associateBy(CampusCard::id)
+            if (next.any { it.content != savedById[it.id]?.content && !it.hasCourseRows(current) }) return@edit
             val retimed = next.map { it.withCourseTimes(current) }
             preferences[cardsKey] = encoJson.encodeToString(retimed)
             written = retimed

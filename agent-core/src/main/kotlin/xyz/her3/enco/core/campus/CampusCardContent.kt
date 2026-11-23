@@ -13,6 +13,7 @@ sealed interface CampusCardContent {
         val end: String = "",
         val room: String = "",
         val periodSpan: CoursePeriodSpan? = null,
+        val date: String? = null,
     ) : CampusCardContent
 
     @Serializable

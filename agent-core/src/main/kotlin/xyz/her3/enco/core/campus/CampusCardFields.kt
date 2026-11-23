@@ -47,12 +47,8 @@ internal fun mergeCampusCard(
         }
     if (title.length !in 1..80 || detail.length > 240 || (date == null && time != null)) return null
     if ((date != null && date.length != 10) || (time != null && time.length != 5)) return null
-    try {
-        if (date != null && LocalDate.parse(date).toString() != date) return null
-        if (time != null && !time.validTime()) return null
-    } catch (_: DateTimeException) {
-        return null
-    }
+    if (date != null && parseCampusDate(date) == null) return null
+    if (time != null && !time.validTime()) return null
     if (content != null && !content.isValid(date, time)) return null
     val updated =
         card.copy(
@@ -85,7 +81,8 @@ private fun CampusCardContent.isValid(
             val validSpan =
                 periodSpan?.isValid == true && (start.isEmpty() || start.validTime()) && (end.isEmpty() || end.validTime()) &&
                     (start.isEmpty() || end.isEmpty() || validClockRange)
-            weekday in 1..7 && room.length <= 80 && (if (periodSpan == null) validClockRange else validSpan)
+            val validDate = this.date == null || parseCampusDate(this.date)?.dayOfWeek?.value == weekday
+            weekday in 1..7 && validDate && room.length <= 80 && (if (periodSpan == null) validClockRange else validSpan)
         }
 
         is CampusCardContent.Checklist -> {
@@ -131,6 +128,13 @@ private fun CampusCardContent.isValid(
 private fun String.validLabel(max: Int = 80): Boolean = isNotBlank() && length <= max
 
 private fun String.validTime(): Boolean = minutesOfDay(this) != null
+
+internal fun parseCampusDate(date: String): LocalDate? =
+    try {
+        LocalDate.parse(date).takeIf { date.length == 10 && it.toString() == date }
+    } catch (_: DateTimeException) {
+        null
+    }
 
 private val cardFields = setOf("title", "detail", "date", "time", "content")
 private val contentJson = Json(encoJson) { ignoreUnknownKeys = false }

@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -74,6 +75,8 @@ import xyz.her3.enco.ui.EncoContentPage
 import xyz.her3.enco.ui.chat.ChatIconButton
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.LocalEncoColors
+import java.time.DayOfWeek
+import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -97,6 +100,8 @@ internal fun CourseScheduleScreen(
 ) {
     val colors = LocalEncoColors.current
     var editingPeriods by rememberSaveable { mutableStateOf(false) }
+    var weekOffset by rememberSaveable { mutableIntStateOf(0) }
+    val weekStart = rememberCampusDate().with(DayOfWeek.MONDAY).plusWeeks(weekOffset.toLong())
     val pickImage =
         rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
             if (uri != null) editor.analyze(uri)
@@ -105,12 +110,12 @@ internal fun CourseScheduleScreen(
     val previewCourses = preview?.courses.orEmpty()
     val previewIds = remember(previewCourses) { previewCourses.map(CampusCard::id).toSet() }
     val grid =
-        remember(schedule.periods, state.cards, previewCourses, preview?.periodCount, preview?.noonCount) {
+        remember(schedule.periods, state.cards, previewCourses, preview?.periodCount, preview?.noonCount, weekStart) {
             if (preview == null) {
-                weeklyCourseGrid(schedule.periods, state.cards)
+                weeklyCourseGrid(schedule.periods, state.cards, weekStart)
             } else {
                 val periods = coursePeriodsWithRows(schedule.periods, preview.periodCount, preview.noonCount)
-                weeklyCourseGrid(periods, state.cards + previewCourses)
+                weeklyCourseGrid(periods, state.cards + previewCourses, weekStart)
             }
         }
     val notice = schedule.notice
@@ -134,6 +139,22 @@ internal fun CourseScheduleScreen(
             ChatIconButton(ControlSymbol.CAPTURE, R.string.schedule_import_image, enabled = schedule.canImport) {
                 pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            ChatIconButton(ControlSymbol.BACK, R.string.schedule_previous_week) { weekOffset-- }
+            val pattern = DateTimeFormatter.ofPattern(stringResource(R.string.campus_card_date_format))
+            EncoText(
+                stringResource(R.string.schedule_week_dates, weekStart.format(pattern), weekStart.plusDays(6).format(pattern)),
+                Modifier.weight(1f),
+                size = 13.sp,
+                color = colors.muted,
+            )
+            if (weekOffset != 0) ScheduleAction(R.string.schedule_this_week) { weekOffset = 0 }
+            ChatIconButton(ControlSymbol.NEXT, R.string.schedule_next_week) { weekOffset++ }
         }
         if (schedule.analyzing) {
             Row(

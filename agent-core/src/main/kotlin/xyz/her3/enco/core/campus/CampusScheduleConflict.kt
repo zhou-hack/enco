@@ -29,9 +29,18 @@ fun campusScheduleConflicts(
             val other = card.content
             val time =
                 when (other) {
-                    is CampusCardContent.CalendarEvent -> if (card.date == event.date) scheduleTime(card.time, other.endTime) else null
-                    is CampusCardContent.Course -> if (other.weekday == date.dayOfWeek.value) scheduleTime(other.start, other.end) else null
-                    else -> null
+                    is CampusCardContent.CalendarEvent -> {
+                        if (card.date == event.date) scheduleTime(card.time, other.endTime) else null
+                    }
+
+                    is CampusCardContent.Course -> {
+                        val onDate = if (other.date == null) other.weekday == date.dayOfWeek.value else other.date == event.date
+                        if (onDate) scheduleTime(other.start, other.end) else null
+                    }
+
+                    else -> {
+                        null
+                    }
                 } ?: return@mapNotNull null
             if (target.startMinute >= time.endMinute || time.startMinute >= target.endMinute) return@mapNotNull null
             CampusScheduleConflict(card.title, time.start, time.end, other is CampusCardContent.Course)

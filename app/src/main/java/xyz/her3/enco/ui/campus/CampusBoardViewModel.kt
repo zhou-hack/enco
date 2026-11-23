@@ -80,6 +80,10 @@ internal class CampusBoardViewModel(
         runCommand(text, CampusCardScope.BOARD, query = false)
     }
 
+    fun submitCourse(text: String) {
+        runCommand(text, CampusCardScope.COURSE, query = false)
+    }
+
     fun submitVoice(
         text: String,
         scope: CampusCardScope,
@@ -128,6 +132,7 @@ internal class CampusBoardViewModel(
                             previousInstruction,
                             current.question,
                             scope,
+                            store.periods.first(),
                         )
                     }
                 when (decision) {

@@ -23,10 +23,21 @@ fun currentOrNextCourse(
             if (course.weekday !in 1..7) return@mapNotNull null
             val start = minutesOfDay(course.start) ?: return@mapNotNull null
             val end = minutesOfDay(course.end)
-            val offset = Math.floorMod(course.weekday - now.dayOfWeek.value, 7)
-            val current = offset == 0 && end != null && minute in start until end
-            val daysUntil = if (offset == 0 && !current && minute > start) 7 else offset
-            CourseOccurrence(card.title, course, today.plusDays(daysUntil.toLong()), current)
+            val date =
+                if (course.date == null) {
+                    today.plusDays(Math.floorMod(course.weekday - now.dayOfWeek.value, 7).toLong())
+                } else {
+                    parseCampusDate(course.date)?.takeUnless { it < today } ?: return@mapNotNull null
+                }
+            val current = date == today && end != null && minute in start until end
+            val next =
+                if (date == today && !current && minute > start) {
+                    if (course.date != null) return@mapNotNull null
+                    date.plusWeeks(1)
+                } else {
+                    date
+                }
+            CourseOccurrence(card.title, course, next, current)
         }.minWithOrNull(
             compareBy<CourseOccurrence> { !it.inProgress }
                 .thenBy { it.date }

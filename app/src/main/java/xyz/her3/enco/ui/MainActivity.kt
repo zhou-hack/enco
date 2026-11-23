@@ -281,7 +281,7 @@ class MainActivity : ComponentActivity() {
 
                                         Page.COURSE -> {
                                             if (ready && campus.state.value.canWrite) {
-                                                campus.submit("课表：$text")
+                                                campus.submitCourse(text)
                                                 return@transcript
                                             }
                                             courseDraft = courseDraft.appendTranscript(text)
@@ -353,7 +353,7 @@ class MainActivity : ComponentActivity() {
                                     showDialogs = visible,
                                     onOpenInput = { commandOpen = true },
                                     onCloseInput = { commandOpen = false },
-                                    onText = { campus.submit("课表：$it") },
+                                    onText = campus::submitCourse,
                                     onUndo = campus::undo,
                                     onRetry = campus::retryLoad,
                                     onOpenCard = openDetail,
