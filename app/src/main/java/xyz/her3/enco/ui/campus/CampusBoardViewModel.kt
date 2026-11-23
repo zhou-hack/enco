@@ -104,21 +104,15 @@ internal class CampusBoardViewModel(
         if (!state.value.canWrite) return
         viewModelScope.launch {
             try {
-                when (val decision = processPhoto(text, photo)) {
-                    is CampusCardDecision.Clarify -> {
-                        mutableState.update { it.copy(answer = decision.question) }
-                    }
-
-                    is CampusCardDecision.Answer -> {
-                        mutableState.update { it.copy(answer = decision.text, photo = null) }
-                        onSent()
-                    }
-
-                    is CampusCardChange -> {
-                        mutableState.update { it.copy(photo = null) }
-                        onSent()
-                    }
+                val result = processPhoto(text, photo)
+                mutableState.update {
+                    it.copy(
+                        answer = result.text.takeIf(String::isNotBlank),
+                        photo = photo.takeIf { result.needsClarification },
+                        editPreview = result.preview,
+                    )
                 }
+                if (!result.needsClarification) onSent()
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -131,7 +125,7 @@ internal class CampusBoardViewModel(
     suspend fun processPhoto(
         text: String,
         photo: Bitmap,
-    ): CampusCardDecision {
+    ): CampusPhotoResult {
         if (!state.value.canWrite) throw CampusPhotoException(R.string.campus_working)
         mutableState.update { it.copy(busy = true, notice = null, answer = null) }
         try {
@@ -143,16 +137,25 @@ internal class CampusBoardViewModel(
                 withTimeoutOrNull(90_000L) {
                     CampusCardEditor(ChatLlmClient(config, client)).decideImage(text.trim(), imageUrl, cards, now, store.periods.first())
                 } ?: throw CampusPhotoException(R.string.campus_photo_failed)
-            if (decision is CampusCardChange) {
-                val change =
-                    decision.removeDuplicateCreates(cards)
-                        ?: return CampusCardDecision.Answer(getApplication<Application>().getString(R.string.screenshot_campus_duplicates))
-                val preview =
-                    change.previewCampusRecords(cards, now.toLocalDate(), includeAll = true)
-                        ?: throw CampusPhotoException(R.string.campus_card_changed)
-                mutableState.update { it.copy(editPreview = CampusEditPreviewState.Ready(preview, photo = true)) }
+            return when (decision) {
+                is CampusCardDecision.Clarify -> {
+                    CampusPhotoResult(decision.question, needsClarification = true)
+                }
+
+                is CampusCardDecision.Answer -> {
+                    CampusPhotoResult(decision.text)
+                }
+
+                is CampusCardChange -> {
+                    val change =
+                        decision.removeDuplicateCreates(cards)
+                            ?: return CampusPhotoResult(getApplication<Application>().getString(R.string.screenshot_campus_duplicates))
+                    val preview =
+                        change.previewCampusRecords(cards, now.toLocalDate(), includeAll = true)
+                            ?: throw CampusPhotoException(R.string.campus_card_changed)
+                    CampusPhotoResult(preview = CampusEditPreviewState.Ready(preview, photo = true))
+                }
             }
-            return decision
         } finally {
             mutableState.update { it.copy(busy = false) }
         }
@@ -188,38 +191,42 @@ internal class CampusBoardViewModel(
         val current = mutableState.value
         val preview = current.editPreview as? CampusEditPreviewState.Ready ?: return
         if (preview.saving || current.busy) return
-        val draft = preview.draft
-        mutableState.update { it.copy(editPreview = preview.copy(saving = true, failed = false), busy = true) }
+        mutableState.update { it.copy(editPreview = preview.copy(saving = true, failed = false)) }
         viewModelScope.launch {
-            try {
-                val scheduleIds = draft.schedules.map(CampusCard::id).toSet()
-                val warnings = store.applyWithEventWarnings(draft.change, scheduleIds, deduplicateCreates = preview.photo)
-                if (warnings == null) {
-                    previousInstruction = null
-                    mutableState.update { it.copy(editPreview = CampusEditPreviewState.Changed(preview.photo), question = null) }
-                } else {
-                    publishAppliedChange(draft.change)
-                    mutableState.update {
-                        it.copy(
-                            editPreview =
-                                CampusEditPreviewState.Saved(
-                                    draft.schedules.size,
-                                    draft.tasks.size,
-                                    warnings,
-                                    preview.photo,
-                                    draft.other.size + draft.removed.size,
-                                ),
-                        )
-                    }
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                Log.w(TAG, "保存看板预览失败：${error.javaClass.simpleName}")
-                mutableState.update { it.copy(editPreview = preview.copy(failed = true)) }
-            } finally {
-                mutableState.update { it.copy(busy = false) }
+            val saved = saveEditPreview(preview)
+            mutableState.update { it.copy(editPreview = saved) }
+        }
+    }
+
+    suspend fun saveChatEditPreview(preview: CampusEditPreviewState.Ready): CampusEditPreviewState =
+        if (state.value.canWrite) saveEditPreview(preview) else preview.copy(saving = false, failed = true)
+
+    private suspend fun saveEditPreview(preview: CampusEditPreviewState.Ready): CampusEditPreviewState {
+        val draft = preview.draft
+        mutableState.update { it.copy(busy = true) }
+        try {
+            val scheduleIds = draft.schedules.map(CampusCard::id).toSet()
+            val warnings = store.applyWithEventWarnings(draft.change, scheduleIds, deduplicateCreates = preview.photo)
+            if (warnings == null) {
+                previousInstruction = null
+                mutableState.update { it.copy(question = null) }
+                return CampusEditPreviewState.Changed(preview.photo)
             }
+            publishAppliedChange(draft.change)
+            return CampusEditPreviewState.Saved(
+                draft.schedules.size,
+                draft.tasks.size,
+                warnings,
+                preview.photo,
+                draft.other.size + draft.removed.size,
+            )
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w(TAG, "保存看板预览失败：${error.javaClass.simpleName}")
+            return preview.copy(saving = false, failed = true)
+        } finally {
+            mutableState.update { it.copy(busy = false) }
         }
     }
 
@@ -560,7 +567,17 @@ internal sealed interface CampusEditPreviewState {
     data class Changed(
         override val photo: Boolean,
     ) : CampusEditPreviewState
+
+    data object Cancelled : CampusEditPreviewState {
+        override val photo: Boolean = true
+    }
 }
+
+internal data class CampusPhotoResult(
+    val text: String = "",
+    val needsClarification: Boolean = false,
+    val preview: CampusEditPreviewState.Ready? = null,
+)
 
 internal class CampusPhotoException(
     val notice: Int,

@@ -461,6 +461,8 @@ class MainActivity : ComponentActivity() {
                                     onSaveCard = { card -> campus.saveChatCard(card, chat::showCardWriteError) },
                                     onToggleSavedItem = { card, index -> campus.toggleItem(card, index, chat::showCardWriteError) },
                                     onTogglePreviewItem = chat::toggleCardPreview,
+                                    onCancelEditPreview = chat::cancelEditPreview,
+                                    onConfirmEditPreview = { message -> chat.confirmEditPreview(message, campus::saveChatEditPreview) },
                                     onStop = chat::stop,
                                     onModelSettings = {
                                         chat.clearSettingsNotice()

@@ -130,7 +130,6 @@
     <string name="campus_photo_failed">图片处理失败。请检查模型是否支持图片输入，再重试。</string>
     <string name="campus_photo_preview_title">图片识别 · 看板确认</string>
     <string name="campus_photo_preview_saved">已保存 %1$d 项看板改动</string>
-    <string name="campus_photo_review">已整理出看板改动，请在预览中核对并确认。</string>
     <string name="phone_task_progress_line">%1$s · %2$s</string>
     <string name="phone_task_phase_open_settings">正在打开设置</string>
     <string name="phone_task_phase_planning">正在拆解任务</string>

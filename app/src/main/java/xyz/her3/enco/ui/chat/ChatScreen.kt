@@ -61,6 +61,7 @@ import xyz.her3.enco.ui.ControlIcon
 import xyz.her3.enco.ui.ControlSymbol
 import xyz.her3.enco.ui.campus.CampusBoardState
 import xyz.her3.enco.ui.campus.CampusCardView
+import xyz.her3.enco.ui.campus.CampusChatEditPreview
 import xyz.her3.enco.ui.campus.rememberCampusDate
 import xyz.her3.enco.ui.confirm.PhoneTaskPreview
 import xyz.her3.enco.ui.phaseText
@@ -84,6 +85,8 @@ internal fun ChatScreen(
     onSaveCard: (CampusCard) -> Unit,
     onToggleSavedItem: (CampusCard, Int) -> Unit,
     onTogglePreviewItem: (Int, Int) -> Unit,
+    onCancelEditPreview: (Int) -> Unit,
+    onConfirmEditPreview: (Int) -> Unit,
     onStop: () -> Unit,
     onModelSettings: () -> Unit,
     onPhoneControl: () -> Unit,
@@ -217,8 +220,17 @@ internal fun ChatScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 state.taskProcesses[index]?.let { TaskProcess(it) }
                                 val preview = state.cardPreviews[index]
-                                if (preview == null || !message.content.isNullOrBlank()) {
+                                val editPreview = state.editPreviews[index]
+                                if ((preview == null && editPreview == null) || !message.content.isNullOrBlank()) {
                                     ChatBubble(message.content.orEmpty(), user = message.role == "user")
+                                }
+                                if (editPreview != null) {
+                                    CampusChatEditPreview(
+                                        editPreview,
+                                        canSave = board.canWrite && !busy,
+                                        onCancel = { onCancelEditPreview(index) },
+                                        onConfirm = { onConfirmEditPreview(index) },
+                                    )
                                 }
                                 if (preview != null) {
                                     val saved = savedCards[preview.id]

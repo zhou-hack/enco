@@ -23,8 +23,6 @@ import xyz.her3.enco.R
 import xyz.her3.enco.core.agent.PhoneTaskRequest
 import xyz.her3.enco.core.agent.PhoneTaskTool
 import xyz.her3.enco.core.campus.CampusCard
-import xyz.her3.enco.core.campus.CampusCardChange
-import xyz.her3.enco.core.campus.CampusCardDecision
 import xyz.her3.enco.core.campus.CampusCardDocument
 import xyz.her3.enco.core.campus.CampusCardTool
 import xyz.her3.enco.core.protocol.encoJson
@@ -40,6 +38,8 @@ import xyz.her3.enco.llm.ModelConfig
 import xyz.her3.enco.llm.ModelSettingsStore
 import xyz.her3.enco.llm.chatEndpoint
 import xyz.her3.enco.ui.MainActivity
+import xyz.her3.enco.ui.campus.CampusEditPreviewState
+import xyz.her3.enco.ui.campus.CampusPhotoResult
 import xyz.her3.enco.ui.campus.noticeResource
 import java.time.ZonedDateTime
 import java.util.UUID
@@ -53,6 +53,7 @@ internal data class ChatState(
     val otherChats: List<ChatSession> = emptyList(),
     val taskProcesses: Map<Int, ChatTaskProcess> = emptyMap(),
     val cardPreviews: Map<Int, CampusCard> = emptyMap(),
+    val editPreviews: Map<Int, CampusEditPreviewState> = emptyMap(),
     val activeTaskId: String? = null,
     val draft: String = "",
     val screenshot: Bitmap? = null,
@@ -138,6 +139,7 @@ internal class ChatViewModel(
                     current.messages,
                     current.taskProcesses,
                     current.cardPreviews,
+                    current.editPreviews,
                     current.draft,
                     current.screenshot,
                 )
@@ -150,6 +152,7 @@ internal class ChatViewModel(
                 messages = next?.messages.orEmpty(),
                 taskProcesses = next?.taskProcesses.orEmpty(),
                 cardPreviews = next?.cardPreviews.orEmpty(),
+                editPreviews = next?.editPreviews.orEmpty(),
                 draft = next?.draft.orEmpty(),
                 screenshot = next?.screenshot,
                 chatNotice = null,
@@ -179,7 +182,7 @@ internal class ChatViewModel(
         return true
     }
 
-    fun send(processPhoto: (suspend (String, Bitmap) -> CampusCardDecision)? = null) {
+    fun send(processPhoto: (suspend (String, Bitmap) -> CampusPhotoResult)? = null) {
         val model = config ?: return
         val current = state.value
         val text = current.draft.trim()
@@ -266,7 +269,7 @@ internal class ChatViewModel(
     private fun sendPhoto(
         text: String,
         image: Bitmap,
-        processPhoto: suspend (String, Bitmap) -> CampusCardDecision,
+        processPhoto: suspend (String, Bitmap) -> CampusPhotoResult,
     ) {
         val app = getApplication<Application>()
         val label = app.getString(R.string.composer_photo_message, text.ifEmpty { app.getString(R.string.composer_photo_default_request) })
@@ -274,16 +277,10 @@ internal class ChatViewModel(
         responseJob =
             viewModelScope.launch {
                 try {
-                    val decision = processPhoto(text, image)
-                    val answer =
-                        when (decision) {
-                            is CampusCardDecision.Answer -> decision.text
-                            is CampusCardDecision.Clarify -> decision.question
-                            is CampusCardChange -> app.getString(R.string.campus_photo_review)
-                        }
-                    finishTurn(ChatMessage("user", label), answer)
+                    val result = processPhoto(text, image)
+                    finishTurn(ChatMessage("user", label), result.text, edit = result.preview)
                     mutableState.update {
-                        if (decision is CampusCardDecision.Clarify) it.copy(draft = text) else it.copy(screenshot = null)
+                        if (result.needsClarification) it.copy(draft = text) else it.copy(screenshot = null)
                     }
                 } catch (error: CancellationException) {
                     recoverDraft(text, R.string.chat_stopped)
@@ -295,6 +292,38 @@ internal class ChatViewModel(
                     mutableState.update { it.copy(generating = false) }
                 }
             }
+    }
+
+    fun cancelEditPreview(message: Int) {
+        val current = state.value
+        val ready = current.editPreviews[message] as? CampusEditPreviewState.Ready ?: return
+        if (!ready.saving) updateEditPreview(current.chatId, message, CampusEditPreviewState.Cancelled)
+    }
+
+    fun confirmEditPreview(
+        message: Int,
+        save: suspend (CampusEditPreviewState.Ready) -> CampusEditPreviewState,
+    ) {
+        val current = state.value
+        val ready = current.editPreviews[message] as? CampusEditPreviewState.Ready ?: return
+        if (ready.saving) return
+        updateEditPreview(current.chatId, message, ready.copy(saving = true, failed = false))
+        viewModelScope.launch {
+            updateEditPreview(current.chatId, message, save(ready))
+        }
+    }
+
+    private fun updateEditPreview(
+        chatId: Long,
+        message: Int,
+        preview: CampusEditPreviewState,
+    ) {
+        if (state.value.chatId == chatId) {
+            mutableState.update { it.copy(editPreviews = it.editPreviews + (message to preview)) }
+        } else {
+            val saved = savedChats[chatId] ?: return
+            savedChats[chatId] = saved.copy(editPreviews = saved.editPreviews + (message to preview))
+        }
     }
 
     fun stop() {
@@ -420,6 +449,7 @@ internal class ChatViewModel(
         reply: String,
         task: PhoneTaskStatus? = null,
         card: CampusCard? = null,
+        edit: CampusEditPreviewState.Ready? = null,
     ) {
         mutableState.update {
             val processes =
@@ -436,6 +466,7 @@ internal class ChatViewModel(
                 activeTaskId = null,
                 taskProcesses = processes,
                 cardPreviews = if (card == null) it.cardPreviews else it.cardPreviews + (it.messages.size + 1 to card),
+                editPreviews = if (edit == null) it.editPreviews else it.editPreviews + (it.messages.size + 1 to edit),
             )
         }
     }
@@ -549,6 +580,7 @@ internal class ChatViewModel(
         val messages: List<ChatMessage>,
         val taskProcesses: Map<Int, ChatTaskProcess>,
         val cardPreviews: Map<Int, CampusCard>,
+        val editPreviews: Map<Int, CampusEditPreviewState>,
         val draft: String,
         val screenshot: Bitmap?,
     )
