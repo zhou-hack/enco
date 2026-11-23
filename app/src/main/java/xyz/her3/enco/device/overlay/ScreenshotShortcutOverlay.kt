@@ -21,6 +21,7 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -32,6 +33,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -39,10 +42,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import xyz.her3.enco.R
-import xyz.her3.enco.ui.ControlIcon
-import xyz.her3.enco.ui.ControlSymbol
 import xyz.her3.enco.ui.theme.EncoTheme
-import xyz.her3.enco.ui.theme.LocalEncoColors
 import kotlin.math.roundToInt
 
 internal class ScreenshotShortcutOverlay(
@@ -375,18 +375,21 @@ private fun ScreenshotShortcutBall(
     onClick: () -> Unit,
     onDoubleClick: () -> Unit,
 ) {
-    val colors = LocalEncoColors.current
     val description = stringResource(R.string.screen_capture_shortcut_gestures)
     Box(
         Modifier
             .size(48.dp)
             .clip(CircleShape)
-            .background(colors.accentTint)
-            .border(1.dp, colors.accent.copy(alpha = 0.45f), CircleShape)
+            .background(colorResource(R.color.launcher_background))
+            .border(1.dp, colorResource(R.color.launcher_indigo).copy(alpha = 0.35f), CircleShape)
             .combinedClickable(role = Role.Button, onClickLabel = description, onClick = onClick, onDoubleClick = onDoubleClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        ControlIcon(ControlSymbol.CAPTURE, Modifier.size(20.dp), colors.accent)
+        Image(
+            painter = painterResource(R.drawable.ic_launcher_foreground),
+            contentDescription = null,
+            modifier = Modifier.matchParentSize(),
+        )
     }
 }
