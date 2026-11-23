@@ -75,8 +75,8 @@ import xyz.her3.enco.ui.campus.CampusBoardScreen
 import xyz.her3.enco.ui.campus.CampusBoardViewModel
 import xyz.her3.enco.ui.campus.CampusCardDetailScreen
 import xyz.her3.enco.ui.campus.CampusDeletionDialog
+import xyz.her3.enco.ui.campus.CampusEditPreview
 import xyz.her3.enco.ui.campus.CampusQueryDialog
-import xyz.her3.enco.ui.campus.CampusVoicePreview
 import xyz.her3.enco.ui.campus.CourseScheduleScreen
 import xyz.her3.enco.ui.campus.CourseScheduleViewModel
 import xyz.her3.enco.ui.chat.ChatScreen
@@ -139,6 +139,14 @@ class MainActivity : ComponentActivity() {
                 val board by campus.state.collectAsState()
                 val detail by campus.detail.collectAsState()
                 val task by PhoneTaskService.status.collectAsState()
+                val pickCampusPhoto =
+                    rememberComposerPhotoPicker(if (page == Page.CAMPUS) 0 else -1) { photo ->
+                        campus.attachPhoto(photo)
+                    }
+                val pickChatPhoto =
+                    rememberComposerPhotoPicker(if (page == Page.CHAT) state.chatId else -1) { photo ->
+                        if (!chat.attachScreenshot(photo)) showVoiceNotice(R.string.chat_screenshot_busy)
+                    }
                 var dismissedLaunchHelp by rememberSaveable { mutableStateOf<String?>(null) }
                 val voicePhase by voiceInput.phase.collectAsState()
                 DisposableEffect(page, state.chatId) {
@@ -232,10 +240,23 @@ class MainActivity : ComponentActivity() {
                             val source = page
                             val chatId = chat.state.value.chatId
                             voiceInput.start(
-                                routeHome = source == Page.CAMPUS,
+                                routeHome = source == Page.CAMPUS && campus.state.value.photo == null,
                                 hasCampusQuestion = source == Page.CAMPUS && campus.state.value.question != null,
                                 onTranscript = transcript@{ text, ready, route ->
                                     if (page != source || chat.state.value.chatId != chatId) return@transcript
+                                    if (source == Page.CAMPUS && campus.state.value.photo != null) {
+                                        campusDraft = campusDraft.appendTranscript(text)
+                                        showVoiceNotice(R.string.composer_photo_voice_ready)
+                                        return@transcript
+                                    }
+                                    if (source == Page.CHAT && chat.state.value.screenshot != null) {
+                                        chat.editDraft(
+                                            chat.state.value.draft
+                                                .appendTranscript(text),
+                                        )
+                                        showVoiceNotice(R.string.composer_photo_voice_ready)
+                                        return@transcript
+                                    }
                                     if (route != null) {
                                         when (val scope = route.scope) {
                                             null -> {
@@ -333,7 +354,15 @@ class MainActivity : ComponentActivity() {
                                     onEditDraft = { campusDraft = it },
                                     onOpenInput = { commandOpen = true },
                                     onCloseInput = { commandOpen = false },
-                                    onText = campus::submit,
+                                    onText = { text ->
+                                        if (campus.state.value.photo == null) {
+                                            campus.submit(text)
+                                        } else {
+                                            campus.submitPhoto(text) { if (campusDraft == text) campusDraft = "" }
+                                        }
+                                    },
+                                    onChoosePhoto = pickCampusPhoto,
+                                    onRemovePhoto = { campus.attachPhoto(null) },
                                     onUndo = campus::undo,
                                     onRetry = campus::retryLoad,
                                     onToggleItem = { card, index -> campus.toggleItem(card, index) },
@@ -421,7 +450,8 @@ class MainActivity : ComponentActivity() {
                                 ChatScreen(
                                     state = state,
                                     onEditDraft = chat::editDraft,
-                                    onSend = chat::send,
+                                    onSend = { chat.send(campus::processPhoto) },
+                                    onChoosePhoto = pickChatPhoto,
                                     onRemoveScreenshot = chat::removeScreenshot,
                                     onNewChat = chat::newChat,
                                     onOpenChat = chat::openChat,
@@ -545,7 +575,7 @@ class MainActivity : ComponentActivity() {
                                     onStartTask = {
                                         page = Page.CHAT
                                         chat.editDraft(it)
-                                        chat.send()
+                                        chat.send(campus::processPhoto)
                                     },
                                     onStopTask = ::stopPhoneTask,
                                 )
@@ -556,12 +586,12 @@ class MainActivity : ComponentActivity() {
                 if (board.pendingDeletion.isNotEmpty()) {
                     CampusDeletionDialog(board.pendingDeletion, campus::resolveDeletion)
                 }
-                board.voicePreview?.let { CampusVoicePreview(it, campus::dismissVoicePreview, campus::confirmVoicePreview) }
+                board.editPreview?.let { CampusEditPreview(it, campus::dismissEditPreview, campus::confirmEditPreview) }
                 if ((page == Page.CAMPUS || page == Page.COURSE) && board.pendingDeletion.isEmpty()) {
                     board.answer?.let { CampusQueryDialog(it, campus::dismissAnswer) }
                 }
                 val request = state.phoneRequest
-                if (request != null && board.pendingDeletion.isEmpty() && board.voicePreview == null &&
+                if (request != null && board.pendingDeletion.isEmpty() && board.editPreview == null &&
                     waitingForShizuku == null && waitingForAppListPermission == null && !state.generating
                 ) {
                     if (task.running) {
@@ -586,7 +616,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 val failedLaunch = task.taskId
-                if (activityResumed && request == null && board.pendingDeletion.isEmpty() && board.voicePreview == null &&
+                if (activityResumed && request == null && board.pendingDeletion.isEmpty() && board.editPreview == null &&
                     task.message == R.string.phone_task_app_launch_failed && failedLaunch != null && failedLaunch != dismissedLaunchHelp
                 ) {
                     PhoneTaskLaunchHelpDialog { dismissedLaunchHelp = failedLaunch }

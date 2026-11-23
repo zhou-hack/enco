@@ -4,6 +4,8 @@ import android.app.KeyguardManager
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.net.Uri
 import android.os.Environment
 import android.os.PowerManager
 import android.provider.MediaStore.Images.Media
@@ -108,6 +110,26 @@ internal object ScreenCapture {
                 "data:image/jpeg;base64," + Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
             } finally {
                 if (image !== bitmap) image.recycle()
+            }
+        }
+
+    suspend fun loadPhoto(
+        context: Context,
+        uri: Uri,
+        maxLongSide: Int = 2048,
+    ): Bitmap =
+        withContext(Dispatchers.IO) {
+            val source = ImageDecoder.createSource(context.contentResolver, uri)
+            ImageDecoder.decodeBitmap(source) { decoder, image, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val size = image.size
+                val scale = maxLongSide.toFloat() / maxOf(size.width, size.height)
+                if (scale < 1f) {
+                    decoder.setTargetSize(
+                        (size.width * scale).roundToInt().coerceAtLeast(1),
+                        (size.height * scale).roundToInt().coerceAtLeast(1),
+                    )
+                }
             }
         }
 }

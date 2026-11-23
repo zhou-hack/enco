@@ -57,6 +57,10 @@ sealed interface CampusCardDecision {
     data class Clarify(
         val question: String,
     ) : CampusCardDecision
+
+    data class Answer(
+        val text: String,
+    ) : CampusCardDecision
 }
 
 sealed interface CampusCardChange : CampusCardDecision {

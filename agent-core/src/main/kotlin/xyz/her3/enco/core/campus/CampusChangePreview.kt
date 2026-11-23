@@ -10,9 +10,28 @@ data class CampusChangePreview(
     val removed: List<CampusCard>,
 )
 
+fun CampusCardChange.removeDuplicateCreates(cards: List<CampusCard>): CampusCardChange? {
+    val changes = if (this is CampusCardChange.Batch) changes else listOf(this)
+    val creates = changes.filterIsInstance<CampusCardChange.Create>()
+    if (creates.size != changes.size) return this
+    val courses = creates.map(CampusCardChange.Create::card).filter { it.content is CampusCardContent.Course }
+    val newCourses = newCourseCards(cards, courses).toSet()
+    val seen = cards.map { it.detailSource().copy(id = "") }.toMutableSet()
+    val unique =
+        creates.filter { (card) ->
+            if (card.content is CampusCardContent.Course) card in newCourses else seen.add(card.detailSource().copy(id = ""))
+        }
+    return when (unique.size) {
+        0 -> null
+        1 -> unique.single()
+        else -> CampusCardChange.Batch(unique)
+    }
+}
+
 fun CampusCardChange.previewCampusRecords(
     cards: List<CampusCard>,
     today: LocalDate,
+    includeAll: Boolean = false,
 ): CampusChangePreview? {
     val updated = applyTo(cards) ?: return null
     val beforeById = cards.associateBy(CampusCard::id)
@@ -24,7 +43,7 @@ fun CampusCardChange.previewCampusRecords(
         overview.tasks.values
             .flatten()
             .filter { it in changed }
-    if (schedules.isEmpty() && tasks.isEmpty()) return null
+    if (!includeAll && schedules.isEmpty() && tasks.isEmpty()) return null
     return CampusChangePreview(
         this,
         schedules,

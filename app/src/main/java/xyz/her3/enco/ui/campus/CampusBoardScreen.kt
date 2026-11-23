@@ -66,6 +66,7 @@ import xyz.her3.enco.core.campus.CampusCardGroup
 import xyz.her3.enco.core.campus.CampusCardScope
 import xyz.her3.enco.core.campus.campusOverview
 import xyz.her3.enco.device.service.PhoneTaskStatus
+import xyz.her3.enco.ui.ComposerPhoto
 import xyz.her3.enco.ui.ControlIcon
 import xyz.her3.enco.ui.ControlSymbol
 import xyz.her3.enco.ui.EncoContentPage
@@ -92,6 +93,8 @@ internal fun CampusBoardScreen(
     onOpenInput: () -> Unit,
     onCloseInput: () -> Unit,
     onText: (String) -> Unit,
+    onChoosePhoto: () -> Unit,
+    onRemovePhoto: () -> Unit,
     onUndo: () -> Unit,
     onRetry: () -> Unit,
     onToggleItem: (CampusCard, Int) -> Unit,
@@ -107,7 +110,20 @@ internal fun CampusBoardScreen(
             today.format(DateTimeFormatter.ofPattern(datePattern, Locale.SIMPLIFIED_CHINESE))
         }
     EncoContentPage(
-        footer = { CampusComposer(state, editing, draft, onEditDraft, onOpenInput, onCloseInput, onText, onUndo) },
+        footer = {
+            CampusComposer(
+                state,
+                editing,
+                draft,
+                onEditDraft,
+                onOpenInput,
+                onCloseInput,
+                onText,
+                onUndo,
+                onChoosePhoto = onChoosePhoto,
+                onRemovePhoto = onRemovePhoto,
+            )
+        },
     ) {
         Column(
             Modifier.fillMaxWidth().padding(bottom = 12.dp),
@@ -212,6 +228,8 @@ internal fun CampusComposer(
     onText: (String) -> Unit,
     onUndo: () -> Unit,
     course: Boolean = false,
+    onChoosePhoto: (() -> Unit)? = null,
+    onRemovePhoto: (() -> Unit)? = null,
 ) {
     val colors = LocalEncoColors.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -237,14 +255,17 @@ internal fun CampusComposer(
             closeInput()
         }
     }
+    val photo = state.photo.takeIf { onRemovePhoto != null }
+    val canSend = state.canWrite && (draft.isNotBlank() || photo != null)
     val submit = {
-        if (state.canWrite && draft.isNotBlank()) {
+        if (canSend) {
             onText(draft)
-            onEditDraft("")
+            if (photo == null) onEditDraft("")
             close()
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (photo != null && onRemovePhoto != null) ComposerPhoto(photo, state.canWrite, onRemovePhoto)
         val message = if (state.busy) R.string.campus_working else state.notice
         if (state.question != null || message != null || state.canUndo) {
             Column(
@@ -278,6 +299,7 @@ internal fun CampusComposer(
         val hint =
             stringResource(
                 when {
+                    photo != null -> R.string.composer_photo_hint
                     state.question != null -> R.string.campus_reply_hint
                     course -> R.string.campus_course_input_hint
                     else -> R.string.campus_input_hint
@@ -293,6 +315,15 @@ internal fun CampusComposer(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (editing) ChatIconButton(ControlSymbol.CLOSE, R.string.campus_close_input, floating = false, onClick = close)
+            if (onChoosePhoto != null) {
+                ChatIconButton(
+                    ControlSymbol.CAPTURE,
+                    R.string.composer_photo_add,
+                    enabled = state.canWrite,
+                    floating = false,
+                    onClick = onChoosePhoto,
+                )
+            }
             BasicTextField(
                 value = draft,
                 onValueChange = { onEditDraft(it.take(CAMPUS_COMMAND_LIMIT)) },
@@ -319,7 +350,7 @@ internal fun CampusComposer(
                 ControlSymbol.SEND,
                 R.string.chat_send,
                 floating = false,
-                enabled = state.canWrite && draft.isNotBlank(),
+                enabled = canSend,
                 onClick = submit,
             )
         }

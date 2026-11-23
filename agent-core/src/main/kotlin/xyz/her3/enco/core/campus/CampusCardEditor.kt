@@ -25,6 +25,26 @@ class CampusCardEditor(
         scope: CampusCardScope = CampusCardScope.BOARD,
         periods: List<CoursePeriod> = defaultCoursePeriods,
         voiceInput: Boolean = false,
+    ): CampusCardDecision? = decide(instruction, cards, now, previousInstruction, previousQuestion, scope, periods, voiceInput, null)
+
+    suspend fun decideImage(
+        instruction: String,
+        imageUrl: String,
+        cards: List<CampusCard>,
+        now: ZonedDateTime,
+        periods: List<CoursePeriod>,
+    ): CampusCardDecision? = decide(instruction, cards, now, null, null, CampusCardScope.BOARD, periods, false, imageUrl)
+
+    private suspend fun decide(
+        instruction: String,
+        cards: List<CampusCard>,
+        now: ZonedDateTime,
+        previousInstruction: String?,
+        previousQuestion: String?,
+        scope: CampusCardScope,
+        periods: List<CoursePeriod>,
+        voiceInput: Boolean,
+        imageUrl: String?,
     ): CampusCardDecision? {
         val eligible = scope.select(cards, now.toLocalDate())
         val input =
@@ -48,12 +68,38 @@ class CampusCardEditor(
                 if (scope == CampusCardScope.BOARD || scope == CampusCardScope.COURSE) {
                     put("course_periods", encoJson.encodeToJsonElement(periods))
                 }
-                put("cards", encoJson.encodeToJsonElement(eligible.map { it.copy(document = null) }))
-            }.toString()
+            }
+        val withCards by lazy { JsonObject(input + ("cards" to encoJson.encodeToJsonElement(eligible.map { it.copy(document = null) }))) }
+        var hasBoard = imageUrl == null
         var correction = ""
-        repeat(3) {
-            val reply = decodeAgentReply<JsonObject>(model.agentReply(prompt, input + correction))
-            val decision = reply?.let { parseDecision(it, eligible, periods) }
+        repeat(if (imageUrl == null || instruction.isBlank()) 3 else 4) {
+            val message = if (hasBoard) withCards.toString() else input.toString()
+            val reply =
+                if (imageUrl == null) {
+                    decodeAgentReply<JsonObject>(model.agentReply(prompt, message + correction))
+                } else {
+                    model.recognizeCampusImage(prompt + "\n\n" + imagePrompt, message + correction, imageUrl)
+                }
+            if (imageUrl != null && !hasBoard && instruction.isNotBlank() &&
+                reply?.keys == setOf("op") && reply["op"].stringValue() == "board_context"
+            ) {
+                hasBoard = true
+                correction = ""
+                return@repeat
+            }
+            val visibleCards = if (hasBoard) eligible else emptyList()
+            val decision =
+                reply?.let {
+                    if (imageUrl != null && it.keys == setOf("op", "answer") && it["op"].stringValue() == "answer") {
+                        it["answer"]
+                            .stringValue()
+                            ?.trim()
+                            ?.takeIf { answer -> answer.length in 1..6000 }
+                            ?.let(CampusCardDecision::Answer)
+                    } else {
+                        parseDecision(it, visibleCards, periods, if (imageUrl != null) MAX_IMAGE_BATCH_SIZE else MAX_BATCH_SIZE)
+                    }
+                }
             if (decision is CampusCardDecision.Clarify || (decision != null && scope == CampusCardScope.BOARD)) return decision
             if (decision is CampusCardChange) {
                 val next = decision.applyTo(eligible)
@@ -68,6 +114,7 @@ class CampusCardEditor(
         reply: JsonObject,
         cards: List<CampusCard>,
         periods: List<CoursePeriod>,
+        maxBatchSize: Int,
     ): CampusCardDecision? {
         if (reply.keys == setOf("op", "question") && reply["op"].stringValue() == "clarify") {
             return reply["question"]
@@ -78,7 +125,7 @@ class CampusCardEditor(
         }
         if (reply.keys == setOf("op", "operations") && reply["op"].stringValue() == "batch") {
             val operations = reply["operations"] as? JsonArray ?: return null
-            if (operations.size !in 2..MAX_BATCH_SIZE) return null
+            if (operations.size !in 2..maxBatchSize) return null
             var remaining = cards
             val changes =
                 operations.map { operation ->
@@ -121,6 +168,8 @@ class CampusCardEditor(
 
     private companion object {
         const val MAX_BATCH_SIZE = 20
+        const val MAX_IMAGE_BATCH_SIZE = 168
         val prompt = checkNotNull(CampusCardEditor::class.java.getResource("/prompts/campus-card-editor.md")).readText()
+        val imagePrompt = checkNotNull(CampusCardEditor::class.java.getResource("/prompts/campus-image-command.md")).readText()
     }
 }

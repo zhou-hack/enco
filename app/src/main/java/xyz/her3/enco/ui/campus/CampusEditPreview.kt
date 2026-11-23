@@ -27,13 +27,13 @@ import xyz.her3.enco.ui.theme.LocalEncoColors
 import java.time.LocalDate
 
 @Composable
-internal fun CampusVoicePreview(
-    state: CampusVoicePreviewState,
+internal fun CampusEditPreview(
+    state: CampusEditPreviewState,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
     val colors = LocalEncoColors.current
-    val ready = state as? CampusVoicePreviewState.Ready
+    val ready = state as? CampusEditPreviewState.Ready
     val saving = ready?.saving == true
     val insets = WindowInsets.safeDrawing
     val offset = with(LocalDensity.current) { insets.getTop(this) + 12.dp.roundToPx() }
@@ -45,8 +45,8 @@ internal fun CampusVoicePreview(
         properties = PopupProperties(focusable = true, dismissOnBackPress = !saving, dismissOnClickOutside = !saving),
     ) {
         CampusCapturePanel(
-            R.string.campus_voice_preview_title,
-            ControlSymbol.MIC,
+            if (state.photo) R.string.campus_photo_preview_title else R.string.campus_voice_preview_title,
+            if (state.photo) ControlSymbol.CAPTURE else ControlSymbol.MIC,
             Modifier
                 .windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal))
                 .padding(horizontal = 12.dp)
@@ -62,7 +62,7 @@ internal fun CampusVoicePreview(
                 if (ready?.draft?.removed?.isNotEmpty() == true) R.string.campus_confirm_delete else R.string.campus_voice_preview_confirm,
         ) {
             when (state) {
-                is CampusVoicePreviewState.Ready -> {
+                is CampusEditPreviewState.Ready -> {
                     val today = LocalDate.now()
                     val draft = state.draft
                     if (draft.removed.isNotEmpty()) {
@@ -75,16 +75,20 @@ internal fun CampusVoicePreview(
                     if (state.failed) EncoText(stringResource(R.string.screenshot_schedule_save_failed), color = colors.error)
                 }
 
-                is CampusVoicePreviewState.Saved -> {
+                is CampusEditPreviewState.Saved -> {
                     EncoText(
-                        stringResource(R.string.campus_voice_preview_saved, state.schedules, state.tasks),
+                        if (state.photo) {
+                            stringResource(R.string.campus_photo_preview_saved, state.schedules + state.tasks + state.other)
+                        } else {
+                            stringResource(R.string.campus_voice_preview_saved, state.schedules, state.tasks)
+                        },
                         color = colors.positive,
                         weight = FontWeight.SemiBold,
                     )
                     for (warning in state.warnings) CampusScheduleWarnings(warning)
                 }
 
-                CampusVoicePreviewState.Changed -> {
+                is CampusEditPreviewState.Changed -> {
                     EncoText(stringResource(R.string.campus_card_changed), color = colors.error)
                 }
             }

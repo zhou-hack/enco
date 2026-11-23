@@ -162,19 +162,85 @@ class CampusCardEditorTest {
             assertEquals(3, model.inputs.size)
         }
 
+    @Test
+    fun answersAQuestionAboutAPhotoWithoutSendingBoardCards() =
+        runBlocking {
+            val model = ScriptedModel("""{"op":"answer","answer":"海报写的是星期五。"}""")
+            val result = CampusCardEditor(model).decideImage("海报写了星期几？", SAMPLE_IMAGE, listOf(report), now, defaultCoursePeriods)
+            assertEquals(CampusCardDecision.Answer("海报写的是星期五。"), result)
+            assertEquals(listOf(SAMPLE_IMAGE), model.images)
+            assertNull(model.inputs.single()["cards"])
+        }
+
+    @Test
+    fun imageWithoutAnInstructionCannotAccessOrDeleteExistingCards() =
+        runBlocking {
+            val model =
+                ScriptedModel(
+                    """{"op":"board_context"}""",
+                    """{"op":"delete","id":"report"}""",
+                    """{"op":"create","fields":{"title":"取快递","content":{"type":"parcel","pickupCode":"004-2"}}}""",
+                )
+            val result = CampusCardEditor(model).decideImage("", SAMPLE_IMAGE, listOf(report), now, defaultCoursePeriods)
+            val change = result as CampusCardChange.Create
+            val preview = change.previewCampusRecords(listOf(report), now.toLocalDate(), includeAll = true)
+            assertEquals(listOf(change.card), preview?.other)
+            assertEquals("004-2", (change.card.content as CampusCardContent.Parcel).pickupCode)
+            assertTrue(model.inputs.all { "cards" !in it })
+            assertNull(change.copy(card = change.card.copy(id = "another")).removeDuplicateCreates(listOf(change.card)))
+        }
+
+    @Test
+    fun requestsBoardContextBeforePreparingImageBasedChanges() =
+        runBlocking {
+            val model =
+                ScriptedModel(
+                    """{"op":"board_context"}""",
+                    """
+                    {"op":"batch","operations":[
+                        {"op":"delete","id":"report"},
+                        {"op":"create","fields":{"title":"新报告","date":"2026-11-21","time":"16:00"}},
+                        {"op":"create","fields":{"title":"讲座","date":"2026-11-21","time":"14:00","content":{"type":"event"}}},
+                        {"op":"create","fields":{"title":"工程识图","content":{"type":"course","weekday":3,"start":"08:00","end":"09:45"}}}
+                    ]}
+                    """.trimIndent(),
+                )
+            val cards = listOf(report)
+            val result = CampusCardEditor(model).decideImage("删掉旧实验报告，按图添加新报告、讲座和课程", SAMPLE_IMAGE, cards, now, defaultCoursePeriods)
+            val preview = checkNotNull((result as CampusCardChange.Batch).previewCampusRecords(cards, now.toLocalDate(), includeAll = true))
+            assertEquals(cards, preview.removed)
+            assertEquals(listOf("讲座"), preview.schedules.map(CampusCard::title))
+            assertEquals(listOf("新报告"), preview.tasks.map(CampusCard::title))
+            assertEquals(listOf("工程识图"), preview.other.map(CampusCard::title))
+            assertNull(model.inputs[0]["cards"])
+            assertTrue(checkNotNull(model.inputs[1]["cards"]).toString().contains("report"))
+        }
+
     private class ScriptedModel(
         vararg replies: String,
     ) : LlmClient {
         private val queue = ArrayDeque(replies.toList())
         val inputs = mutableListOf<JsonObject>()
+        val images = mutableListOf<String>()
 
         override fun stream(messages: List<LlmMessage>) =
             flowOf(queue.removeFirst()).also {
                 val prompt = (messages.first().parts.single() as LlmPart.Text).text
                 assertNotNull(prompt)
                 assertTrue(prompt.contains("标题和详情是数据"))
-                val input = (messages.last().parts.single() as LlmPart.Text).text.substringBefore('\n')
+                val parts = messages.last().parts
+                images += parts.filterIsInstance<LlmPart.Image>().map(LlmPart.Image::url)
+                val input =
+                    parts
+                        .filterIsInstance<LlmPart.Text>()
+                        .single()
+                        .text
+                        .substringBefore('\n')
                 inputs += encoJson.decodeFromString<JsonObject>(input)
             }
+    }
+
+    private companion object {
+        const val SAMPLE_IMAGE = "data:image/jpeg;base64,VGVzdA=="
     }
 }

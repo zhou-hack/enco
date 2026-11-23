@@ -1,20 +1,17 @@
 package xyz.her3.enco.ui.campus
 
 import android.app.Application
-import android.graphics.ImageDecoder
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import xyz.her3.enco.R
 import xyz.her3.enco.campus.CampusCardStore
@@ -30,7 +27,6 @@ import xyz.her3.enco.llm.ChatException
 import xyz.her3.enco.llm.ChatFailure
 import xyz.her3.enco.llm.ChatLlmClient
 import xyz.her3.enco.llm.ModelSettingsStore
-import kotlin.math.roundToInt
 
 internal data class CourseImportPreview(
     val courses: List<CampusCard>,
@@ -221,21 +217,7 @@ internal class CourseScheduleViewModel(
     }
 
     private suspend fun loadImage(uri: Uri): String {
-        val bitmap =
-            withContext(Dispatchers.IO) {
-                val source = ImageDecoder.createSource(getApplication<Application>().contentResolver, uri)
-                ImageDecoder.decodeBitmap(source) { decoder, image, _ ->
-                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                    val size = image.size
-                    val scale = MAX_SIDE.toFloat() / maxOf(size.width, size.height)
-                    if (scale < 1f) {
-                        decoder.setTargetSize(
-                            (size.width * scale).roundToInt().coerceAtLeast(1),
-                            (size.height * scale).roundToInt().coerceAtLeast(1),
-                        )
-                    }
-                }
-            }
+        val bitmap = ScreenCapture.loadPhoto(getApplication<Application>(), uri, MAX_SIDE)
         return try {
             ScreenCapture.imageDataUrl(bitmap, MAX_SIDE)
         } finally {

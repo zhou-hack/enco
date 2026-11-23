@@ -3,7 +3,6 @@ package xyz.her3.enco.ui.chat
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,7 +41,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -58,6 +56,7 @@ import xyz.her3.enco.R
 import xyz.her3.enco.core.agent.TaskPhase
 import xyz.her3.enco.core.campus.CampusCard
 import xyz.her3.enco.device.service.PhoneTaskStatus
+import xyz.her3.enco.ui.ComposerPhoto
 import xyz.her3.enco.ui.ControlIcon
 import xyz.her3.enco.ui.ControlSymbol
 import xyz.her3.enco.ui.campus.CampusBoardState
@@ -75,6 +74,7 @@ internal fun ChatScreen(
     state: ChatState,
     onEditDraft: (String) -> Unit,
     onSend: () -> Unit,
+    onChoosePhoto: () -> Unit,
     onRemoveScreenshot: () -> Unit,
     onNewChat: () -> Unit,
     onOpenChat: (Long) -> Unit,
@@ -251,23 +251,8 @@ internal fun ChatScreen(
                 EncoText(stringResource(notice), Modifier.padding(bottom = 8.dp), size = 13.sp, color = colors.error)
             }
             state.screenshot?.let { image ->
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Image(
-                        bitmap = image.asImageBitmap(),
-                        contentDescription = stringResource(R.string.chat_screenshot_attachment),
-                        modifier = Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)).background(colors.panel),
-                    )
-                    EncoText(
-                        stringResource(R.string.chat_screenshot_send_notice),
-                        Modifier.weight(1f),
-                        size = 13.sp,
-                        color = colors.muted,
-                    )
-                    ChatIconButton(ControlSymbol.CLOSE, R.string.chat_screenshot_remove, enabled = !busy, onClick = onRemoveScreenshot)
+                Box(Modifier.padding(bottom = 8.dp)) {
+                    ComposerPhoto(image, !busy, onRemoveScreenshot)
                 }
             }
             if (task.running && (!task.inChat || active == null)) {
@@ -284,7 +269,7 @@ internal fun ChatScreen(
                     EncoText(task.statusText(), size = 12.sp, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            Composer(state, task.running, onEditDraft, onSend, onStop, onStopPhoneTask, onPhoneControl, onModelSettings)
+            Composer(state, task.running, onEditDraft, onSend, onStop, onStopPhoneTask, onPhoneControl, onModelSettings, onChoosePhoto)
         }
 
         if (drawer) {
@@ -548,6 +533,7 @@ private fun Composer(
     onStopPhoneTask: () -> Unit,
     onPhoneControl: () -> Unit,
     onModelSettings: () -> Unit,
+    onChoosePhoto: () -> Unit,
 ) {
     val colors = LocalEncoColors.current
     val busy = taskRunning || state.generating || state.phoneTurn
@@ -557,11 +543,12 @@ private fun Composer(
         horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         ChatIconButton(ControlSymbol.PLUS, R.string.screen_control_title, floating = false, onClick = onPhoneControl)
+        ChatIconButton(ControlSymbol.CAPTURE, R.string.composer_photo_add, enabled = !busy, floating = false, onClick = onChoosePhoto)
         val hint =
             stringResource(
                 when {
                     busy -> R.string.chat_working
-                    state.screenshot != null -> R.string.chat_screenshot_question
+                    state.screenshot != null -> R.string.composer_photo_hint
                     else -> R.string.chat_placeholder
                 },
             )
@@ -595,7 +582,7 @@ private fun Composer(
                     R.string.chat_send,
                     primary = true,
                     floating = false,
-                    enabled = state.draft.isNotBlank() && !state.loading && !busy,
+                    enabled = (state.draft.isNotBlank() || state.screenshot != null) && !state.loading && !busy,
                     onClick = if (state.model.isBlank()) onModelSettings else onSend,
                 )
             }

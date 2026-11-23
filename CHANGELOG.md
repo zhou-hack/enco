@@ -4,6 +4,7 @@
 
 ### 2026-11-23
 
+- `feat(campus): 接通主页和聊天图片输入与校园看板`
 - `feat(voice): 接入按需下载的 SenseVoice 本机转写`
 - `feat(voice): 用截图同款浮层确认日程和待办`
 - `fix(campus): 支持按日期和节次录入单次课程`

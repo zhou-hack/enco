@@ -1,6 +1,7 @@
 package xyz.her3.enco.ui.campus
 
 import android.app.Application
+import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -30,6 +31,8 @@ import xyz.her3.enco.core.campus.CoursePeriod
 import xyz.her3.enco.core.campus.CoursePeriodRef
 import xyz.her3.enco.core.campus.moveCourse
 import xyz.her3.enco.core.campus.previewCampusRecords
+import xyz.her3.enco.core.campus.removeDuplicateCreates
+import xyz.her3.enco.device.ScreenCapture
 import xyz.her3.enco.llm.ChatClient
 import xyz.her3.enco.llm.ChatLlmClient
 import xyz.her3.enco.llm.ModelSettingsStore
@@ -46,9 +49,10 @@ internal data class CampusBoardState(
     val answer: String? = null,
     val canUndo: Boolean = false,
     val pendingDeletion: List<String> = emptyList(),
-    val voicePreview: CampusVoicePreviewState? = null,
+    val photo: Bitmap? = null,
+    val editPreview: CampusEditPreviewState? = null,
 ) {
-    val canWrite: Boolean get() = !loading && !loadFailed && !busy && pendingDeletion.isEmpty() && voicePreview == null
+    val canWrite: Boolean get() = !loading && !loadFailed && !busy && pendingDeletion.isEmpty() && editPreview == null
 }
 
 internal data class CampusDetailState(
@@ -88,6 +92,72 @@ internal class CampusBoardViewModel(
         runCommand(text, CampusCardScope.COURSE, query = false)
     }
 
+    fun attachPhoto(photo: Bitmap?) {
+        if (state.value.canWrite) mutableState.update { it.copy(photo = photo, notice = null) }
+    }
+
+    fun submitPhoto(
+        text: String,
+        onSent: () -> Unit,
+    ) {
+        val photo = state.value.photo ?: return
+        if (!state.value.canWrite) return
+        viewModelScope.launch {
+            try {
+                when (val decision = processPhoto(text, photo)) {
+                    is CampusCardDecision.Clarify -> {
+                        mutableState.update { it.copy(answer = decision.question) }
+                    }
+
+                    is CampusCardDecision.Answer -> {
+                        mutableState.update { it.copy(answer = decision.text, photo = null) }
+                        onSent()
+                    }
+
+                    is CampusCardChange -> {
+                        mutableState.update { it.copy(photo = null) }
+                        onSent()
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "图片指令失败：${error.javaClass.simpleName}")
+                showNotice(error.noticeResource())
+            }
+        }
+    }
+
+    suspend fun processPhoto(
+        text: String,
+        photo: Bitmap,
+    ): CampusCardDecision {
+        if (!state.value.canWrite) throw CampusPhotoException(R.string.campus_working)
+        mutableState.update { it.copy(busy = true, notice = null, answer = null) }
+        try {
+            val config = settings.load() ?: throw CampusPhotoException(R.string.campus_model_required)
+            val cards = store.cards.first()
+            val now = ZonedDateTime.now()
+            val imageUrl = ScreenCapture.imageDataUrl(photo, 2048)
+            val decision =
+                withTimeoutOrNull(90_000L) {
+                    CampusCardEditor(ChatLlmClient(config, client)).decideImage(text.trim(), imageUrl, cards, now, store.periods.first())
+                } ?: throw CampusPhotoException(R.string.campus_photo_failed)
+            if (decision is CampusCardChange) {
+                val change =
+                    decision.removeDuplicateCreates(cards)
+                        ?: return CampusCardDecision.Answer(getApplication<Application>().getString(R.string.screenshot_campus_duplicates))
+                val preview =
+                    change.previewCampusRecords(cards, now.toLocalDate(), includeAll = true)
+                        ?: throw CampusPhotoException(R.string.campus_card_changed)
+                mutableState.update { it.copy(editPreview = CampusEditPreviewState.Ready(preview, photo = true)) }
+            }
+            return decision
+        } finally {
+            mutableState.update { it.copy(busy = false) }
+        }
+    }
+
     fun submitVoice(
         text: String,
         scope: CampusCardScope,
@@ -103,41 +173,50 @@ internal class CampusBoardViewModel(
         mutableState.update { it.copy(answer = null) }
     }
 
-    fun dismissVoicePreview() {
-        val preview = mutableState.value.voicePreview ?: return
-        if (preview is CampusVoicePreviewState.Ready) {
+    fun dismissEditPreview() {
+        val preview = mutableState.value.editPreview ?: return
+        if (preview is CampusEditPreviewState.Ready) {
             if (preview.saving) return
             previousInstruction = null
-            mutableState.update { it.copy(voicePreview = null, question = null) }
+            mutableState.update { it.copy(editPreview = null, question = null) }
         } else {
-            mutableState.update { it.copy(voicePreview = null) }
+            mutableState.update { it.copy(editPreview = null) }
         }
     }
 
-    fun confirmVoicePreview() {
+    fun confirmEditPreview() {
         val current = mutableState.value
-        val preview = current.voicePreview as? CampusVoicePreviewState.Ready ?: return
+        val preview = current.editPreview as? CampusEditPreviewState.Ready ?: return
         if (preview.saving || current.busy) return
         val draft = preview.draft
-        mutableState.update { it.copy(voicePreview = preview.copy(saving = true, failed = false), busy = true) }
+        mutableState.update { it.copy(editPreview = preview.copy(saving = true, failed = false), busy = true) }
         viewModelScope.launch {
             try {
                 val scheduleIds = draft.schedules.map(CampusCard::id).toSet()
-                val warnings = store.applyWithEventWarnings(draft.change, scheduleIds)
+                val warnings = store.applyWithEventWarnings(draft.change, scheduleIds, deduplicateCreates = preview.photo)
                 if (warnings == null) {
                     previousInstruction = null
-                    mutableState.update { it.copy(voicePreview = CampusVoicePreviewState.Changed, question = null) }
+                    mutableState.update { it.copy(editPreview = CampusEditPreviewState.Changed(preview.photo), question = null) }
                 } else {
                     publishAppliedChange(draft.change)
                     mutableState.update {
-                        it.copy(voicePreview = CampusVoicePreviewState.Saved(draft.schedules.size, draft.tasks.size, warnings))
+                        it.copy(
+                            editPreview =
+                                CampusEditPreviewState.Saved(
+                                    draft.schedules.size,
+                                    draft.tasks.size,
+                                    warnings,
+                                    preview.photo,
+                                    draft.other.size + draft.removed.size,
+                                ),
+                        )
                     }
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                Log.w(TAG, "保存语音识别结果失败：${error.javaClass.simpleName}")
-                mutableState.update { it.copy(voicePreview = preview.copy(failed = true)) }
+                Log.w(TAG, "保存看板预览失败：${error.javaClass.simpleName}")
+                mutableState.update { it.copy(editPreview = preview.copy(failed = true)) }
             } finally {
                 mutableState.update { it.copy(busy = false) }
             }
@@ -192,10 +271,14 @@ internal class CampusBoardViewModel(
                         mutableState.update { it.copy(question = decision.question, notice = null) }
                     }
 
+                    is CampusCardDecision.Answer -> {
+                        mutableState.update { it.copy(answer = decision.text) }
+                    }
+
                     is CampusCardChange -> {
                         val preview = if (voiceInput) decision.previewCampusRecords(cards, now.toLocalDate()) else null
                         if (preview != null) {
-                            mutableState.update { it.copy(voicePreview = CampusVoicePreviewState.Ready(preview)) }
+                            mutableState.update { it.copy(editPreview = CampusEditPreviewState.Ready(preview)) }
                             return@launch
                         }
                         val deletions = decision.deletions()
@@ -456,18 +539,31 @@ internal class CampusBoardViewModel(
     }
 }
 
-internal sealed interface CampusVoicePreviewState {
+internal sealed interface CampusEditPreviewState {
+    val photo: Boolean
+
     data class Ready(
         val draft: CampusChangePreview,
         val saving: Boolean = false,
         val failed: Boolean = false,
-    ) : CampusVoicePreviewState
+        override val photo: Boolean = false,
+    ) : CampusEditPreviewState
 
     data class Saved(
         val schedules: Int,
         val tasks: Int,
         val warnings: List<CampusEventWarning>,
-    ) : CampusVoicePreviewState
+        override val photo: Boolean,
+        val other: Int,
+    ) : CampusEditPreviewState
 
-    data object Changed : CampusVoicePreviewState
+    data class Changed(
+        override val photo: Boolean,
+    ) : CampusEditPreviewState
 }
+
+internal class CampusPhotoException(
+    val notice: Int,
+) : IllegalStateException()
+
+internal fun Exception.noticeResource(): Int = (this as? CampusPhotoException)?.notice ?: R.string.campus_photo_failed

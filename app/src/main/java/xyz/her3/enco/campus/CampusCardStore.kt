@@ -20,6 +20,7 @@ import xyz.her3.enco.core.campus.coursePeriodsWithRows
 import xyz.her3.enco.core.campus.hasCourseRows
 import xyz.her3.enco.core.campus.migrateLegacyCourseCards
 import xyz.her3.enco.core.campus.newCourseCards
+import xyz.her3.enco.core.campus.removeDuplicateCreates
 import xyz.her3.enco.core.campus.storedCoursePeriods
 import xyz.her3.enco.core.campus.validatedCoursePeriods
 import xyz.her3.enco.core.campus.withCourseTimes
@@ -163,20 +164,23 @@ internal class CampusCardStore(
     suspend fun applyWithEventWarnings(
         change: CampusCardChange,
         scheduleIds: Set<String>,
+        deduplicateCreates: Boolean = false,
     ): List<CampusEventWarning>? {
-        val written = writeChange(change, expectedPeriods = null) ?: return null
+        val written = writeChange(change, expectedPeriods = null, deduplicateCreates = deduplicateCreates) ?: return null
         return eventWarnings(written.filter { it.id in scheduleIds }, written)
     }
 
     private suspend fun writeChange(
         change: CampusCardChange,
         expectedPeriods: List<CoursePeriod>?,
+        deduplicateCreates: Boolean = false,
     ): List<CampusCard>? {
         var written: List<CampusCard>? = null
         store.edit { preferences ->
             val current = decodePeriods(preferences)
             if (expectedPeriods != null && expectedPeriods != current) return@edit
             val saved = decodeCards(preferences)
+            if (deduplicateCreates && change.removeDuplicateCreates(saved) != change) return@edit
             val next = change.applyTo(saved) ?: return@edit
             val savedById = saved.associateBy(CampusCard::id)
             if (next.any { it.content != savedById[it.id]?.content && !it.hasCourseRows(current) }) return@edit

@@ -23,10 +23,11 @@ import xyz.her3.enco.R
 import xyz.her3.enco.core.agent.PhoneTaskRequest
 import xyz.her3.enco.core.agent.PhoneTaskTool
 import xyz.her3.enco.core.campus.CampusCard
+import xyz.her3.enco.core.campus.CampusCardChange
+import xyz.her3.enco.core.campus.CampusCardDecision
 import xyz.her3.enco.core.campus.CampusCardDocument
 import xyz.her3.enco.core.campus.CampusCardTool
 import xyz.her3.enco.core.protocol.encoJson
-import xyz.her3.enco.device.ScreenCapture
 import xyz.her3.enco.device.service.PhoneTaskProgress
 import xyz.her3.enco.device.service.PhoneTaskService
 import xyz.her3.enco.device.service.PhoneTaskStatus
@@ -39,6 +40,7 @@ import xyz.her3.enco.llm.ModelConfig
 import xyz.her3.enco.llm.ModelSettingsStore
 import xyz.her3.enco.llm.chatEndpoint
 import xyz.her3.enco.ui.MainActivity
+import xyz.her3.enco.ui.campus.noticeResource
 import java.time.ZonedDateTime
 import java.util.UUID
 
@@ -177,16 +179,17 @@ internal class ChatViewModel(
         return true
     }
 
-    fun send() {
+    fun send(processPhoto: (suspend (String, Bitmap) -> CampusCardDecision)? = null) {
         val model = config ?: return
         val current = state.value
         val text = current.draft.trim()
-        if (current.generating || current.phoneTurn || text.isEmpty()) return
+        if (current.generating || current.phoneTurn) return
 
         current.screenshot?.let { image ->
-            sendScreenshot(model, text, image)
+            if (processPhoto != null) sendPhoto(text, image, processPhoto)
             return
         }
+        if (text.isEmpty()) return
 
         val prompt = ChatMessage("user", text)
         val system = ChatMessage("system", PhoneTaskTool.prompt + "\n\n" + CampusCardTool.prompt(ZonedDateTime.now()))
@@ -260,35 +263,34 @@ internal class ChatViewModel(
         mutableState.update { it.copy(chatNotice = R.string.campus_card_write_failed) }
     }
 
-    private fun sendScreenshot(
-        model: ModelConfig,
+    private fun sendPhoto(
         text: String,
         image: Bitmap,
+        processPhoto: suspend (String, Bitmap) -> CampusCardDecision,
     ) {
-        mutableState.update { it.copy(draft = "", pending = text, reply = "", generating = true, chatNotice = null) }
+        val app = getApplication<Application>()
+        val label = app.getString(R.string.composer_photo_message, text.ifEmpty { app.getString(R.string.composer_photo_default_request) })
+        mutableState.update { it.copy(draft = "", pending = label, reply = "", generating = true, chatNotice = null) }
         responseJob =
             viewModelScope.launch {
                 try {
-                    val imageUrl = ScreenCapture.imageDataUrl(image)
-                    val prompt = getApplication<Application>().getString(R.string.chat_screenshot_system)
-                    client.streamImage(model, prompt, text, imageUrl).collect(::appendReply)
-                    val answer = state.value.reply
-                    if (answer.isBlank()) throw ChatException(ChatFailure.EMPTY_RESPONSE)
-                    val label = getApplication<Application>().getString(R.string.chat_screenshot_message, text)
+                    val decision = processPhoto(text, image)
+                    val answer =
+                        when (decision) {
+                            is CampusCardDecision.Answer -> decision.text
+                            is CampusCardDecision.Clarify -> decision.question
+                            is CampusCardChange -> app.getString(R.string.campus_photo_review)
+                        }
                     finishTurn(ChatMessage("user", label), answer)
-                    mutableState.update { it.copy(screenshot = null) }
+                    mutableState.update {
+                        if (decision is CampusCardDecision.Clarify) it.copy(draft = text) else it.copy(screenshot = null)
+                    }
                 } catch (error: CancellationException) {
                     recoverDraft(text, R.string.chat_stopped)
                     throw error
                 } catch (error: Exception) {
-                    Log.w("enco.chat", "截图问答中断：${error.javaClass.simpleName}")
-                    val notice =
-                        if ((error as? ChatException)?.reason == ChatFailure.HTTP) {
-                            R.string.phone_task_vision_error
-                        } else {
-                            error.messageResource(R.string.chat_error)
-                        }
-                    recoverDraft(text, notice)
+                    Log.w("enco.chat", "图片指令中断：${error.javaClass.simpleName}")
+                    recoverDraft(text, error.noticeResource())
                 } finally {
                     mutableState.update { it.copy(generating = false) }
                 }
