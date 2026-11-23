@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import xyz.her3.enco.R
 import xyz.her3.enco.campus.ScreenshotImportResult
 import xyz.her3.enco.core.campus.CampusCardContent
+import xyz.her3.enco.core.campus.CampusCardScope
 import xyz.her3.enco.core.campus.ScreenshotCampusDraft
 import xyz.her3.enco.ui.ControlSymbol
 import xyz.her3.enco.ui.campus.CampusCapturePanel
@@ -209,6 +210,11 @@ private fun ScreenshotCampusPanel(
                     state.draft.cards.filter { it.content is CampusCardContent.Parcel },
                     today,
                 )
+                CampusPreviewCards(
+                    R.string.campus_board_tasks,
+                    CampusCardScope.TASK.select(state.draft.cards, today),
+                    today,
+                )
                 if (state.draft.unreadable > 0) {
                     EncoText(stringResource(R.string.screenshot_campus_unreadable, state.draft.unreadable), color = colors.warning)
                 }
@@ -217,11 +223,20 @@ private fun ScreenshotCampusPanel(
 
             is ScreenshotCampusState.Saved -> {
                 val result = state.result
-                EncoText(
-                    stringResource(R.string.screenshot_campus_saved, result.courses.courses, result.events, result.parcels),
-                    color = colors.positive,
-                    weight = FontWeight.SemiBold,
-                )
+                if (result.tasks == 0 || result.courses.courses > 0 || result.events > 0 || result.parcels > 0) {
+                    EncoText(
+                        stringResource(R.string.screenshot_campus_saved, result.courses.courses, result.events, result.parcels),
+                        color = colors.positive,
+                        weight = FontWeight.SemiBold,
+                    )
+                }
+                if (result.tasks > 0) {
+                    EncoText(
+                        stringResource(R.string.screenshot_campus_tasks_saved, result.tasks),
+                        color = colors.positive,
+                        weight = FontWeight.SemiBold,
+                    )
+                }
                 if (result.courses.periods > 0) {
                     EncoText(stringResource(R.string.screenshot_campus_periods_added, result.courses.periods), color = colors.muted)
                 }

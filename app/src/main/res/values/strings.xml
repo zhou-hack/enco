@@ -99,12 +99,13 @@
     <string name="screen_capture_shortcut_title">截图快捷悬浮球</string>
     <string name="screen_capture_shortcut_gestures">单击截图识别日程，双击截图问 AI</string>
     <string name="screenshot_campus_title">截图识别</string>
-    <string name="screenshot_campus_working">正在识别截图里的课表、日程和快递…</string>
-    <string name="screenshot_campus_empty">没有识别到可添加的课程、日程或待取快递。</string>
+    <string name="screenshot_campus_working">正在识别截图里的课表、日程、快递和待办…</string>
+    <string name="screenshot_campus_empty">没有识别到可添加的课程、日程、待取快递或待办。</string>
     <string name="screenshot_campus_failed">截图识别失败，请检查视觉模型后重试。</string>
     <string name="screenshot_campus_duplicates">这些内容已保存。</string>
     <string name="screenshot_campus_unreadable">有 %1$d 项内容无法完整识别，请对照原图核对。</string>
     <string name="screenshot_campus_saved">已添加 %1$d 门课、%2$d 项日程、%3$d 件快递</string>
+    <string name="screenshot_campus_tasks_saved">已添加 %1$d 项待办</string>
     <string name="screenshot_campus_periods_added">新增 %1$d 个节次，请到课表核对时间。</string>
     <string name="campus_card_full_date_format">yyyy年M月d日</string>
     <string name="screenshot_schedule_confirm">确认添加</string>

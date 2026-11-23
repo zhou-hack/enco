@@ -34,7 +34,7 @@ class ScreenshotCampusExtractor(
                 put("periods", encoJson.encodeToJsonElement(slots))
             }.toString()
         val root = model.recognizeCampusImage(prompt, input, imageUrl) ?: return null
-        if (root.keys != fields) return null
+        if (root.keys - "tasks" != fields) return null
         val timetable =
             when (val value = root["timetable"]) {
                 JsonNull -> null
@@ -43,9 +43,14 @@ class ScreenshotCampusExtractor(
             }
         val events = root["events"] as? JsonArray ?: return null
         val parcels = root["parcels"] as? JsonArray ?: return null
-        if (events.size > MAX_CARD_COUNT || parcels.size > MAX_CARD_COUNT) return null
-        val cards = events.mapNotNull { (it as? JsonObject)?.toEvent() } + parcels.mapNotNull { (it as? JsonObject)?.toParcel() }
-        return ScreenshotCampusDraft(timetable, cards, events.size + parcels.size - cards.size + (timetable?.unreadable ?: 0))
+        val tasks = root["tasks"]?.let { it as? JsonArray ?: return null }.orEmpty()
+        if (events.size > MAX_CARD_COUNT || parcels.size > MAX_CARD_COUNT || tasks.size > MAX_CARD_COUNT) return null
+        val cards =
+            events.mapNotNull { (it as? JsonObject)?.toEvent() } +
+                parcels.mapNotNull { (it as? JsonObject)?.toParcel() } +
+                tasks.mapNotNull { (it as? JsonObject)?.toTask() }
+        val unreadable = events.size + parcels.size + tasks.size - cards.size + (timetable?.unreadable ?: 0)
+        return ScreenshotCampusDraft(timetable, cards, unreadable)
     }
 
     private fun JsonObject.toEvent(): CampusCard? {
@@ -65,13 +70,20 @@ class ScreenshotCampusExtractor(
         return toCard(parcel)
     }
 
-    private fun JsonObject.toCard(content: CampusCardContent): CampusCard? {
+    private fun JsonObject.toTask(): CampusCard? {
+        if (!hasTextFields(taskFields)) return null
+        val title = this["title"].stringValue()?.trim() ?: return null
+        val checklist = if (this["date"].stringValue() == null) CampusCardContent.Checklist(listOf(CheckItem(title))) else null
+        return toCard(checklist)
+    }
+
+    private fun JsonObject.toCard(content: CampusCardContent?): CampusCard? {
         val title = this["title"].stringValue() ?: return null
         return createCampusCard(
             buildJsonObject {
                 put("title", title)
                 for (key in sharedFields) this@toCard[key].stringValue()?.let { put(key, it) }
-                put("content", encoJson.encodeToJsonElement<CampusCardContent>(content))
+                if (content != null) put("content", encoJson.encodeToJsonElement<CampusCardContent>(content))
             },
         )
     }
@@ -85,6 +97,7 @@ class ScreenshotCampusExtractor(
         val sharedFields = setOf("date", "time", "detail")
         val eventFields = sharedFields + setOf("title", "endTime", "location")
         val parcelFields = setOf("title", "carrier", "pickupPoint", "pickupCode", "detail")
+        val taskFields = sharedFields + "title"
         val prompt = campusImagePrompt("screenshot-campus")
     }
 }

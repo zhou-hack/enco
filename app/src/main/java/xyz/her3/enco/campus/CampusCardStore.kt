@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.map
 import xyz.her3.enco.core.campus.CampusCard
 import xyz.her3.enco.core.campus.CampusCardChange
 import xyz.her3.enco.core.campus.CampusCardContent
+import xyz.her3.enco.core.campus.CampusCardScope
 import xyz.her3.enco.core.campus.CampusScheduleConflict
 import xyz.her3.enco.core.campus.CoursePeriod
 import xyz.her3.enco.core.campus.ScreenshotCampusDraft
@@ -27,6 +28,7 @@ import xyz.her3.enco.core.campus.validatedCoursePeriods
 import xyz.her3.enco.core.campus.withCourseTimes
 import xyz.her3.enco.core.campus.withSchoolTwelfthPeriod
 import xyz.her3.enco.core.protocol.encoJson
+import java.time.LocalDate
 
 private val cardsKey = stringPreferencesKey("cards")
 private val periodsKey = stringPreferencesKey("course_periods")
@@ -129,7 +131,7 @@ internal class CampusCardStore(
         noonCount: Int,
         cards: List<CampusCard>,
     ): ScreenshotImportResult {
-        var result = ScreenshotImportResult(CourseImportResult(0, 0), 0, 0, emptyList())
+        var result = ScreenshotImportResult(CourseImportResult(0, 0), 0, 0, 0, emptyList())
         store.edit { preferences ->
             val existing = decodeCards(preferences)
             val current = decodePeriods(preferences)
@@ -139,8 +141,8 @@ internal class CampusCardStore(
                 if (cards.isEmpty()) {
                     emptyList()
                 } else {
-                    val fingerprints = existing.map { it.copy(id = "", document = null) }.toMutableSet()
-                    cards.filter { fingerprints.add(it.copy(id = "", document = null)) }
+                    val fingerprints = existing.map { it.detailSource().copy(id = "") }.toMutableSet()
+                    cards.filter { fingerprints.add(it.detailSource().copy(id = "")) }
                 }
             val next = existing + added + other
             val events = other.filter { it.content is CampusCardContent.CalendarEvent }
@@ -149,6 +151,7 @@ internal class CampusCardStore(
                     CourseImportResult(added.size, effective.size - current.size),
                     events.size,
                     other.count { it.content is CampusCardContent.Parcel },
+                    CampusCardScope.TASK.select(other, LocalDate.now()).size,
                     eventWarnings(events, next),
                 )
             if (effective != current) preferences[periodsKey] = encoJson.encodeToString(effective)
@@ -218,9 +221,10 @@ internal data class ScreenshotImportResult(
     val courses: CourseImportResult,
     val events: Int,
     val parcels: Int,
+    val tasks: Int,
     val warnings: List<CampusEventWarning>,
 ) {
-    val isEmpty: Boolean get() = courses.courses == 0 && courses.periods == 0 && events == 0 && parcels == 0
+    val isEmpty: Boolean get() = courses.courses == 0 && courses.periods == 0 && events == 0 && parcels == 0 && tasks == 0
 }
 
 internal data class CampusEventWarning(
