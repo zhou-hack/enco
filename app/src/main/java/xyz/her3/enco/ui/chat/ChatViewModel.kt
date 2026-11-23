@@ -38,8 +38,9 @@ import xyz.her3.enco.llm.ModelConfig
 import xyz.her3.enco.llm.ModelSettingsStore
 import xyz.her3.enco.llm.chatEndpoint
 import xyz.her3.enco.ui.MainActivity
+import xyz.her3.enco.ui.campus.CampusCommandException
+import xyz.her3.enco.ui.campus.CampusCommandResult
 import xyz.her3.enco.ui.campus.CampusEditPreviewState
-import xyz.her3.enco.ui.campus.CampusPhotoResult
 import xyz.her3.enco.ui.campus.noticeResource
 import java.time.ZonedDateTime
 import java.util.UUID
@@ -171,7 +172,10 @@ internal class ChatViewModel(
         if (!state.value.generating) mutableState.update { it.copy(screenshot = null) }
     }
 
-    fun sendVoice(text: String): Boolean {
+    fun sendVoice(
+        text: String,
+        processEdit: suspend (String) -> CampusCommandResult,
+    ): Boolean {
         val current = state.value
         if (config == null || current.loading || current.generating || current.phoneTurn ||
             current.draft.isNotBlank() || current.screenshot != null || text.isBlank()
@@ -179,11 +183,14 @@ internal class ChatViewModel(
             return false
         }
         editDraft(text)
-        send()
+        send(processEdit = processEdit)
         return true
     }
 
-    fun send(processPhoto: (suspend (String, Bitmap) -> CampusPhotoResult)? = null) {
+    fun send(
+        processPhoto: (suspend (String, Bitmap) -> CampusCommandResult)? = null,
+        processEdit: suspend (String) -> CampusCommandResult,
+    ) {
         val model = config ?: return
         val current = state.value
         val text = current.draft.trim()
@@ -207,11 +214,24 @@ internal class ChatViewModel(
                         client.chat(
                             model,
                             history,
-                            tools = listOf(ChatTool.PHONE_CONTROL, ChatTool.CAMPUS_CARD),
+                            tools = listOf(ChatTool.PHONE_CONTROL, ChatTool.CAMPUS_CARD, ChatTool.EDIT_CAMPUS_BOARD),
                             onText = ::appendReply,
                         )
                     val call = response.toolCalls?.single()
                     if (call != null) {
+                        if (call.function.name == CampusCardTool.EDIT_NAME) {
+                            val edit = processEdit(text)
+                            val status =
+                                when (edit.preview) {
+                                    is CampusEditPreviewState.Saved -> "saved"
+                                    is CampusEditPreviewState.Ready -> "awaiting_delete_confirmation"
+                                    else -> if (edit.needsClarification) "needs_clarification" else "not_saved"
+                                }
+                            val result = ChatMessage("tool", buildJsonObject { put("status", status) }.toString(), toolCallId = call.id)
+                            conversation += listOf(prompt, response, result, ChatMessage("assistant", edit.text.ifBlank { status }))
+                            finishTurn(prompt, edit.text, edit = edit.preview)
+                            return@launch
+                        }
                         if (call.function.name == CampusCardTool.NAME) {
                             val card =
                                 CampusCardTool.parse(call.function.arguments)
@@ -234,7 +254,7 @@ internal class ChatViewModel(
                     throw error
                 } catch (error: Exception) {
                     Log.w("enco.chat", "聊天请求中断：${error.javaClass.simpleName}")
-                    recoverDraft(text, error.messageResource(R.string.chat_error))
+                    recoverDraft(text, if (error is CampusCommandException) error.notice else error.messageResource(R.string.chat_error))
                 } finally {
                     phoneApproval = null
                     mutableState.update { it.copy(generating = false, phoneTurn = false, phoneRequest = null, activeTaskId = null) }
@@ -270,7 +290,7 @@ internal class ChatViewModel(
     private fun sendPhoto(
         text: String,
         image: Bitmap,
-        processPhoto: suspend (String, Bitmap) -> CampusPhotoResult,
+        processPhoto: suspend (String, Bitmap) -> CampusCommandResult,
     ) {
         val app = getApplication<Application>()
         val label = app.getString(R.string.composer_photo_message, text.ifEmpty { app.getString(R.string.composer_photo_default_request) })
@@ -311,6 +331,19 @@ internal class ChatViewModel(
         updateEditPreview(current.chatId, message, ready.copy(saving = true, failed = false))
         viewModelScope.launch {
             updateEditPreview(current.chatId, message, save(ready))
+        }
+    }
+
+    fun undoEditPreview(
+        message: Int,
+        undo: suspend (CampusEditPreviewState.Saved) -> CampusEditPreviewState,
+    ) {
+        val current = state.value
+        val saved = current.editPreviews[message] as? CampusEditPreviewState.Saved ?: return
+        if (saved.undo == null || saved.undoing) return
+        updateEditPreview(current.chatId, message, saved.copy(undoing = true, undoNotice = null))
+        viewModelScope.launch {
+            updateEditPreview(current.chatId, message, undo(saved))
         }
     }
 
@@ -450,7 +483,7 @@ internal class ChatViewModel(
         reply: String,
         task: PhoneTaskStatus? = null,
         card: CampusCard? = null,
-        edit: CampusEditPreviewState.Ready? = null,
+        edit: CampusEditPreviewState? = null,
     ) {
         mutableState.update {
             val processes =

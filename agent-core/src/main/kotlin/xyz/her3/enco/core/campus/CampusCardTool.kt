@@ -7,6 +7,7 @@ import java.time.ZonedDateTime
 
 object CampusCardTool {
     const val NAME = "display_campus_card"
+    const val EDIT_NAME = "edit_campus_board"
 
     val parameters: JsonObject =
         CampusCardTool::class.java

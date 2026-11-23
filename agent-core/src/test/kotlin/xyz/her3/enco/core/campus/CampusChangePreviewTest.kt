@@ -14,7 +14,7 @@ class CampusChangePreviewTest {
     private val now = ZonedDateTime.parse("2026-11-23T10:00:00+08:00[Asia/Taipei]")
 
     @Test
-    fun `语音识别的一条日程和一项待办在同一次预览中等待确认`() =
+    fun `语音识别的一条日程和一项待办在同一批次`() =
         runBlocking {
             val model =
                 FakeLlmClient(
@@ -61,5 +61,31 @@ class CampusChangePreviewTest {
         assertNull(preview.change.applyTo(listOf(deleted.copy(title = "刚修改"))))
         assertNotNull(preview.change.applyTo(view))
         assertNull(CampusCardChange.Delete(deleted).previewCampusRecords(view, now.toLocalDate()))
+    }
+
+    @Test
+    fun `撤销一批新增和改期只恢复本次改动`() {
+        val old = CampusCard("schedule", "组会", date = "2026-11-25", time = "14:00")
+        val changed = old.copy(time = "15:00")
+        val added = CampusCard("task", "交报告", date = "2026-11-25", time = "20:00")
+        val other = CampusCard("other", "原有卡片")
+        val batch = CampusCardChange.Batch(listOf(CampusCardChange.Update(old, changed), CampusCardChange.Create(added)))
+        val saved = checkNotNull(batch.applyTo(listOf(old, other)))
+        val undo = checkNotNull(batch.undoFor(listOf(old, other), saved))
+        val editedOther = other.copy(title = "无关记录后来又调整了")
+        assertEquals(listOf(old, editedOther), undo.applyTo(listOf(changed, editedOther, added)))
+        assertNull(undo.applyTo(listOf(changed, other, added.copy(completed = true))))
+        assertNull(undo.applyTo(listOf(changed.copy(time = "16:00"), other, added)))
+    }
+
+    @Test
+    fun `撤销匹配保存后的实际卡片并可恢复删除`() {
+        val deleted = CampusCard("old", "旧课程")
+        val beforeSave = CampusCard("new", "新课程")
+        val actual = beforeSave.copy(detail = "写入时补齐的信息")
+        val batch = CampusCardChange.Batch(listOf(CampusCardChange.Delete(deleted), CampusCardChange.Create(beforeSave)))
+        val undo = checkNotNull(batch.undoFor(listOf(deleted), listOf(actual)))
+        assertEquals(listOf(deleted), undo.applyTo(listOf(actual)))
+        assertNull(undo.applyTo(listOf(beforeSave)))
     }
 }

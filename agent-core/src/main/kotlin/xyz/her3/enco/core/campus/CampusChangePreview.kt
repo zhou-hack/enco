@@ -10,6 +10,41 @@ data class CampusChangePreview(
     val removed: List<CampusCard>,
 )
 
+fun CampusCardChange.undoFor(
+    before: List<CampusCard>,
+    saved: List<CampusCard>,
+): CampusCardChange? {
+    val operations = if (this is CampusCardChange.Batch) changes else listOf(this)
+    val ids =
+        operations
+            .map {
+                when (it) {
+                    is CampusCardChange.Create -> it.card.id
+                    is CampusCardChange.Update -> it.before.id
+                    is CampusCardChange.Delete -> it.card.id
+                    is CampusCardChange.Batch -> error("批次内不允许嵌套批次")
+                }
+            }.distinct()
+    val old = before.associateBy(CampusCard::id)
+    val current = saved.associateBy(CampusCard::id)
+    val inverse =
+        ids.mapNotNull { id ->
+            val previous = old[id]
+            val written = current[id]
+            when {
+                previous == written -> null
+                previous == null -> CampusCardChange.Delete(checkNotNull(written))
+                written == null -> CampusCardChange.Create(previous)
+                else -> CampusCardChange.Update(written, previous)
+            }
+        }
+    return when (inverse.size) {
+        0 -> null
+        1 -> inverse.single()
+        else -> CampusCardChange.Batch(inverse)
+    }
+}
+
 fun CampusCardChange.removeDuplicateCreates(cards: List<CampusCard>): CampusCardChange? {
     val changes = if (this is CampusCardChange.Batch) changes else listOf(this)
     val creates = changes.filterIsInstance<CampusCardChange.Create>()

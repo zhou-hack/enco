@@ -334,12 +334,13 @@
     <string name="campus_card_created">已新增卡片</string>
     <string name="campus_card_updated">已修改卡片</string>
     <string name="campus_card_deleted">已删除卡片</string>
-    <string name="campus_card_restored">已恢复卡片</string>
     <string name="campus_batch_applied">已完成 %1$d 项卡片操作</string>
     <string name="campus_batch_cancelled">已取消卡片操作</string>
     <string name="campus_delete_confirmation">确认删除以下卡片</string>
     <string name="campus_confirm_delete">确认执行</string>
     <string name="campus_undo">撤销</string>
+    <string name="campus_changes_undone">已撤销看板改动</string>
+    <string name="campus_undo_changed">卡片之后已有改动，无法撤销这次保存。</string>
     <string name="campus_card_write_failed">保存卡片状态失败，请重试。</string>
     <string name="campus_chat_save">保存到看板</string>
     <string name="campus_chat_saved">已保存到看板</string>

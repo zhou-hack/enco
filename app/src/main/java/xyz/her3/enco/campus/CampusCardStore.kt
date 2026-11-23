@@ -22,6 +22,7 @@ import xyz.her3.enco.core.campus.migrateLegacyCourseCards
 import xyz.her3.enco.core.campus.newCourseCards
 import xyz.her3.enco.core.campus.removeDuplicateCreates
 import xyz.her3.enco.core.campus.storedCoursePeriods
+import xyz.her3.enco.core.campus.undoFor
 import xyz.her3.enco.core.campus.validatedCoursePeriods
 import xyz.her3.enco.core.campus.withCourseTimes
 import xyz.her3.enco.core.campus.withSchoolTwelfthPeriod
@@ -165,17 +166,21 @@ internal class CampusCardStore(
         change: CampusCardChange,
         scheduleIds: Set<String>,
         deduplicateCreates: Boolean = false,
-    ): List<CampusEventWarning>? {
-        val written = writeChange(change, expectedPeriods = null, deduplicateCreates = deduplicateCreates) ?: return null
-        return eventWarnings(written.filter { it.id in scheduleIds }, written)
+        expectedPeriods: List<CoursePeriod>? = null,
+    ): CampusSavedChange? {
+        val written = writeChange(change, expectedPeriods, deduplicateCreates) ?: return null
+        return CampusSavedChange(
+            eventWarnings(written.after.filter { it.id in scheduleIds }, written.after),
+            change.undoFor(written.before, written.after),
+        )
     }
 
     private suspend fun writeChange(
         change: CampusCardChange,
         expectedPeriods: List<CoursePeriod>?,
         deduplicateCreates: Boolean = false,
-    ): List<CampusCard>? {
-        var written: List<CampusCard>? = null
+    ): CampusWrite? {
+        var written: CampusWrite? = null
         store.edit { preferences ->
             val current = decodePeriods(preferences)
             if (expectedPeriods != null && expectedPeriods != current) return@edit
@@ -186,13 +191,23 @@ internal class CampusCardStore(
             if (next.any { it.content != savedById[it.id]?.content && !it.hasCourseRows(current) }) return@edit
             val retimed = next.map { it.withCourseTimes(current) }
             preferences[cardsKey] = encoJson.encodeToString(retimed)
-            written = retimed
+            written = CampusWrite(saved, retimed)
         }
         return written
     }
 
     private fun decodePeriods(preferences: Preferences): List<CoursePeriod> = storedCoursePeriods(decodeSavedPeriods(preferences))
+
+    private data class CampusWrite(
+        val before: List<CampusCard>,
+        val after: List<CampusCard>,
+    )
 }
+
+internal data class CampusSavedChange(
+    val warnings: List<CampusEventWarning>,
+    val undo: CampusCardChange?,
+)
 
 internal data class CourseImportResult(
     val courses: Int,

@@ -88,6 +88,7 @@ internal fun ChatScreen(
     onTogglePreviewItem: (Int, Int) -> Unit,
     onCancelEditPreview: (Int) -> Unit,
     onConfirmEditPreview: (Int) -> Unit,
+    onUndoEditPreview: (Int) -> Unit,
     onStop: () -> Unit,
     onModelSettings: () -> Unit,
     onPhoneControl: () -> Unit,
@@ -231,6 +232,7 @@ internal fun ChatScreen(
                                         canSave = board.canWrite && !busy,
                                         onCancel = { onCancelEditPreview(index) },
                                         onConfirm = { onConfirmEditPreview(index) },
+                                        onUndo = { onUndoEditPreview(index) },
                                     )
                                 }
                                 if (preview != null) {

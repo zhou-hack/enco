@@ -261,7 +261,11 @@ class MainActivity : ComponentActivity() {
                                         when (val scope = route.scope) {
                                             null -> {
                                                 openTab(EncoTab.CHAT)
-                                                if (route.action == VoiceAction.OPEN || chat.sendVoice(text)) return@transcript
+                                                if (route.action == VoiceAction.OPEN ||
+                                                    chat.sendVoice(text, campus::processChatEdit)
+                                                ) {
+                                                    return@transcript
+                                                }
                                                 chat.editDraft(
                                                     chat.state.value.draft
                                                         .appendTranscript(text),
@@ -294,7 +298,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                     when (source) {
                                         Page.CHAT -> {
-                                            if (ready && chat.sendVoice(text)) return@transcript
+                                            if (ready && chat.sendVoice(text, campus::processChatEdit)) return@transcript
                                             chat.editDraft(
                                                 chat.state.value.draft
                                                     .appendTranscript(text),
@@ -450,7 +454,7 @@ class MainActivity : ComponentActivity() {
                                 ChatScreen(
                                     state = state,
                                     onEditDraft = chat::editDraft,
-                                    onSend = { chat.send(campus::processPhoto) },
+                                    onSend = { chat.send(campus::processPhoto, campus::processChatEdit) },
                                     onChoosePhoto = pickChatPhoto,
                                     onRemoveScreenshot = chat::removeScreenshot,
                                     onNewChat = chat::newChat,
@@ -463,6 +467,7 @@ class MainActivity : ComponentActivity() {
                                     onTogglePreviewItem = chat::toggleCardPreview,
                                     onCancelEditPreview = chat::cancelEditPreview,
                                     onConfirmEditPreview = { message -> chat.confirmEditPreview(message, campus::saveChatEditPreview) },
+                                    onUndoEditPreview = { message -> chat.undoEditPreview(message, campus::undoSavedEdit) },
                                     onStop = chat::stop,
                                     onModelSettings = {
                                         chat.clearSettingsNotice()
@@ -577,7 +582,7 @@ class MainActivity : ComponentActivity() {
                                     onStartTask = {
                                         page = Page.CHAT
                                         chat.editDraft(it)
-                                        chat.send(campus::processPhoto)
+                                        chat.send(campus::processPhoto, campus::processChatEdit)
                                     },
                                     onStopTask = ::stopPhoneTask,
                                 )
@@ -588,7 +593,14 @@ class MainActivity : ComponentActivity() {
                 if (board.pendingDeletion.isNotEmpty()) {
                     CampusDeletionDialog(board.pendingDeletion, campus::resolveDeletion)
                 }
-                board.editPreview?.let { CampusEditPreview(it, campus::dismissEditPreview, campus::confirmEditPreview) }
+                board.editPreview?.let {
+                    CampusEditPreview(
+                        it,
+                        campus::dismissEditPreview,
+                        campus::confirmEditPreview,
+                        campus::undoEditPreview,
+                    )
+                }
                 if ((page == Page.CAMPUS || page == Page.COURSE) && board.pendingDeletion.isEmpty()) {
                     board.answer?.let { CampusQueryDialog(it, campus::dismissAnswer) }
                 }

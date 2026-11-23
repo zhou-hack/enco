@@ -33,6 +33,7 @@ internal fun CampusCapturePanel(
     onDismiss: () -> Unit,
     onConfirm: (() -> Unit)? = null,
     confirmLabel: Int = R.string.screenshot_schedule_confirm,
+    onUndo: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     PreviewPanel(
@@ -54,6 +55,7 @@ internal fun CampusCapturePanel(
                         onClick = onConfirm,
                     )
                 }
+                if (onUndo != null) PreviewAction(R.string.campus_undo, enabled = !saving, onClick = onUndo)
             }
         },
         content = content,
