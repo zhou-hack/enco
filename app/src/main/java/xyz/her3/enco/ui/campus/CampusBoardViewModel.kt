@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import xyz.her3.enco.R
 import xyz.her3.enco.campus.CampusCardStore
+import xyz.her3.enco.campus.CampusEventWarning
 import xyz.her3.enco.core.agent.VoiceAction
 import xyz.her3.enco.core.campus.CampusCard
 import xyz.her3.enco.core.campus.CampusCardChange
@@ -24,9 +25,11 @@ import xyz.her3.enco.core.campus.CampusCardDocument
 import xyz.her3.enco.core.campus.CampusCardEditor
 import xyz.her3.enco.core.campus.CampusCardQuery
 import xyz.her3.enco.core.campus.CampusCardScope
+import xyz.her3.enco.core.campus.CampusChangePreview
 import xyz.her3.enco.core.campus.CoursePeriod
 import xyz.her3.enco.core.campus.CoursePeriodRef
 import xyz.her3.enco.core.campus.moveCourse
+import xyz.her3.enco.core.campus.previewCampusRecords
 import xyz.her3.enco.llm.ChatClient
 import xyz.her3.enco.llm.ChatLlmClient
 import xyz.her3.enco.llm.ModelSettingsStore
@@ -43,8 +46,9 @@ internal data class CampusBoardState(
     val answer: String? = null,
     val canUndo: Boolean = false,
     val pendingDeletion: List<String> = emptyList(),
+    val voicePreview: CampusVoicePreviewState? = null,
 ) {
-    val canWrite: Boolean get() = !loading && !loadFailed && !busy && pendingDeletion.isEmpty()
+    val canWrite: Boolean get() = !loading && !loadFailed && !busy && pendingDeletion.isEmpty() && voicePreview == null
 }
 
 internal data class CampusDetailState(
@@ -91,7 +95,7 @@ internal class CampusBoardViewModel(
     ): Boolean =
         when (action) {
             VoiceAction.QUERY -> runCommand(text, scope, query = true)
-            VoiceAction.EDIT -> runCommand(text, scope, query = false)
+            VoiceAction.EDIT -> runCommand(text, scope, query = false, voiceInput = true)
             else -> false
         }
 
@@ -99,10 +103,52 @@ internal class CampusBoardViewModel(
         mutableState.update { it.copy(answer = null) }
     }
 
+    fun dismissVoicePreview() {
+        val preview = mutableState.value.voicePreview ?: return
+        if (preview is CampusVoicePreviewState.Ready) {
+            if (preview.saving) return
+            previousInstruction = null
+            mutableState.update { it.copy(voicePreview = null, question = null) }
+        } else {
+            mutableState.update { it.copy(voicePreview = null) }
+        }
+    }
+
+    fun confirmVoicePreview() {
+        val current = mutableState.value
+        val preview = current.voicePreview as? CampusVoicePreviewState.Ready ?: return
+        if (preview.saving || current.busy) return
+        val draft = preview.draft
+        mutableState.update { it.copy(voicePreview = preview.copy(saving = true, failed = false), busy = true) }
+        viewModelScope.launch {
+            try {
+                val scheduleIds = draft.schedules.map(CampusCard::id).toSet()
+                val warnings = store.applyWithEventWarnings(draft.change, scheduleIds)
+                if (warnings == null) {
+                    previousInstruction = null
+                    mutableState.update { it.copy(voicePreview = CampusVoicePreviewState.Changed, question = null) }
+                } else {
+                    publishAppliedChange(draft.change)
+                    mutableState.update {
+                        it.copy(voicePreview = CampusVoicePreviewState.Saved(draft.schedules.size, draft.tasks.size, warnings))
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "保存语音识别结果失败：${error.javaClass.simpleName}")
+                mutableState.update { it.copy(voicePreview = preview.copy(failed = true)) }
+            } finally {
+                mutableState.update { it.copy(busy = false) }
+            }
+        }
+    }
+
     private fun runCommand(
         text: String,
         scope: CampusCardScope,
         query: Boolean,
+        voiceInput: Boolean = false,
     ): Boolean {
         val instruction = text.trim()
         val current = mutableState.value
@@ -133,6 +179,7 @@ internal class CampusBoardViewModel(
                             current.question,
                             scope,
                             store.periods.first(),
+                            voiceInput,
                         )
                     }
                 when (decision) {
@@ -146,6 +193,11 @@ internal class CampusBoardViewModel(
                     }
 
                     is CampusCardChange -> {
+                        val preview = if (voiceInput) decision.previewCampusRecords(cards, now.toLocalDate()) else null
+                        if (preview != null) {
+                            mutableState.update { it.copy(voicePreview = CampusVoicePreviewState.Ready(preview)) }
+                            return@launch
+                        }
                         val deletions = decision.deletions()
                         if (deletions.isEmpty()) {
                             applyChange(decision)
@@ -365,6 +417,10 @@ internal class CampusBoardViewModel(
             showNotice(R.string.campus_card_changed)
             return
         }
+        publishAppliedChange(change)
+    }
+
+    private fun publishAppliedChange(change: CampusCardChange) {
         previousInstruction = null
         val notice =
             when (change) {
@@ -398,4 +454,20 @@ internal class CampusBoardViewModel(
     private companion object {
         const val TAG = "enco.campus"
     }
+}
+
+internal sealed interface CampusVoicePreviewState {
+    data class Ready(
+        val draft: CampusChangePreview,
+        val saving: Boolean = false,
+        val failed: Boolean = false,
+    ) : CampusVoicePreviewState
+
+    data class Saved(
+        val schedules: Int,
+        val tasks: Int,
+        val warnings: List<CampusEventWarning>,
+    ) : CampusVoicePreviewState
+
+    data object Changed : CampusVoicePreviewState
 }

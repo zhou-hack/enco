@@ -293,6 +293,10 @@
     <string name="voice_needs_review">AI 未能确认语音内容，原文已保留在输入框。</string>
     <string name="voice_send_deferred">暂时无法自动发送，语音文字已保留在输入框。</string>
     <string name="campus_query_result">查询结果</string>
+    <string name="campus_voice_preview_title">语音识别</string>
+    <string name="campus_voice_preview_confirm">确认保存</string>
+    <string name="campus_voice_preview_other">其他变更</string>
+    <string name="campus_voice_preview_saved">已保存 %1$d 项日程、%2$d 项待办</string>
     <string name="campus_close_input">收起输入</string>
     <string name="campus_input_hint">告诉 AI 怎么调整卡片</string>
     <string name="campus_reply_hint">回答这个问题</string>

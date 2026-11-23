@@ -76,6 +76,7 @@ import xyz.her3.enco.ui.campus.CampusBoardViewModel
 import xyz.her3.enco.ui.campus.CampusCardDetailScreen
 import xyz.her3.enco.ui.campus.CampusDeletionDialog
 import xyz.her3.enco.ui.campus.CampusQueryDialog
+import xyz.her3.enco.ui.campus.CampusVoicePreview
 import xyz.her3.enco.ui.campus.CourseScheduleScreen
 import xyz.her3.enco.ui.campus.CourseScheduleViewModel
 import xyz.her3.enco.ui.chat.ChatScreen
@@ -553,11 +554,12 @@ class MainActivity : ComponentActivity() {
                 if (board.pendingDeletion.isNotEmpty()) {
                     CampusDeletionDialog(board.pendingDeletion, campus::resolveDeletion)
                 }
+                board.voicePreview?.let { CampusVoicePreview(it, campus::dismissVoicePreview, campus::confirmVoicePreview) }
                 if ((page == Page.CAMPUS || page == Page.COURSE) && board.pendingDeletion.isEmpty()) {
                     board.answer?.let { CampusQueryDialog(it, campus::dismissAnswer) }
                 }
                 val request = state.phoneRequest
-                if (request != null && board.pendingDeletion.isEmpty() &&
+                if (request != null && board.pendingDeletion.isEmpty() && board.voicePreview == null &&
                     waitingForShizuku == null && waitingForAppListPermission == null && !state.generating
                 ) {
                     if (task.running) {
@@ -582,7 +584,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 val failedLaunch = task.taskId
-                if (activityResumed && request == null && board.pendingDeletion.isEmpty() &&
+                if (activityResumed && request == null && board.pendingDeletion.isEmpty() && board.voicePreview == null &&
                     task.message == R.string.phone_task_app_launch_failed && failedLaunch != null && failedLaunch != dismissedLaunchHelp
                 ) {
                     PhoneTaskLaunchHelpDialog { dismissedLaunchHelp = failedLaunch }

@@ -24,6 +24,7 @@ class CampusCardEditor(
         previousQuestion: String? = null,
         scope: CampusCardScope = CampusCardScope.BOARD,
         periods: List<CoursePeriod> = defaultCoursePeriods,
+        voiceInput: Boolean = false,
     ): CampusCardDecision? {
         val eligible = scope.select(cards, now.toLocalDate())
         val input =
@@ -43,6 +44,7 @@ class CampusCardEditor(
                 previousInstruction?.let { put("previous_instruction", it) }
                 previousQuestion?.let { put("previous_question", it) }
                 if (scope != CampusCardScope.BOARD) put("scope", scope.name.lowercase())
+                if (voiceInput) put("voice_input", true)
                 if (scope == CampusCardScope.BOARD || scope == CampusCardScope.COURSE) {
                     put("course_periods", encoJson.encodeToJsonElement(periods))
                 }

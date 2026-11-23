@@ -142,18 +142,12 @@ internal class CampusCardStore(
                 }
             val next = existing + added + other
             val events = other.filter { it.content is CampusCardContent.CalendarEvent }
-            val warnings =
-                events.mapNotNull { card ->
-                    val conflicts = campusScheduleConflicts(card, next)
-                    val event = card.content as CampusCardContent.CalendarEvent
-                    if (conflicts.isEmpty() && event.endTime != null) null else ScreenshotEventWarning(card, conflicts)
-                }
             result =
                 ScreenshotImportResult(
                     CourseImportResult(added.size, effective.size - current.size),
                     events.size,
                     other.count { it.content is CampusCardContent.Parcel },
-                    warnings,
+                    eventWarnings(events, next),
                 )
             if (effective != current) preferences[periodsKey] = encoJson.encodeToString(effective)
             if (added.isNotEmpty() || other.isNotEmpty()) preferences[cardsKey] = encoJson.encodeToString(next)
@@ -165,6 +159,14 @@ internal class CampusCardStore(
         change: CampusCardChange,
         expectedPeriods: List<CoursePeriod>? = null,
     ): Boolean = writeChange(change, expectedPeriods) != null
+
+    suspend fun applyWithEventWarnings(
+        change: CampusCardChange,
+        scheduleIds: Set<String>,
+    ): List<CampusEventWarning>? {
+        val written = writeChange(change, expectedPeriods = null) ?: return null
+        return eventWarnings(written.filter { it.id in scheduleIds }, written)
+    }
 
     private suspend fun writeChange(
         change: CampusCardChange,
@@ -197,12 +199,22 @@ internal data class ScreenshotImportResult(
     val courses: CourseImportResult,
     val events: Int,
     val parcels: Int,
-    val warnings: List<ScreenshotEventWarning>,
+    val warnings: List<CampusEventWarning>,
 ) {
     val isEmpty: Boolean get() = courses.courses == 0 && courses.periods == 0 && events == 0 && parcels == 0
 }
 
-internal data class ScreenshotEventWarning(
+internal data class CampusEventWarning(
     val card: CampusCard,
     val conflicts: List<CampusScheduleConflict>,
 )
+
+private fun eventWarnings(
+    schedules: List<CampusCard>,
+    allCards: List<CampusCard>,
+): List<CampusEventWarning> =
+    schedules.mapNotNull { card ->
+        val event = card.content as? CampusCardContent.CalendarEvent ?: return@mapNotNull null
+        val conflicts = campusScheduleConflicts(card, allCards)
+        if (conflicts.isEmpty() && event.endTime != null) null else CampusEventWarning(card, conflicts)
+    }
