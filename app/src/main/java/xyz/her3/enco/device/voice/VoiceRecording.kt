@@ -11,36 +11,50 @@ import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-private const val SAMPLE_RATE = 16_000
+internal const val VOICE_SAMPLE_RATE = 16_000
 private const val SAMPLE_BYTES = 2
-private const val MIN_SAMPLES = SAMPLE_RATE / 4
-private const val MAX_SAMPLES = SAMPLE_RATE * 30
+private const val MIN_SAMPLES = VOICE_SAMPLE_RATE / 4
+private const val MAX_SAMPLES = VOICE_SAMPLE_RATE * 30
 private const val HEADER_BYTES = 44
 
+internal class VoiceRecording(
+    val samples: ShortArray,
+) {
+    fun toWav(): ByteArray {
+        val dataBytes = samples.size * SAMPLE_BYTES
+        val wav = ByteBuffer.allocate(HEADER_BYTES + dataBytes).order(ByteOrder.LITTLE_ENDIAN)
+        wav.put("RIFF".encodeToByteArray()).putInt(36 + dataBytes)
+        wav.put("WAVEfmt ".encodeToByteArray()).putInt(16)
+        wav.putShort(1).putShort(1)
+        wav.putInt(VOICE_SAMPLE_RATE).putInt(VOICE_SAMPLE_RATE * SAMPLE_BYTES)
+        wav.putShort(SAMPLE_BYTES.toShort()).putShort((SAMPLE_BYTES * 8).toShort())
+        wav.put("data".encodeToByteArray()).putInt(dataBytes)
+        wav.asShortBuffer().put(samples)
+        return wav.array()
+    }
+}
+
 @SuppressLint("MissingPermission")
-internal suspend fun recordVoiceWav(released: Deferred<Unit>): ByteArray? =
+internal suspend fun recordVoice(released: Deferred<Unit>): VoiceRecording? =
     withContext(Dispatchers.IO) {
         if (released.isCompleted) return@withContext null
         val channels = AudioFormat.CHANNEL_IN_MONO
         val encoding = AudioFormat.ENCODING_PCM_16BIT
-        val minimumBuffer = AudioRecord.getMinBufferSize(SAMPLE_RATE, channels, encoding)
+        val minimumBuffer = AudioRecord.getMinBufferSize(VOICE_SAMPLE_RATE, channels, encoding)
         check(minimumBuffer > 0)
-        val audio = AudioRecord(MediaRecorder.AudioSource.MIC, SAMPLE_RATE, channels, encoding, minimumBuffer)
-        val wav = ByteBuffer.allocate(HEADER_BYTES + MAX_SAMPLES * SAMPLE_BYTES).order(ByteOrder.LITTLE_ENDIAN)
-        wav.position(HEADER_BYTES)
-        val chunk = ShortArray(SAMPLE_RATE / 50)
-        var samples = 0
+        val audio = AudioRecord(MediaRecorder.AudioSource.MIC, VOICE_SAMPLE_RATE, channels, encoding, minimumBuffer)
+        val samples = ShortArray(MAX_SAMPLES)
+        var recorded = 0
         try {
             check(audio.state == AudioRecord.STATE_INITIALIZED)
             if (released.isCompleted) return@withContext null
             audio.startRecording()
             check(audio.recordingState == AudioRecord.RECORDSTATE_RECORDING)
-            while (!released.isCompleted && samples < MAX_SAMPLES) {
+            while (!released.isCompleted && recorded < MAX_SAMPLES) {
                 ensureActive()
-                val count = audio.read(chunk, 0, minOf(chunk.size, MAX_SAMPLES - samples))
+                val count = audio.read(samples, recorded, minOf(VOICE_SAMPLE_RATE / 50, MAX_SAMPLES - recorded))
                 check(count > 0)
-                repeat(count) { wav.putShort(chunk[it]) }
-                samples += count
+                recorded += count
             }
         } finally {
             try {
@@ -49,14 +63,5 @@ internal suspend fun recordVoiceWav(released: Deferred<Unit>): ByteArray? =
                 audio.release()
             }
         }
-        if (samples < MIN_SAMPLES) return@withContext null
-        val dataBytes = samples * SAMPLE_BYTES
-        wav.rewind()
-        wav.put("RIFF".encodeToByteArray()).putInt(36 + dataBytes)
-        wav.put("WAVEfmt ".encodeToByteArray()).putInt(16)
-        wav.putShort(1).putShort(1)
-        wav.putInt(SAMPLE_RATE).putInt(SAMPLE_RATE * SAMPLE_BYTES)
-        wav.putShort(SAMPLE_BYTES.toShort()).putShort((SAMPLE_BYTES * 8).toShort())
-        wav.put("data".encodeToByteArray()).putInt(dataBytes)
-        wav.array().copyOf(HEADER_BYTES + dataBytes)
+        if (recorded < MIN_SAMPLES) null else VoiceRecording(samples.copyOf(recorded))
     }

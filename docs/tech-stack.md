@@ -103,6 +103,7 @@ AGP 9 起默认开启内置 Kotlin，AI 很容易按旧教程写错，务必注�
 | `org.bouncycastle:bcpkix-jdk15to18` | 1.84 | 为本机 ADB 身份生成自签名证书 | Bouncy Castle 许可证 |
 | `org.lsposed.hiddenapibypass:hiddenapibypass` | 6.2 | **只在助手进程里**解除隐藏 API 限制（`UiAutomation` 连接、虚拟屏创建等） | Apache-2.0 |
 | `org.jetbrains.kotlinx:kotlinx-coroutines-android` | 1.11.0 | Shizuku 状态回调与 Binder 调用的线程切换 | Apache-2.0 |
+| sherpa-onnx Android AAR（官方 GitHub Release） | 2.0.1 | 本机 SenseVoiceSmall INT8 普通话转写，CPU 推理 | Apache-2.0，内含 ONNX Runtime（MIT） |
 
 ### 3.4 `app` 的数据与网络
 
@@ -134,7 +135,7 @@ AGP 9 起默认开启内置 Kotlin，AI 很容易按旧教程写错，务必注�
 | 能力 | 用什么 | 说明 |
 |---|---|---|
 | API Key 加密 | Android Keystore + `javax.crypto`（AES-GCM） | 不用已被弃用的 `androidx.security:security-crypto` |
-| 语音识别 | `android.speech.SpeechRecognizer` | 手机没有系统识别服务时，退回模型服务商的 `/audio/transcriptions` |
+| 语音识别 | sherpa-onnx + SenseVoiceSmall INT8 | 在语音设置主动下载权重后进行本机识别，可选择 OpenAI 兼容的 `/audio/transcriptions` 云端转写 |
 | 语音播报 | `android.speech.tts.TextToSpeech` | |
 | 主屏控制（无障碍） | `AccessibilityService`、节点动作、`dispatchGesture`、`takeScreenshot` | 通用主屏任务默认后端 |
 | 截图（Shizuku） | `UiAutomation.takeScreenshot`；虚拟屏用 `ImageReader` | 原 Shizuku 模式和虚拟屏 |

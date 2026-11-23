@@ -6,22 +6,27 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import xyz.her3.enco.R
 import xyz.her3.enco.core.agent.VoiceRoute
 import xyz.her3.enco.core.agent.VoiceTranscriptCalibrator
-import xyz.her3.enco.device.voice.recordVoiceWav
+import xyz.her3.enco.device.voice.SenseVoiceModel
+import xyz.her3.enco.device.voice.recordVoice
+import xyz.her3.enco.device.voice.transcribeLocally
 import xyz.her3.enco.llm.ChatClient
 import xyz.her3.enco.llm.ChatLlmClient
 import xyz.her3.enco.llm.ModelSettingsStore
 import xyz.her3.enco.llm.TranscriptionClient
 import xyz.her3.enco.llm.TranscriptionException
 import xyz.her3.enco.llm.TranscriptionFailure
+import xyz.her3.enco.llm.TranscriptionMode
 
 internal enum class VoiceInputPhase {
     IDLE,
@@ -55,21 +60,38 @@ internal class VoiceInputViewModel(
             viewModelScope.launch {
                 var failure = R.string.model_load_error
                 try {
-                    val config = store.loadTranscription()
-                    if (config == null) {
+                    val mode = store.loadTranscriptionMode()
+                    val config = if (mode == TranscriptionMode.CLOUD) store.loadTranscription() else null
+                    val directory =
+                        if (mode == TranscriptionMode.LOCAL) {
+                            withContext(Dispatchers.IO) { SenseVoiceModel.installedDirectory(getApplication<Application>()) }
+                        } else {
+                            null
+                        }
+                    if (mode == TranscriptionMode.LOCAL && directory == null) {
+                        onNotice(R.string.voice_local_model_required)
+                        return@launch
+                    }
+                    if (mode == TranscriptionMode.CLOUD && config == null) {
                         onNotice(R.string.voice_missing_settings)
                         return@launch
                     }
                     failure = R.string.voice_record_failed
-                    val wav = recordVoiceWav(finishRecording)
+                    val recording = recordVoice(finishRecording)
                     finishRecording.await()
-                    if (wav == null) {
+                    if (recording == null) {
                         onNotice(R.string.voice_too_short)
                         return@launch
                     }
                     mutablePhase.value = VoiceInputPhase.TRANSCRIBING
-                    failure = R.string.voice_service_failed
-                    val transcript = client.value.transcribe(config, wav)
+                    val transcript =
+                        if (directory != null) {
+                            failure = R.string.voice_local_recognition_failed
+                            transcribeLocally(directory, recording)
+                        } else {
+                            failure = R.string.voice_service_failed
+                            client.value.transcribe(checkNotNull(config), recording.toWav())
+                        }
                     if (transcript.isBlank()) {
                         onNotice(R.string.voice_empty)
                         return@launch
@@ -96,7 +118,11 @@ internal class VoiceInputViewModel(
                             TranscriptionFailure.SERVICE -> R.string.voice_service_failed
                         },
                     )
-                } catch (_: Exception) {
+                } catch (error: LinkageError) {
+                    Log.w("enco.voice", "本机语音引擎无法加载：${error.javaClass.simpleName}")
+                    onNotice(R.string.voice_local_runtime_failed)
+                } catch (error: Exception) {
+                    Log.w("enco.voice", "录音或转写失败：${error.javaClass.simpleName}")
                     onNotice(failure)
                 } finally {
                     released = null

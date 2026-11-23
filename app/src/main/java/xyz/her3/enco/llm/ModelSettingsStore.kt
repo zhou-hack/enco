@@ -20,6 +20,8 @@ import javax.crypto.spec.GCMParameterSpec
 private val Context.modelSettings by preferencesDataStore("model_settings")
 private val Context.transcriptionSettings by preferencesDataStore("transcription_settings")
 
+internal enum class TranscriptionMode { LOCAL, CLOUD }
+
 internal class TranscriptionConfig(
     val endpoint: HttpUrl,
     val model: String,
@@ -62,6 +64,28 @@ internal class ModelSettingsStore(
             TranscriptionConfig(endpoint, model, values[SECRET]?.let { decrypt(it, VOICE_KEY_ALIAS) }.orEmpty())
         }
 
+    suspend fun loadTranscriptionMode(): TranscriptionMode {
+        val values = voiceStore.data.first()
+        return when (values[TRANSCRIPTION_MODE]) {
+            TranscriptionMode.LOCAL.name -> {
+                TranscriptionMode.LOCAL
+            }
+
+            TranscriptionMode.CLOUD.name -> {
+                TranscriptionMode.CLOUD
+            }
+
+            else -> {
+                val hasCloudConfig = values[ENDPOINT]?.let(::transcriptionEndpoint) != null && !values[MODEL].isNullOrBlank()
+                if (hasCloudConfig) TranscriptionMode.CLOUD else TranscriptionMode.LOCAL
+            }
+        }
+    }
+
+    suspend fun useLocalTranscription() {
+        voiceStore.edit { it[TRANSCRIPTION_MODE] = TranscriptionMode.LOCAL.name }
+    }
+
     suspend fun saveTranscription(
         endpoint: HttpUrl,
         model: String,
@@ -75,6 +99,7 @@ internal class ModelSettingsStore(
             }
             values[ENDPOINT] = endpoint.toString()
             values[MODEL] = model
+            values[TRANSCRIPTION_MODE] = TranscriptionMode.CLOUD.name
         }
     }
 
@@ -122,6 +147,7 @@ internal class ModelSettingsStore(
         val ENDPOINT = stringPreferencesKey("endpoint")
         val MODEL = stringPreferencesKey("model")
         val SECRET = stringPreferencesKey("secret")
+        val TRANSCRIPTION_MODE = stringPreferencesKey("transcription_mode")
         const val KEY_ALIAS = "enco.model_key"
         const val VOICE_KEY_ALIAS = "enco.transcription_key"
         const val TRANSFORMATION = "AES/GCM/NoPadding"

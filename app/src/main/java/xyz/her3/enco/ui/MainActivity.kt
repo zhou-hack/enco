@@ -461,6 +461,8 @@ class MainActivity : ComponentActivity() {
                                 TranscriptionSettingsScreen(
                                     state = voiceState,
                                     onBack = back,
+                                    onUseLocal = transcription::useLocal,
+                                    onCancelDownload = transcription::cancelDownload,
                                     onSave = { endpoint, model, key ->
                                         transcription.save(endpoint, model, key) {
                                             if (page == Page.TRANSCRIPTION) page = Page.SETTINGS

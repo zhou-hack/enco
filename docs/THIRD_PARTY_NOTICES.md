@@ -11,11 +11,16 @@
 | [LibADB Android BC 3.2.0](https://github.com/osservatorionessuno/libadb-android-bc/tree/3.2.0) | 本机 ADB 配对及流连接 | Apache-2.0 选项，部分文件 BSD-3-Clause。见该版本的 `COPYING` 和 `LICENSES` |
 | [Bouncy Castle Java 1.84](https://www.bouncycastle.org/licence.html) | 无线调试依赖的 TLS、加密算法和自签名证书 | Bouncy Castle 许可证 |
 | [AndroidHiddenApiBypass](https://github.com/LSPosed/AndroidHiddenApiBypass) | 助手进程初始化隐藏 API 访问 | Apache-2.0 |
+| [sherpa-onnx Android AAR 2.0.1](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.1) | 本机音频转写，包含 ONNX Runtime | [Apache-2.0](https://github.com/k2-fsa/sherpa-onnx/blob/v2.0.1/LICENSE)，ONNX Runtime 为 [MIT](https://github.com/microsoft/onnxruntime/blob/main/LICENSE) |
 | [OkHttp 与 OkHttp SSE](https://github.com/square/okhttp) | 连接用户配置的模型服务，接收流式回复 | Apache-2.0 |
 | [HtmlCleaner](https://htmlcleaner.sourceforge.net/license.php) | 从分享的网页和 HTML 提取正文 | BSD-3-Clause |
 | [PdfBox-Android](https://github.com/TomRoush/PdfBox-Android) | 提取分享 PDF 的文字 | Apache-2.0 |
 | [kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization) | 模型请求与响应的 JSON | Apache-2.0 |
 | [AndroidX DataStore 与 Lifecycle](https://github.com/androidx/androidx) | 模型设置和聊天界面状态 | Apache-2.0 |
+
+## 可选下载模型
+
+- [SenseVoiceSmall](https://huggingface.co/FunAudioLLM/SenseVoiceSmall) 由 FunAudioLLM / FunASR 开发，用于本机中文转写。App 使用 [sherpa-onnx 的 2024-07-17 INT8 导出](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tree/2365baeacb507f821a0c8120fcee3d484dba7a07)，优先从 [ModelScope 镜像](https://modelscope.cn/models/WEAAEW/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17) 下载，并按官方导出校验 SHA-256。权重沿用 [FunASR Model Open Source License Agreement](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE)。用户在语音设置主动下载，权重不随 APK 分发。
 
 ## 构建与测试
 

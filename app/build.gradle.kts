@@ -55,6 +55,12 @@ dependencies {
     implementation(libs.hiddenapibypass)
     implementation(libs.wireless.adb)
     implementation(libs.wireless.adb.certificate)
+    implementation(libs.sherpa.onnx) {
+        artifact {
+            type = "aar"
+            extension = "aar"
+        }
+    }
 
     testImplementation(libs.junit)
     testImplementation(libs.mockwebserver)
