@@ -312,7 +312,7 @@ class ChatClientTest {
         assertNull(chatEndpoint("https://secret@example.org/v1"))
         assertNull(chatEndpoint("https://example.org/v1?key=secret"))
         assertNull(chatEndpoint("http://example.org/v1"))
-        assertEquals("/v1/chat/completions", chatEndpoint("http://localhost:1234/v1/")?.encodedPath)
+        assertEquals("/v1/responses", chatEndpoint("http://localhost:1234/v1/")?.encodedPath)
     }
 
     private fun client(server: MockWebServer) =

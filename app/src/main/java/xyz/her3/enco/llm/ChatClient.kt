@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -33,6 +34,7 @@ import okhttp3.sse.EventSources
 import xyz.her3.enco.core.agent.PhoneTaskTool
 import xyz.her3.enco.core.api.LlmMessage
 import xyz.her3.enco.core.api.LlmPart
+import xyz.her3.enco.core.api.LlmRole
 import xyz.her3.enco.core.campus.CampusCardTool
 import xyz.her3.enco.core.protocol.encoJson
 import java.io.IOException
@@ -44,7 +46,9 @@ internal class ModelConfig(
     val endpoint: HttpUrl,
     val model: String,
     val apiKey: String,
-)
+) {
+    val usesResponses: Boolean get() = endpoint.encodedPath.endsWith("/responses")
+}
 
 @Serializable
 internal data class ChatMessage(
@@ -53,6 +57,7 @@ internal data class ChatMessage(
     @SerialName("tool_calls") val toolCalls: List<ChatToolCall>? = null,
     @SerialName("tool_call_id") val toolCallId: String? = null,
     @SerialName("reasoning_content") val reasoning: String? = null,
+    @Transient val responseItems: List<JsonObject>? = null,
 )
 
 @Serializable
@@ -128,6 +133,7 @@ internal enum class ChatFailure {
     TIMEOUT,
     INVALID_RESPONSE,
     EMPTY_RESPONSE,
+    INCOMPLETE_RESPONSE,
 }
 
 internal class ChatException(
@@ -135,20 +141,46 @@ internal class ChatException(
     val status: Int? = null,
 ) : IOException(reason.name)
 
-internal fun chatEndpoint(input: String): HttpUrl? {
+internal data class ModelStreamPacket<T>(
+    val value: T? = null,
+    val hasOutput: Boolean = false,
+    val progress: Boolean = hasOutput,
+    val complete: Boolean = false,
+)
+
+internal fun chatEndpoint(
+    input: String,
+    migrateLegacy: Boolean = false,
+): HttpUrl? {
     val url = compatibleApiUrl(input) ?: return null
     val path = url.encodedPath.trimEnd('/')
-    return url
-        .newBuilder()
-        .encodedPath(
-            if (path.endsWith("/chat/completions")) path else "$path/chat/completions",
-        ).build()
+    val endpoint =
+        when {
+            path.endsWith("/audio/transcriptions") -> return null
+            path.endsWith("/chat/completions") -> if (migrateLegacy) path.removeSuffix("/chat/completions") + "/responses" else path
+            path.endsWith("/responses") -> path
+            else -> "${path.ifEmpty { "/v1" }}/responses"
+        }
+    return url.newBuilder().encodedPath(endpoint).build()
+}
+
+internal fun HttpUrl.modelApiBase(): HttpUrl {
+    val path =
+        if (encodedPath.endsWith(
+                "/responses",
+            )
+        ) {
+            encodedPath.removeSuffix("/responses")
+        } else {
+            encodedPath.removeSuffix("/chat/completions")
+        }
+    return newBuilder().encodedPath(path.ifEmpty { "/" }).build()
 }
 
 internal fun transcriptionEndpoint(input: String): HttpUrl? {
     val url = compatibleApiUrl(input) ?: return null
     val path = url.encodedPath.trimEnd('/')
-    if (path.endsWith("/chat/completions")) return null
+    if (path.endsWith("/chat/completions") || path.endsWith("/responses")) return null
     if (path.endsWith("/audio/transcriptions")) return url.newBuilder().encodedPath(path).build()
     return url.newBuilder().encodedPath("${path.ifEmpty { "/v1" }}/audio/transcriptions").build()
 }
@@ -179,11 +211,19 @@ internal class ChatClient(
         config: ModelConfig,
         messages: List<ChatMessage>,
     ): Flow<String> =
-        streamRequest(
+        if (config.usesResponses) {
+            streamResponsesText(config, ResponsesProtocol.input(messages))
+        } else {
+            streamChatCompletionsText(config, messages.map { RequestMessage(it.role, JsonPrimitive(it.content)) })
+        }
+
+    private fun streamChatCompletionsText(
+        config: ModelConfig,
+        messages: List<RequestMessage>,
+    ): Flow<String> =
+        streamChatCompletions(
             config,
-            messages.map {
-                RequestMessage(it.role, JsonPrimitive(it.content))
-            },
+            messages,
         ).mapNotNull { it.delta?.content?.takeIf(String::isNotEmpty) }
 
     suspend fun chat(
@@ -199,12 +239,15 @@ internal class ChatClient(
         tools: List<ChatTool>,
         onText: (String) -> Unit,
     ): ChatMessage {
+        if (config.usesResponses) {
+            return responsesChat(config, ResponsesProtocol.input(messages), tools, retainReasoning = true) { onText(it) }
+        }
         val content = StringBuilder()
         val reasoning = StringBuilder()
         val arguments = StringBuilder()
         var call: ToolDelta? = null
         var finishReason: String? = null
-        streamRequest(
+        streamChatCompletions(
             config,
             messages.map {
                 RequestMessage(it.role, it.content?.let(::JsonPrimitive) ?: JsonNull, it.toolCalls, it.toolCallId, it.reasoning)
@@ -258,8 +301,9 @@ internal class ChatClient(
     fun streamLlm(
         config: ModelConfig,
         messages: List<LlmMessage>,
-    ): Flow<String> =
-        streamRequest(
+    ): Flow<String> {
+        if (config.usesResponses) return streamResponsesText(config, ResponsesProtocol.llmInput(messages))
+        return streamChatCompletionsText(
             config,
             messages.map { message ->
                 val content =
@@ -289,7 +333,8 @@ internal class ChatClient(
                         }
                 RequestMessage(message.role.name.lowercase(), content)
             },
-        ).mapNotNull { it.delta?.content?.takeIf(String::isNotEmpty) }
+        )
+    }
 
     fun streamImage(
         config: ModelConfig,
@@ -297,36 +342,89 @@ internal class ChatClient(
         prompt: String,
         imageUrl: String,
     ): Flow<String> =
-        streamRequest(
+        streamLlm(
             config,
             listOf(
-                RequestMessage("system", JsonPrimitive(system)),
-                RequestMessage(
-                    "user",
-                    buildJsonArray {
-                        add(
-                            buildJsonObject {
-                                put("type", "text")
-                                put("text", prompt)
-                            },
-                        )
-                        add(
-                            buildJsonObject {
-                                put("type", "image_url")
-                                put("image_url", buildJsonObject { put("url", imageUrl) })
-                            },
-                        )
-                    },
-                ),
+                LlmMessage(LlmRole.SYSTEM, system),
+                LlmMessage(LlmRole.USER, listOf(LlmPart.Text(prompt), LlmPart.Image(imageUrl))),
             ),
-        ).mapNotNull { it.delta?.content?.takeIf(String::isNotEmpty) }
+        )
 
-    private fun streamRequest(
+    private fun streamResponsesText(
+        config: ModelConfig,
+        input: List<JsonObject>,
+    ): Flow<String> =
+        flow {
+            responsesChat(config, input, emptyList(), retainReasoning = false) { emit(it) }
+        }
+
+    private suspend fun responsesChat(
+        config: ModelConfig,
+        input: List<JsonObject>,
+        tools: List<ChatTool>,
+        retainReasoning: Boolean,
+        onText: suspend (String) -> Unit,
+    ): ChatMessage {
+        val streamed = StringBuilder()
+        var result: ChatMessage? = null
+        val payload = ResponsesProtocol.request(config.model, input, tools, retainReasoning)
+        streamRequest(config, payload, requiresCompletion = true, ResponsesProtocol::decode).collect { event ->
+            when (event) {
+                is ResponsesEvent.Text -> {
+                    streamed.append(event.delta)
+                    onText(event.delta)
+                }
+
+                is ResponsesEvent.Completed -> {
+                    val completed = ResponsesProtocol.completedMessage(event.output, tools)
+                    val content = completed.content.orEmpty()
+                    if (!content.startsWith(streamed)) throw ChatException(ChatFailure.INVALID_RESPONSE)
+                    if (content.length > streamed.length) onText(content.substring(streamed.length))
+                    result = completed
+                }
+            }
+        }
+        return result ?: throw ChatException(ChatFailure.INCOMPLETE_RESPONSE)
+    }
+
+    private fun streamChatCompletions(
         config: ModelConfig,
         messages: List<RequestMessage>,
         tools: List<ChatTool>? = null,
     ): Flow<Choice> {
         val payload = encoJson.encodeToString(ChatRequest(config.model, messages, stream = true, tools = tools))
+        val conversation = tools != null || messages.any { it.toolCallId != null }
+        return streamRequest(config, payload, requiresCompletion = false) { data -> decodeChatCompletion(data, conversation) }
+    }
+
+    private fun decodeChatCompletion(
+        data: String,
+        conversation: Boolean,
+    ): ModelStreamPacket<Choice> {
+        val chunk =
+            try {
+                encoJson.decodeFromString<ChatChunk>(data)
+            } catch (_: SerializationException) {
+                throw ChatException(ChatFailure.INVALID_RESPONSE)
+            }
+        if (chunk.error != null || chunk.choices == null) throw ChatException(ChatFailure.INVALID_RESPONSE)
+        val choice = chunk.choices.firstOrNull { it.index == 0 } ?: return ModelStreamPacket()
+        val delta = choice.delta
+        val hasText = !delta?.content.isNullOrEmpty()
+        val hasOutput = hasText || (conversation && !delta?.toolCalls.isNullOrEmpty())
+        return ModelStreamPacket(
+            value = choice.takeIf { conversation || hasText },
+            hasOutput = hasOutput,
+            progress = hasOutput || (conversation && !delta?.reasoning.isNullOrEmpty()),
+        )
+    }
+
+    private fun <T> streamRequest(
+        config: ModelConfig,
+        payload: String,
+        requiresCompletion: Boolean,
+        decode: (String) -> ModelStreamPacket<T>,
+    ): Flow<T> {
         val request =
             Request
                 .Builder()
@@ -338,13 +436,13 @@ internal class ChatClient(
 
         return flow {
             var receivedOutput = false
-            readEvents(request, tools != null || messages.any { it.toolCallId != null })
+            readEvents(request, requiresCompletion, decode)
                 .onEach { receivedOutput = true }
                 .retryWhen { failure, attempt ->
                     val reason = (failure as? ChatException)?.reason
                     val retryable =
-                        reason == ChatFailure.RATE_LIMITED ||
-                            (!receivedOutput && (reason == ChatFailure.NETWORK || reason == ChatFailure.TIMEOUT))
+                        !receivedOutput &&
+                            (reason == ChatFailure.RATE_LIMITED || reason == ChatFailure.NETWORK || reason == ChatFailure.TIMEOUT)
                     if (attempt == 0L && retryable) {
                         delay(rateLimitDelayMillis)
                         true
@@ -355,10 +453,11 @@ internal class ChatClient(
         }
     }
 
-    private fun readEvents(
+    private fun <T> readEvents(
         request: Request,
-        conversation: Boolean,
-    ): Flow<Choice> =
+        requiresCompletion: Boolean,
+        decode: (String) -> ModelStreamPacket<T>,
+    ): Flow<T> =
         callbackFlow {
             val receivedContent = AtomicBoolean()
             val timer =
@@ -368,7 +467,11 @@ internal class ChatClient(
                 }
 
             fun complete() {
-                if (receivedContent.get()) close() else close(ChatException(ChatFailure.EMPTY_RESPONSE))
+                when {
+                    requiresCompletion -> close(ChatException(ChatFailure.INCOMPLETE_RESPONSE))
+                    receivedContent.get() -> close()
+                    else -> close(ChatException(ChatFailure.EMPTY_RESPONSE))
+                }
             }
 
             val source =
@@ -385,26 +488,21 @@ internal class ChatClient(
                                 complete()
                                 return
                             }
-                            val chunk =
+                            val packet =
                                 try {
-                                    encoJson.decodeFromString<ChatChunk>(data)
-                                } catch (_: SerializationException) {
-                                    close(ChatException(ChatFailure.INVALID_RESPONSE))
+                                    decode(data)
+                                } catch (error: ChatException) {
+                                    close(error)
                                     return
                                 }
-                            if (chunk.error != null || chunk.choices == null) {
+                            if (packet.hasOutput) receivedContent.set(true)
+                            if (packet.progress) timer.cancel()
+                            val value = packet.value
+                            if (value != null && trySend(value).isFailure) {
                                 close(ChatException(ChatFailure.INVALID_RESPONSE))
                                 return
                             }
-                            val choice = chunk.choices.firstOrNull { it.index == 0 } ?: return
-                            val delta = choice.delta
-                            val hasContent = !delta?.content.isNullOrEmpty()
-                            val hasTool = conversation && !delta?.toolCalls.isNullOrEmpty()
-                            if (hasContent || hasTool) receivedContent.set(true)
-                            if (hasContent || hasTool || (conversation && !delta?.reasoning.isNullOrEmpty())) timer.cancel()
-                            if ((conversation || hasContent) && trySend(choice).isFailure) {
-                                close(ChatException(ChatFailure.INVALID_RESPONSE))
-                            }
+                            if (packet.complete) close()
                         }
 
                         override fun onClosed(eventSource: EventSource) = complete()

@@ -42,6 +42,7 @@ import xyz.her3.enco.llm.ChatTool
 import xyz.her3.enco.llm.ModelConfig
 import xyz.her3.enco.llm.ModelSettingsStore
 import xyz.her3.enco.llm.chatEndpoint
+import xyz.her3.enco.llm.modelApiBase
 import xyz.her3.enco.ui.MainActivity
 import xyz.her3.enco.ui.campus.CampusCommandException
 import xyz.her3.enco.ui.campus.CampusCommandResult
@@ -589,7 +590,7 @@ internal class ChatViewModel(
             return
         }
         val saved = config
-        val secret = key.trim().ifEmpty { saved?.takeIf { it.endpoint == url }?.apiKey.orEmpty() }
+        val secret = key.trim().ifEmpty { saved?.takeIf { it.endpoint.modelApiBase() == url.modelApiBase() }?.apiKey.orEmpty() }
         val next = ModelConfig(url, model.trim(), secret)
         mutableState.update { it.copy(settingsBusy = true, settingsNotice = null) }
         settingsJob =
@@ -693,5 +694,6 @@ private fun Exception.messageResource(fallback: Int): Int =
         ChatFailure.NETWORK -> R.string.model_network_error
         ChatFailure.TIMEOUT -> R.string.model_timeout
         ChatFailure.INVALID_RESPONSE, ChatFailure.EMPTY_RESPONSE -> R.string.model_invalid_response
+        ChatFailure.INCOMPLETE_RESPONSE -> R.string.model_incomplete_response
         null -> fallback
     }

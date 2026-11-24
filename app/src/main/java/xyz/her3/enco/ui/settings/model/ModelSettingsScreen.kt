@@ -36,6 +36,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import xyz.her3.enco.R
+import xyz.her3.enco.llm.chatEndpoint
+import xyz.her3.enco.llm.modelApiBase
 import xyz.her3.enco.ui.ControlSymbol
 import xyz.her3.enco.ui.chat.ChatIconButton
 import xyz.her3.enco.ui.chat.ChatPage
@@ -67,9 +69,11 @@ internal fun ModelSettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 ModelField(R.string.model_base_url, url, { url = it }, enabled, keyboardType = KeyboardType.Uri)
+                EncoText(stringResource(R.string.model_generation_url_hint), color = colors.muted, size = 12.sp)
                 ModelField(R.string.model_name, model, { model = it }, enabled)
                 ModelField(R.string.model_api_key, apiKey, { apiKey = it }, enabled, keyboardType = KeyboardType.Password)
-                val keyHint = if (state.hasSavedKey) R.string.model_keep_key else R.string.model_key_optional
+                val keepKey = state.hasSavedKey && chatEndpoint(url)?.modelApiBase() == chatEndpoint(state.endpoint)?.modelApiBase()
+                val keyHint = if (keepKey) R.string.model_keep_key else R.string.model_key_optional
                 EncoText(stringResource(keyHint), color = colors.muted, size = 12.sp)
                 if (state.endpoint.isNotEmpty()) {
                     EncoText(stringResource(R.string.model_change_endpoint), color = colors.muted, size = 12.sp)

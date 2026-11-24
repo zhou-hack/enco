@@ -359,8 +359,8 @@ enco App 进程                                shell 助手进程（uid 2000，�
 
 ## 8. LLM 层
 
-- 只依赖 **OpenAI Chat Completions 兼容接口**，图片以 base64 `image_url` 传入。
-- 聊天使用同一个流式请求接收自然语言或 `phone_control` 调用。客户端收齐并校验原生 `tool_calls` 后请求本次授权，复用前台任务服务与 Guard。任务结束后用对应的 `tool_call_id` 回传状态并继续当前回复。
+- 文本生成和视觉模型默认使用 **OpenAI Responses**。客户端从 SSE 的 `response.output_text.delta` 逐段接收正文，用 `input_image` 传入 Base64 图片。模型设置可填完整的 `/chat/completions` 地址启用旧协议。云端语音转写使用 `/audio/transcriptions`。参见 [OpenAI Docs](https://developers.openai.com/api/docs/guides/migrate-to-responses)。
+- Responses 流收到 `response.completed` 后才校验并交付工具调用。任务完成后以 `function_call_output` 和对应的 `call_id` 继续回复。模型请求使用 `store: false`，对话和加密推理项由客户端保留并随续聊传入。手机任务继续复用前台服务、授权和 Guard。
 - 文本聊天也可用 `display_campus_card` 返回一张结构化卡片。同一轮只接收一个已声明工具调用。卡片参数在本机校验并渲染，工具调用本身只产生会话预览。
 - 校园记录问答从和首页、课表共用的 DataStore 读取最新记录。直接列出看板栏目的请求在本机组装描述和原卡片。带日期、状态等条件的请求使用 `query_campus_board`，按所问栏目提供只读回答上下文，校验返回的卡片 ID。卡片随看板更新。追问根据上轮对话理解指代，内容以本轮读取为准。原始看板快照仅用于本轮查询。
 - 通过系统提示要求聊天回复和看板查询描述使用纯文本，保留普通编号和换行。
@@ -368,7 +368,7 @@ enco App 进程                                shell 助手进程（uid 2000，�
 - 执行阶段只给操控模型提供点按、导航和核验所需的观察信息。回答阶段基于当前任务已核验的结果。失败或未核验时，只回传状态以及说明所需的进度。
 - 有本轮结果可查时，模型可调用 `open_task_result` 打开 enco 聊天。只需完成提示的任务留在当前应用。系统阻止自动切换时，悬浮状态条提供「查看任务结果」入口。
 - 设置项：Base URL、API Key、文本模型、视觉模型（可以相同）、温度、超时。提供“测试连接”按钮。
-- 动作输出：优先使用 `response_format: json_object`；服务商不支持时，从回复中提取 JSON 并按 schema 校验，失败最多重试 2 次。
+- 动作和校园指令由提示词要求 JSON，应用从回复中提取并校验，失败时按各流程重试。
 - 文档中给出几个经过验证的配置示例（例如通义千问、智谱、豆包、DeepSeek + 任一视觉模型），但代码中不写死任何厂商。
 - 每次调用都记录 token 用量和耗时，在任务详情中展示。
 

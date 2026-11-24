@@ -165,9 +165,9 @@ AGP 9 起默认开启内置 Kotlin，AI 很容易按旧教程写错，务必注�
 
 ### 6.1 网络与模型
 
-- 请求地址：`{baseUrl}/chat/completions`，`baseUrl` 由用户填写（通常以 `/v1` 结尾）。
+- 生成请求默认发到 `{baseUrl}/responses`。已有模型地址迁移到同一 Base URL 的 Responses 路径并沿用密钥。模型设置中填写完整的 `/chat/completions` 可显式使用旧协议。云端语音转写使用独立的 `/audio/transcriptions`。
 - 模型地址使用 HTTPS。本机模型可使用 `localhost` 或 `127.0.0.1` 的 HTTP 地址。
-- 流式输出：用 `okhttp-sse` 的 `EventSource` 读取，收到 `[DONE]` 或连接关闭都视为结束。
+- `okhttp-sse` 读取流式正文。Responses 需要 `response.completed` 确认结束，断开和 `response.incomplete` 作为失败处理。Chat Completions 沿用 `[DONE]` 或连接结束的读取规则。
 - 超时：连接 15 秒；首个 token 60 秒；整次请求可取消（跟随协程取消）。
 - 图片：长边缩放到 1280 后用 JPEG（质量 80）编码，以 base64 `data:image/jpeg;base64,...` 发送。
 - 用 `mockwebserver3` 为客户端写测试，覆盖：正常流式输出、中途断开、401 错误、429 限流后的重试。
@@ -202,10 +202,10 @@ AGP 9 起默认开启内置 Kotlin，AI 很容易按旧教程写错，务必注�
 
 | 要求 | 原因 |
 |---|---|
-| 兼容 OpenAI Chat Completions 接口 | enco 只对接这一种接口 |
+| 兼容 OpenAI Responses 接口 | 默认生成协议。仅支持 Chat Completions 的服务可填写其完整接口地址 |
 | **支持图片输入**（视觉模型） | Operator 要看截图 |
 | 支持流式输出 | 对话体验 |
-| 最好支持 `response_format: json_object` | 动作输出更稳定；不支持也能用，enco 会自行解析并重试 |
+| 能按提示返回结构化 JSON | enco 校验动作及校园卡片等结构化输出 |
 
 国内常见的选择有阿里云百炼（通义千问 VL 系列）、智谱（GLM-4V / AutoGLM 系列）、火山方舟（豆包视觉系列）等，具体模型名称、地址和价格以各服务商文档为准。**API Key 只填在手机的设置页里，不要写进代码、文档或提交记录。**
 

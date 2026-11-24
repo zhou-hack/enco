@@ -38,7 +38,8 @@ internal class ModelSettingsStore(
     suspend fun load(): ModelConfig? =
         withContext(Dispatchers.IO) {
             val values = store.data.first()
-            val endpoint = values[ENDPOINT]?.let(::chatEndpoint) ?: return@withContext null
+            val migrateLegacy = values[EXPLICIT_MODEL_PROTOCOL] != true
+            val endpoint = values[ENDPOINT]?.let { chatEndpoint(it, migrateLegacy) } ?: return@withContext null
             val model = values[MODEL] ?: return@withContext null
             val secret = values[SECRET]?.let { decrypt(it, KEY_ALIAS) }.orEmpty()
             ModelConfig(endpoint, model, secret)
@@ -48,6 +49,7 @@ internal class ModelSettingsStore(
         withContext(Dispatchers.IO) {
             store.edit { values ->
                 values[ENDPOINT] = config.endpoint.toString()
+                values[EXPLICIT_MODEL_PROTOCOL] = true
                 values[MODEL] = config.model
                 if (config.apiKey.isEmpty()) {
                     values.remove(SECRET)
@@ -155,6 +157,7 @@ internal class ModelSettingsStore(
         val MODEL = stringPreferencesKey("model")
         val SECRET = stringPreferencesKey("secret")
         val TRANSCRIPTION_MODE = stringPreferencesKey("transcription_mode")
+        val EXPLICIT_MODEL_PROTOCOL = booleanPreferencesKey("explicit_model_protocol")
         val VOICE_CALIBRATION = booleanPreferencesKey("voice_calibration")
         const val KEY_ALIAS = "enco.model_key"
         const val VOICE_KEY_ALIAS = "enco.transcription_key"

@@ -4,6 +4,7 @@
 
 ### 2026-11-24
 
+- `feat(llm): 默认使用 OpenAI Responses 流式协议`
 - `feat(voice): 增加默认关闭的语音校准开关`
 - `fix(chat): 优先显示校园看板原卡片和纯文本描述`
 

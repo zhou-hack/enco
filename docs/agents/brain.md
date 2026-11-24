@@ -41,7 +41,7 @@
 
 ### 2.3 LLM 客户端
 
-- 只对接 OpenAI Chat Completions 兼容接口：`/chat/completions`，支持 SSE 流式输出，图片用 base64 `image_url`。
+- OpenAI Responses 兼容接口 `/responses` 是文本和视觉模型的默认协议。使用 SSE 流式输出，图片以 `input_image` 携带 Base64 数据地址。显式填写完整的 `/chat/completions` 地址可使用兼容模式。
 - 不写死任何厂商的地址或模型名；厂商相关的配置示例只放在文档里。
 - 每次调用记录 token 用量和耗时，通过 `AgentEvent` 发出。
 - API Key 通过 Keystore 加密存储；日志、异常信息、导出的诊断数据里都不能出现 API Key。

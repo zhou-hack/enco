@@ -193,6 +193,7 @@
     <string name="voice_local_runtime_failed">本机语音引擎无法加载，可在语音设置中选用云端转写。</string>
     <string name="voice_transcription_url_hint">填写 Base URL 或完整的 /v1/audio/transcriptions 接口地址。</string>
     <string name="model_base_url">Base URL</string>
+    <string name="model_generation_url_hint">Base URL 默认使用 Responses，也可以填写完整的 /responses 或 /chat/completions 地址。</string>
     <string name="model_name">模型名称</string>
     <string name="model_api_key">API Key</string>
     <string name="model_keep_key">当前地址已保存密钥，留空可继续使用。</string>
@@ -212,6 +213,7 @@
     <string name="model_network_error">连接中断，请检查网络和模型地址。</string>
     <string name="model_timeout">等待模型回复超时，请稍后重试。</string>
     <string name="model_invalid_response">模型服务没有返回可用的流式回复。</string>
+    <string name="model_incomplete_response">模型回复提前中断，请重试。</string>
     <string name="model_load_error">无法读取已保存的模型设置，请重新填写。</string>
     <string name="model_save_error">无法保存模型设置，请重试。</string>
     <string name="shizuku_title">Shizuku</string>
