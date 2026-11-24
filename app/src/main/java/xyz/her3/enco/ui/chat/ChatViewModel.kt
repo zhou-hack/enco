@@ -20,10 +20,14 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import xyz.her3.enco.R
+import xyz.her3.enco.campus.CampusCardStore
 import xyz.her3.enco.core.agent.PhoneTaskRequest
 import xyz.her3.enco.core.agent.PhoneTaskTool
 import xyz.her3.enco.core.campus.CampusCard
 import xyz.her3.enco.core.campus.CampusCardDocument
+import xyz.her3.enco.core.campus.CampusCardQuery
+import xyz.her3.enco.core.campus.CampusCardQueryResult
+import xyz.her3.enco.core.campus.CampusCardScope
 import xyz.her3.enco.core.campus.CampusCardTool
 import xyz.her3.enco.core.protocol.encoJson
 import xyz.her3.enco.device.service.PhoneTaskProgress
@@ -32,6 +36,7 @@ import xyz.her3.enco.device.service.PhoneTaskStatus
 import xyz.her3.enco.llm.ChatClient
 import xyz.her3.enco.llm.ChatException
 import xyz.her3.enco.llm.ChatFailure
+import xyz.her3.enco.llm.ChatLlmClient
 import xyz.her3.enco.llm.ChatMessage
 import xyz.her3.enco.llm.ChatTool
 import xyz.her3.enco.llm.ModelConfig
@@ -54,6 +59,7 @@ internal data class ChatState(
     val otherChats: List<ChatSession> = emptyList(),
     val taskProcesses: Map<Int, ChatTaskProcess> = emptyMap(),
     val cardPreviews: Map<Int, CampusCard> = emptyMap(),
+    val queriedCardIds: Map<Int, List<String>> = emptyMap(),
     val editPreviews: Map<Int, CampusEditPreviewState> = emptyMap(),
     val activeTaskId: String? = null,
     val draft: String = "",
@@ -87,6 +93,7 @@ internal data class ChatTaskProcess(
 internal class ChatViewModel(
     application: Application,
 ) : AndroidViewModel(application) {
+    private val campusCards = CampusCardStore(application).cards
     private val settings = ModelSettingsStore(application)
     private val client = ChatClient()
     private var config: ModelConfig? = null
@@ -141,6 +148,7 @@ internal class ChatViewModel(
                     current.messages,
                     current.taskProcesses,
                     current.cardPreviews,
+                    current.queriedCardIds,
                     current.editPreviews,
                     current.draft,
                     current.screenshot,
@@ -154,6 +162,7 @@ internal class ChatViewModel(
                 messages = next?.messages.orEmpty(),
                 taskProcesses = next?.taskProcesses.orEmpty(),
                 cardPreviews = next?.cardPreviews.orEmpty(),
+                queriedCardIds = next?.queriedCardIds.orEmpty(),
                 editPreviews = next?.editPreviews.orEmpty(),
                 draft = next?.draft.orEmpty(),
                 screenshot = next?.screenshot,
@@ -210,15 +219,30 @@ internal class ChatViewModel(
         responseJob =
             viewModelScope.launch {
                 try {
+                    val directScopes = CampusCardTool.directQueryScopes(text)
+                    if (directScopes.isNotEmpty()) {
+                        finishCampusQuery(prompt, listCampusCards(directScopes))
+                        return@launch
+                    }
                     val response =
                         client.chat(
                             model,
                             history,
-                            tools = listOf(ChatTool.PHONE_CONTROL, ChatTool.CAMPUS_CARD, ChatTool.EDIT_CAMPUS_BOARD),
+                            tools =
+                                listOf(
+                                    ChatTool.QUERY_CAMPUS_BOARD,
+                                    ChatTool.EDIT_CAMPUS_BOARD,
+                                    ChatTool.CAMPUS_CARD,
+                                    ChatTool.PHONE_CONTROL,
+                                ),
                             onText = ::appendReply,
                         )
                     val call = response.toolCalls?.single()
                     if (call != null) {
+                        if (call.function.name == CampusCardTool.QUERY_NAME) {
+                            runCampusQuery(model, prompt, call.function.arguments, current.messages.takeLast(2))
+                            return@launch
+                        }
                         if (call.function.name == CampusCardTool.EDIT_NAME) {
                             val edit = processEdit(text)
                             val status =
@@ -259,6 +283,62 @@ internal class ChatViewModel(
                     mutableState.update { it.copy(generating = false, phoneTurn = false, phoneRequest = null, activeTaskId = null) }
                 }
             }
+    }
+
+    private suspend fun runCampusQuery(
+        model: ModelConfig,
+        prompt: ChatMessage,
+        arguments: String,
+        previousTurn: List<ChatMessage>,
+    ) {
+        val scopes = CampusCardTool.parseQueryScopes(arguments) ?: throw ChatException(ChatFailure.INVALID_RESPONSE)
+        mutableState.update { it.copy(reply = "") }
+        val result =
+            withTimeoutOrNull(60_000L) {
+                CampusCardQuery(ChatLlmClient(model, client)).answerWithCards(
+                    checkNotNull(prompt.content),
+                    scopes,
+                    campusCards.first(),
+                    ZonedDateTime.now(),
+                    previousQuestion = previousTurn.firstOrNull { it.role == "user" }?.content,
+                    previousAnswer = previousTurn.firstOrNull { it.role == "assistant" }?.content,
+                )
+            } ?: throw CampusCommandException(R.string.campus_command_invalid)
+        finishCampusQuery(prompt, result)
+    }
+
+    private suspend fun listCampusCards(scopes: List<CampusCardScope>): CampusCardQueryResult {
+        val cards = campusCards.first()
+        val today = ZonedDateTime.now().toLocalDate()
+        val sections = scopes.associateWith { it.select(cards, today) }
+        val app = getApplication<Application>()
+        val counts =
+            sections.map { (scope, entries) ->
+                val label =
+                    when (scope) {
+                        CampusCardScope.TASK -> R.string.chat_campus_list_tasks
+                        CampusCardScope.SCHEDULE -> R.string.chat_campus_list_schedule
+                        CampusCardScope.PARCEL -> R.string.chat_campus_list_parcels
+                        CampusCardScope.COURSE -> R.string.chat_campus_list_courses
+                        CampusCardScope.BOARD -> R.string.chat_campus_list_records
+                    }
+                app.getString(label, entries.size)
+            }
+        return CampusCardQueryResult(
+            app.getString(R.string.chat_campus_list_summary, counts.joinToString("、")),
+            sections.values
+                .flatten()
+                .map(CampusCard::id)
+                .distinct(),
+        )
+    }
+
+    private fun finishCampusQuery(
+        prompt: ChatMessage,
+        result: CampusCardQueryResult,
+    ) {
+        conversation += listOf(prompt, ChatMessage("assistant", result.answer))
+        finishTurn(prompt, result.answer, queriedIds = result.cardIds)
     }
 
     fun toggleCardPreview(
@@ -464,6 +544,7 @@ internal class ChatViewModel(
         task: PhoneTaskStatus? = null,
         card: CampusCard? = null,
         edit: CampusEditPreviewState? = null,
+        queriedIds: List<String> = emptyList(),
     ) {
         mutableState.update {
             val processes =
@@ -480,6 +561,7 @@ internal class ChatViewModel(
                 activeTaskId = null,
                 taskProcesses = processes,
                 cardPreviews = if (card == null) it.cardPreviews else it.cardPreviews + (it.messages.size + 1 to card),
+                queriedCardIds = if (queriedIds.isEmpty()) it.queriedCardIds else it.queriedCardIds + (it.messages.size + 1 to queriedIds),
                 editPreviews = if (edit == null) it.editPreviews else it.editPreviews + (it.messages.size + 1 to edit),
             )
         }
@@ -555,6 +637,7 @@ internal class ChatViewModel(
                         otherChats = emptyList(),
                         taskProcesses = emptyMap(),
                         cardPreviews = emptyMap(),
+                        queriedCardIds = emptyMap(),
                         chatNotice = null,
                     )
                 } else {
@@ -594,6 +677,7 @@ internal class ChatViewModel(
         val messages: List<ChatMessage>,
         val taskProcesses: Map<Int, ChatTaskProcess>,
         val cardPreviews: Map<Int, CampusCard>,
+        val queriedCardIds: Map<Int, List<String>>,
         val editPreviews: Map<Int, CampusEditPreviewState>,
         val draft: String,
         val screenshot: Bitmap?,

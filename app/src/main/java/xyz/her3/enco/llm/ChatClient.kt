@@ -78,6 +78,11 @@ internal data class ChatTool(
             ChatTool("function", FunctionDefinition(PhoneTaskTool.NAME, "在用户授权后执行本次手机任务", PhoneTaskTool.parameters))
         val CAMPUS_CARD =
             ChatTool("function", FunctionDefinition(CampusCardTool.NAME, "把结构化数据渲染成聊天卡片", CampusCardTool.parameters))
+        val QUERY_CAMPUS_BOARD =
+            ChatTool(
+                "function",
+                FunctionDefinition(CampusCardTool.QUERY_NAME, "只读查询 enco 本机的最新待办、日程、快递、课表及其他看板记录", CampusCardTool.queryParameters),
+            )
         val EDIT_CAMPUS_BOARD =
             ChatTool(
                 "function",

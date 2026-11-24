@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -85,6 +86,7 @@ internal fun ChatScreen(
     onOpenCard: (CampusCard) -> Unit,
     onSaveCard: (CampusCard) -> Unit,
     onToggleSavedItem: (CampusCard, Int) -> Unit,
+    onToggleSavedTask: (CampusCard) -> Unit,
     onTogglePreviewItem: (Int, Int) -> Unit,
     onUndoEditPreview: (Int) -> Unit,
     onStop: () -> Unit,
@@ -230,6 +232,30 @@ internal fun ChatScreen(
                                         canSave = board.canWrite && !busy,
                                         onUndo = { onUndoEditPreview(index) },
                                     )
+                                }
+                                for (id in state.queriedCardIds[index].orEmpty()) {
+                                    val saved = savedCards[id] ?: continue
+                                    key(id) {
+                                        CampusCardView(
+                                            saved,
+                                            today,
+                                            onToggleItem =
+                                                if (board.canWrite &&
+                                                    !busy
+                                                ) {
+                                                    ({ item -> onToggleSavedItem(saved, item) })
+                                                } else {
+                                                    null
+                                                },
+                                            onOpen = { onOpenCard(saved) },
+                                            onToggleTask =
+                                                if (board.canWrite && !busy && saved.content == null && saved.date != null) {
+                                                    { onToggleSavedTask(saved) }
+                                                } else {
+                                                    null
+                                                },
+                                        )
+                                    }
                                 }
                                 if (preview != null) {
                                     val saved = savedCards[preview.id]

@@ -320,6 +320,12 @@
     <string name="voice_needs_review">AI 未能确认语音内容，原文已保留在输入框。</string>
     <string name="voice_send_deferred">暂时无法自动发送，语音文字已保留在输入框。</string>
     <string name="campus_query_result">查询结果</string>
+    <string name="chat_campus_list_summary">校园看板上有%1$s。</string>
+    <string name="chat_campus_list_tasks">%1$d 项待办</string>
+    <string name="chat_campus_list_schedule">%1$d 条日程</string>
+    <string name="chat_campus_list_parcels">%1$d 件快递</string>
+    <string name="chat_campus_list_courses">%1$d 条课程安排</string>
+    <string name="chat_campus_list_records">%1$d 条记录</string>
     <string name="campus_voice_preview_title">语音识别</string>
     <string name="campus_voice_preview_other">其他变更</string>
     <string name="campus_voice_preview_saved">已保存 %1$d 项日程、%2$d 项待办</string>

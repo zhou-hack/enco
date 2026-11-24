@@ -420,8 +420,11 @@ internal class CampusBoardViewModel(
         card.toggleItem(index)?.let { writeLocalChange(it, onFailure) }
     }
 
-    fun toggleTask(card: CampusCard) {
-        card.toggleTask()?.let { writeLocalChange(it) {} }
+    fun toggleTask(
+        card: CampusCard,
+        onFailure: () -> Unit = {},
+    ) {
+        card.toggleTask()?.let { writeLocalChange(it, onFailure) }
     }
 
     fun moveCourse(

@@ -62,6 +62,25 @@ class CampusCardEditorTest {
         }
 
     @Test
+    fun updatesCompletionOnlyOnAnExistingDatedTask() =
+        runBlocking {
+            val event = report.copy(id = "event", content = CampusCardContent.CalendarEvent())
+            val cards = listOf(report, event)
+            val model =
+                ScriptedModel(
+                    """{"op":"update","id":"event","fields":{"completed":true}}""",
+                    """{"op":"update","id":"report","fields":{"completed":"true"}}""",
+                    """{"op":"update","id":"report","fields":{"completed":true}}""",
+                    """{"op":"update","id":"report","fields":{"completed":false}}""",
+                )
+            val editor = CampusCardEditor(model)
+            val complete = editor.decide("把实验报告标为完成", cards, now) as CampusCardChange.Update
+            assertEquals(report.copy(completed = true), complete.after)
+            val reopen = editor.decide("把实验报告恢复为未完成", checkNotNull(complete.applyTo(cards)), now) as CampusCardChange.Update
+            assertEquals(cards, reopen.applyTo(checkNotNull(complete.applyTo(cards))))
+        }
+
+    @Test
     fun rejectsInvalidTargetAndDateBeforeAcceptingClearedDeadline() =
         runBlocking {
             val model =

@@ -6,13 +6,15 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import xyz.her3.enco.core.protocol.encoJson
 import java.time.DateTimeException
 import java.time.LocalDate
 import java.util.UUID
 
-internal fun createCampusCard(fields: JsonObject): CampusCard? = mergeCampusCard(CampusCard(UUID.randomUUID().toString(), ""), fields)
+internal fun createCampusCard(fields: JsonObject): CampusCard? =
+    if ("completed" in fields) null else mergeCampusCard(CampusCard(UUID.randomUUID().toString(), ""), fields)
 
 internal fun mergeCampusCard(
     card: CampusCard,
@@ -22,6 +24,7 @@ internal fun mergeCampusCard(
     if (fields.any { (key, value) ->
             when (key) {
                 "content" -> value != JsonNull && value !is JsonObject
+                "completed" -> value.booleanValue() == null
                 "date", "time" -> value != JsonNull && value.stringValue() == null
                 else -> value.stringValue() == null
             }
@@ -50,6 +53,9 @@ internal fun mergeCampusCard(
     if (date != null && parseCampusDate(date) == null) return null
     if (time != null && !time.validTime()) return null
     if (content != null && !content.isValid(date, time)) return null
+    val completion = fields["completed"].booleanValue()
+    val isTask = content == null && date != null
+    if (completion != null && (card.toggleTask() == null || !isTask)) return null
     val updated =
         card.copy(
             title = title,
@@ -57,12 +63,14 @@ internal fun mergeCampusCard(
             date = date,
             time = time,
             content = content,
-            completed = card.completed && content == null && date != null,
+            completed = isTask && (completion ?: card.completed),
         )
-    return if (updated == card) card else updated.copy(document = null)
+    return if (updated.detailSource() == card.detailSource()) updated else updated.copy(document = null)
 }
 
 internal fun JsonElement?.stringValue(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun JsonElement?.booleanValue(): Boolean? = (this as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
 
 private fun decodeContent(value: JsonElement): CampusCardContent? =
     try {
@@ -136,7 +144,7 @@ internal fun parseCampusDate(date: String): LocalDate? =
         null
     }
 
-private val cardFields = setOf("title", "detail", "date", "time", "content")
+private val cardFields = setOf("title", "detail", "date", "time", "content", "completed")
 private val contentJson = Json(encoJson) { ignoreUnknownKeys = false }
 private const val MAX_VALUE = 1e12
 private const val MIN_TARGET = 1e-6

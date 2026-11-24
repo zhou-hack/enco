@@ -463,6 +463,7 @@ class MainActivity : ComponentActivity() {
                                     onOpenCard = openDetail,
                                     onSaveCard = { card -> campus.saveChatCard(card, chat::showCardWriteError) },
                                     onToggleSavedItem = { card, index -> campus.toggleItem(card, index, chat::showCardWriteError) },
+                                    onToggleSavedTask = { card -> campus.toggleTask(card, chat::showCardWriteError) },
                                     onTogglePreviewItem = chat::toggleCardPreview,
                                     onUndoEditPreview = { message -> chat.undoEditPreview(message, campus::undoSavedEdit) },
                                     onStop = chat::stop,
