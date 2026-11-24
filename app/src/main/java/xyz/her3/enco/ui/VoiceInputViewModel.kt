@@ -61,6 +61,7 @@ internal class VoiceInputViewModel(
                 var failure = R.string.model_load_error
                 try {
                     val mode = store.loadTranscriptionMode()
+                    val calibrationEnabled = store.voiceCalibrationEnabled()
                     val config = if (mode == TranscriptionMode.CLOUD) store.loadTranscription() else null
                     val directory =
                         if (mode == TranscriptionMode.LOCAL) {
@@ -94,6 +95,11 @@ internal class VoiceInputViewModel(
                         }
                     if (transcript.isBlank()) {
                         onNotice(R.string.voice_empty)
+                        return@launch
+                    }
+                    if (!calibrationEnabled) {
+                        ensureActive()
+                        onTranscript(transcript, true, null)
                         return@launch
                     }
                     mutablePhase.value = VoiceInputPhase.CALIBRATING

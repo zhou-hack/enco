@@ -8,7 +8,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -17,9 +20,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -39,6 +44,7 @@ internal fun TranscriptionSettingsScreen(
     onBack: () -> Unit,
     onUseLocal: () -> Unit,
     onCancelDownload: () -> Unit,
+    onSetCalibration: (Boolean) -> Unit,
     onSave: (String, String, String) -> Unit,
 ) {
     val colors = LocalEncoColors.current
@@ -54,6 +60,7 @@ internal fun TranscriptionSettingsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             EncoText(stringResource(R.string.voice_transcription_settings), size = 27.sp, weight = FontWeight.Bold)
+            VoiceCalibrationSetting(state.calibrationEnabled, enabled, onSetCalibration)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SettingsButton(R.string.voice_mode_local, enabled, primary = mode == TranscriptionMode.LOCAL) {
                     mode = TranscriptionMode.LOCAL
@@ -85,6 +92,42 @@ internal fun TranscriptionSettingsScreen(
                 state.saving && state.downloadPercent == null -> EncoText(stringResource(R.string.model_working), color = colors.muted)
                 notice != null -> EncoText(stringResource(notice), color = colors.error)
             }
+        }
+    }
+}
+
+@Composable
+private fun VoiceCalibrationSetting(
+    checked: Boolean,
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit,
+) {
+    val colors = LocalEncoColors.current
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.panel)
+            .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onToggle)
+            .padding(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            EncoText(stringResource(R.string.voice_calibration_setting), weight = FontWeight.SemiBold)
+            EncoText(stringResource(R.string.voice_calibration_setting_hint), color = colors.muted, size = 13.sp)
+        }
+        Box(
+            Modifier
+                .size(
+                    width = 42.dp,
+                    height = 24.dp,
+                ).background(if (checked) colors.accent else colors.muted, CircleShape)
+                .padding(3.dp),
+            contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
+        ) {
+            Box(Modifier.size(18.dp).background(colors.onAccent, CircleShape))
         }
     }
 }

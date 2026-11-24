@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -86,6 +87,12 @@ internal class ModelSettingsStore(
         voiceStore.edit { it[TRANSCRIPTION_MODE] = TranscriptionMode.LOCAL.name }
     }
 
+    suspend fun voiceCalibrationEnabled(): Boolean = voiceStore.data.first()[VOICE_CALIBRATION] ?: false
+
+    suspend fun setVoiceCalibration(enabled: Boolean) {
+        voiceStore.edit { it[VOICE_CALIBRATION] = enabled }
+    }
+
     suspend fun saveTranscription(
         endpoint: HttpUrl,
         model: String,
@@ -148,6 +155,7 @@ internal class ModelSettingsStore(
         val MODEL = stringPreferencesKey("model")
         val SECRET = stringPreferencesKey("secret")
         val TRANSCRIPTION_MODE = stringPreferencesKey("transcription_mode")
+        val VOICE_CALIBRATION = booleanPreferencesKey("voice_calibration")
         const val KEY_ALIAS = "enco.model_key"
         const val VOICE_KEY_ALIAS = "enco.transcription_key"
         const val TRANSFORMATION = "AES/GCM/NoPadding"

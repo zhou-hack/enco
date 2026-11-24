@@ -26,6 +26,7 @@ internal data class TranscriptionSettingsState(
     val model: String = "",
     val hasSavedKey: Boolean = false,
     val mode: TranscriptionMode = TranscriptionMode.LOCAL,
+    val calibrationEnabled: Boolean = false,
     val localReady: Boolean = false,
     val downloadPercent: Int? = null,
     val loading: Boolean = true,
@@ -46,7 +47,8 @@ internal class TranscriptionSettingsViewModel(
             try {
                 val localReady = localModelReady()
                 val mode = store.loadTranscriptionMode()
-                mutableState.update { it.copy(localReady = localReady, mode = mode) }
+                val calibrationEnabled = store.voiceCalibrationEnabled()
+                mutableState.update { it.copy(localReady = localReady, mode = mode, calibrationEnabled = calibrationEnabled) }
                 val config = store.loadTranscription()
                 mutableState.update {
                     it.copy(
@@ -62,6 +64,25 @@ internal class TranscriptionSettingsViewModel(
                 mutableState.update { it.copy(notice = R.string.model_load_error) }
             } finally {
                 mutableState.update { it.copy(loading = false) }
+            }
+        }
+    }
+
+    fun setCalibration(enabled: Boolean) {
+        val current = state.value
+        if (current.loading || current.saving || current.calibrationEnabled == enabled) return
+        mutableState.update { it.copy(saving = true, notice = null) }
+        viewModelScope.launch {
+            try {
+                store.setVoiceCalibration(enabled)
+                mutableState.update { it.copy(calibrationEnabled = enabled) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "保存语音校准设置失败：${error.javaClass.simpleName}")
+                mutableState.update { it.copy(notice = R.string.model_save_error) }
+            } finally {
+                mutableState.update { it.copy(saving = false) }
             }
         }
     }

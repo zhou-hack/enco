@@ -305,7 +305,7 @@ class MainActivity : ComponentActivity() {
                                         }
 
                                         Page.COURSE -> {
-                                            if (ready && campus.state.value.canWrite) {
+                                            if (ready && courseDraft.isBlank() && campus.state.value.canWrite) {
                                                 campus.submitCourse(text)
                                                 return@transcript
                                             }
@@ -314,7 +314,7 @@ class MainActivity : ComponentActivity() {
 
                                         else -> {
                                             page = Page.CAMPUS
-                                            if (ready && campus.state.value.canWrite) {
+                                            if (ready && campusDraft.isBlank() && campus.state.value.canWrite) {
                                                 campus.submit(text)
                                                 return@transcript
                                             }
@@ -498,6 +498,7 @@ class MainActivity : ComponentActivity() {
                                     onBack = back,
                                     onUseLocal = transcription::useLocal,
                                     onCancelDownload = transcription::cancelDownload,
+                                    onSetCalibration = transcription::setCalibration,
                                     onSave = { endpoint, model, key ->
                                         transcription.save(endpoint, model, key) {
                                             if (page == Page.TRANSCRIPTION) page = Page.SETTINGS
