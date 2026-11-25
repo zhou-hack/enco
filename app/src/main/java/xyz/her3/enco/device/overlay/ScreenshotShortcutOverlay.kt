@@ -420,8 +420,14 @@ private fun ScreenshotShortcutBall(
             .clip(CircleShape)
             .background(colorResource(R.color.launcher_background))
             .border(1.dp, colorResource(R.color.launcher_indigo).copy(alpha = 0.35f), CircleShape)
-            .combinedClickable(role = Role.Button, onClickLabel = description, onClick = onClick, onDoubleClick = onDoubleClick)
-            .semantics { contentDescription = description },
+            .combinedClickable(
+                interactionSource = null,
+                indication = null,
+                role = Role.Button,
+                onClickLabel = description,
+                onClick = onClick,
+                onDoubleClick = onDoubleClick,
+            ).semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
         EncoLogo(Modifier.matchParentSize())
@@ -433,6 +439,15 @@ private fun PhoneTaskBall(
     message: Int,
     onStop: () -> Unit,
     onOpenResult: () -> Unit,
+) {
+    TaskBallAppearance(message, stringResource(message), action)
+}
+
+@Composable
+private fun TaskBallAppearance(
+    message: Int,
+    description: String,
+    action: Modifier,
 ) {
     val colors = LocalEncoColors.current
     val description = stringResource(message)
