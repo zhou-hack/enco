@@ -62,6 +62,17 @@ class AppOperator(
     private var lastActionOutcome: ActionOutcome? = null
     private val evidenceHistory = ArrayDeque<Evidence>()
 
+    suspend fun verifyResult(
+        goal: String,
+        apps: Map<String, String>,
+        screen: Observation,
+    ): TaskResult {
+        if (screen.packageName !in apps) return TaskResult.ScreenUnavailable
+        if (AppActionGuard.protectedScreen(screen)) return TaskResult.TakeOver
+        val result = choose(goal, apps, screen, elements(screen), "", "", finalizing = true)?.action
+        return if (result is Action.Finish) TaskResult.Finished(result.success, result.summary) else TaskResult.InvalidReply
+    }
+
     private fun report(
         stage: String,
         outcome: String,
@@ -114,6 +125,8 @@ class AppOperator(
         report("device", if (launched) "launch" else "launch_failed", launchStarted, active)
         if (!launched) return TaskResult.ScreenUnavailable
         settle()
+        val needsGmailBody = "com.google.android.gm" in apps && latestMailGoal.containsMatchIn(goal)
+        var sawGmailBody = false
         var unavailable = 0
         var unchanged = 0
         var previous: List<AppElement>? = null
@@ -171,6 +184,10 @@ class AppOperator(
                 report("guard", "protected_screen", observeStarted)
                 return TaskResult.TakeOver
             }
+            if (needsGmailBody && !sawGmailBody && screen.packageName == "com.google.android.gm") {
+                sawGmailBody = hasGmailMessageBody(screen)
+            }
+            val mailEvidenceReady = !needsGmailBody || sawGmailBody
             val elements = elements(screen)
             val lastEvidence = evidenceHistory.lastOrNull()
             if (elements.isNotEmpty() &&
@@ -203,6 +220,7 @@ class AppOperator(
             }
             if (unchanged >= 3) {
                 report("progress", "no_effect", observeStarted)
+                if (!mailEvidenceReady) return TaskResult.Finished(false, MISSING_GMAIL_BODY)
                 val result =
                     choose(
                         goal,
@@ -262,7 +280,9 @@ class AppOperator(
             }
             val priorAction = previousAction
             val repeatedAction = sameScreen && action == priorAction
-            if (verifyFinish && action is Action.Tap && !repeatedAction && priorAction != null && hasNewReadOnlyEvidence) {
+            if (verifyFinish && mailEvidenceReady && action is Action.Tap && !repeatedAction && priorAction != null &&
+                hasNewReadOnlyEvidence
+            ) {
                 val completionActionPending =
                     screen.elements.any { it.canEdit } &&
                         AppActionGuard
@@ -309,6 +329,7 @@ class AppOperator(
             }
 
             suspend fun verifyNow(): TaskResult {
+                if (!mailEvidenceReady) return TaskResult.Finished(false, MISSING_GMAIL_BODY)
                 val verificationStarted = System.nanoTime()
                 val result =
                     choose(
@@ -384,6 +405,11 @@ class AppOperator(
             var actionObserved = false
             when (action) {
                 is Action.Finish -> {
+                    if (!mailEvidenceReady) {
+                        if (!action.success) return TaskResult.Finished(false, MISSING_GMAIL_BODY)
+                        feedback = "$MISSING_GMAIL_BODY 请继续从收件列表打开正确的原邮件并读取正文。"
+                        return@repeat
+                    }
                     return if (verifyFinish) verifyNow() else TaskResult.Finished(action.success, action.summary)
                 }
 
@@ -420,6 +446,12 @@ class AppOperator(
                 }
 
                 else -> {
+                    if (!mailEvidenceReady && action is Action.Type && screen.packageName == "com.google.android.gm" &&
+                        screen.rawNodes.any { it.visible && it.resourceId == "com.google.android.gm:id/send" }
+                    ) {
+                        feedback = "$MISSING_GMAIL_BODY 请先核对来信，再起草回复。"
+                        return@repeat
+                    }
                     val guardStarted = System.nanoTime()
                     val decision = AppActionGuard.decide(screen, action, requireExternalConfirmation)
                     report("guard", decision.name, guardStarted, action.javaClass.simpleName)
@@ -430,11 +462,19 @@ class AppOperator(
 
                         AppActionDecision.INVALID -> {
                             feedback =
-                                if (action is Action.Tap && AppActionGuard.target(screen, action)?.canTap == false) {
-                                    "编号 ${action.target} 的 tap=false，不能按编号点击。若当前截图确认它属于可触摸的菜单行或滑块，" +
-                                        "请根据截图使用 x、y 点按；否则换一个可操作的目标。"
-                                } else {
-                                    "动作不可用。请根据观察选择一个有效动作。"
+                                when {
+                                    AppActionGuard.targetsSponsoredMail(screen, action) -> {
+                                        "这个目标带广告标记。跳过整行，在收件列表找真实可回复的来信。"
+                                    }
+
+                                    action is Action.Tap && AppActionGuard.target(screen, action)?.canTap == false -> {
+                                        "编号 ${action.target} 的 tap=false，不能按编号点击。若当前截图确认它属于可触摸的菜单行或滑块，" +
+                                            "请根据截图使用 x、y 点按；否则换一个可操作的目标。"
+                                    }
+
+                                    else -> {
+                                        "动作不可用。请根据观察选择一个有效动作。"
+                                    }
                                 }
                             return@repeat
                         }
@@ -792,6 +832,19 @@ class AppOperator(
         }
     }
 
+    private fun hasGmailMessageBody(screen: Observation): Boolean {
+        val visible = screen.rawNodes.filter { it.visible }
+        val containers =
+            visible.filter {
+                it.resourceId == "com.google.android.gm:id/conversation_webview" ||
+                    gmailBodyId.matches(it.resourceId.orEmpty().substringAfterLast('/'))
+            }
+        return visible.any { node ->
+            !node.canEdit && !node.text.isNullOrBlank() &&
+                containers.any { parent -> node.nodePath.take(parent.nodePath.size) == parent.nodePath }
+        }
+    }
+
     @Serializable
     private data class Evidence(
         val packageName: String?,
@@ -826,6 +879,9 @@ class AppOperator(
     )
 
     private companion object {
+        const val MISSING_GMAIL_BODY = "尚未读到原邮件正文，无法核实最新来信。"
+        val latestMailGoal = Regex("""最新|最近一(?:封|条|條)|\b(?:latest|newest|most recent)\b""", RegexOption.IGNORE_CASE)
+        val gmailBodyId = Regex("""m[^\s]*#msg-[A-Za-z]:[0-9]+-content""")
         val resetActionLabel = Regex("""(?:清除|清空)(?:全部)?|重置|重設|clear(?: all)?|reset""", RegexOption.IGNORE_CASE)
         val completionActionLabel = Regex("""完成(?:编辑|編輯)?|保存|储存|儲存|存档|存檔|done|save""", RegexOption.IGNORE_CASE)
         val prompt = checkNotNull(AppOperator::class.java.getResource("/prompts/app-operator.md")).readText()

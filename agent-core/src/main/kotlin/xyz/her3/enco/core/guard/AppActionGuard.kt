@@ -1,6 +1,7 @@
 package xyz.her3.enco.core.guard
 
 import xyz.her3.enco.core.api.Action
+import xyz.her3.enco.core.api.IntRect
 import xyz.her3.enco.core.api.Observation
 import xyz.her3.enco.core.api.ScreenElement
 
@@ -15,6 +16,7 @@ object AppActionGuard {
     private val protectedField = Regex("""密码|密碼|验证码|驗證碼|password|passcode|verification code|\botp\b|\bpin\b""", RegexOption.IGNORE_CASE)
     private val externalAction =
         Regex("""^(?:发送|傳送|发出|提交|删除|刪除|send|submit|delete)(?:$|[\s：:]|(?:消息|邮件|表单|此|该|选中))""", RegexOption.IGNORE_CASE)
+    private val sponsoredMailLabel = Regex("""^(?:sponsored|ad|advertisement|广告|廣告|赞助|贊助)(?:$|\s*[:：,，·\n])""", RegexOption.IGNORE_CASE)
     private val standaloneCredentialLabel =
         Regex(
             """(?:(?:请(?:输入|填写)|請(?:輸入|填寫)|输入|輸入|确认|確認|(?:enter|confirm)(?: your)?\s+))?(?:密码|密碼|验证码|驗證碼|password|passcode|verification code|otp|pin)""",
@@ -61,6 +63,7 @@ object AppActionGuard {
     ): AppActionDecision {
         if (protectedScreen(screen)) return AppActionDecision.TAKE_OVER
         val target = target(screen, action)
+        if (targetsSponsoredMail(screen, action, target)) return AppActionDecision.INVALID
         val settings = screen.packageName == SettingsGuard.PACKAGE_NAME
         if (target != null &&
             relatedTargets(screen, target).any {
@@ -106,6 +109,38 @@ object AppActionGuard {
             }
         }
     }
+
+    internal fun targetsSponsoredMail(
+        screen: Observation,
+        action: Action,
+        selected: ScreenElement? = target(screen, action),
+    ): Boolean {
+        if (screen.packageName != "com.google.android.gm") return false
+        val point =
+            when (action) {
+                is Action.TapAt -> action.x to action.y
+                is Action.LongPressAt -> action.x to action.y
+                is Action.Tap, is Action.LongPress -> null
+                else -> return false
+            }
+        return screen.elements.any { marker ->
+            if (!sponsoredMailLabel.containsMatchIn(marker.label.trim())) return@any false
+            if (marker.id == selected?.id || (marker.nodePath != null && marker.nodePath == selected?.nodePath)) return@any true
+            val badge = marker.bounds ?: return@any false
+            val row =
+                screen.elements
+                    .asSequence()
+                    .filter { it.canTap }
+                    .mapNotNull { it.bounds }
+                    .filter { it.contains(badge) }
+                    .minByOrNull { (it.right - it.left) * (it.bottom - it.top) } ?: badge
+            selected?.bounds?.let { row.contains(it) } == true ||
+                (point != null && point.first in row.left..row.right && point.second in row.top..row.bottom)
+        }
+    }
+
+    private fun IntRect.contains(inner: IntRect): Boolean =
+        inner.left >= left && inner.top >= top && inner.right <= right && inner.bottom <= bottom
 
     fun target(
         screen: Observation,

@@ -80,7 +80,11 @@ internal class AccessibilityDevice(
 
     override suspend fun observeForModel(): Observation? {
         checked = null
-        presented = read(includeImage = true) ?: read(includeImage = true)
+        presented =
+            read(includeImage = true) ?: run {
+                delay(250)
+                read(includeImage = true)
+            }
         return presented?.screen
     }
 
@@ -121,11 +125,13 @@ internal class AccessibilityDevice(
     private suspend fun readSnapshot(includeImage: Boolean): Snapshot? {
         val tree = service.readControlTree() ?: return null
         val screen = tree.frame.toObservation()
+        if (protected(screen)) return Snapshot(tree.window, screen.copy(requiresTakeover = true))
+        // 应用刚切到前台时可能先暴露空窗口，交给观察循环重试。
         if (screen.rawNodes.none {
                 it.visible && (it.canTap || it.canEdit || !it.text.isNullOrBlank() || !it.contentDescription.isNullOrBlank())
-            } || protected(screen)
+            }
         ) {
-            return Snapshot(tree.window, screen.copy(requiresTakeover = true))
+            return null
         }
         if (!includeImage ||
             screen.rawNodes.any { node ->

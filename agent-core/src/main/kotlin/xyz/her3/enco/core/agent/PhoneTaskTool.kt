@@ -80,6 +80,39 @@ object PhoneTaskTool {
     fun validGoal(goal: String): Boolean =
         goal.isNotBlank() && goal.length <= MAX_GOAL_LENGTH && goal.none { it.isISOControl() && it != '\n' }
 
+    fun countdownSeconds(
+        goal: String,
+        packageName: String,
+        appLabel: String,
+    ): Int? {
+        val target = listOf(packageName, appLabel).distinct().joinToString("|", transform = Regex::escape)
+        val openPrefix = Regex("^(?:打开|開啟|open)\\s*(?:$target)\\s*[,，]\\s*", RegexOption.IGNORE_CASE)
+        val appSuffix = Regex("\\s+(?:in|using)\\s+(?:$target)$", RegexOption.IGNORE_CASE)
+        val command =
+            goal
+                .trim()
+                .trimEnd('。', '.', '！', '!')
+                .trimEnd()
+                .replaceFirst(preamble, "")
+                .replaceFirst(openPrefix, "")
+                .replace(appSuffix, "")
+        val duration = chineseCountdown.matchEntire(command) ?: englishCountdown.matchEntire(command) ?: return null
+        val multiplier =
+            when (duration.groupValues[2].lowercase()) {
+                "小时", "小時", "hour", "hours" -> 3_600
+                "分钟", "分鐘", "分", "minute", "minutes" -> 60
+                else -> 1
+            }
+        return (duration.groupValues[1].toInt() * multiplier).takeIf { it in 1..86_400 }
+    }
+
+    private val chineseCountdown =
+        Regex(
+            """(?:设置并启动|设定并启动|启动|啟動|开启|開啟|开始|開始|开|開)\s*(?:一个|一個)?\s*([0-9]{1,5})\s*(小时|小時|分钟|分鐘|分|秒钟|秒鐘|秒)\s*(?:的)?\s*(?:倒计时|倒計時|计时器|計時器)""",
+        )
+    private val englishCountdown =
+        Regex("""start\s+(?:an?\s+|one\s+)?([0-9]{1,5})[\s-]+(hours?|minutes?|seconds?)\s+(?:countdown|timer)""", RegexOption.IGNORE_CASE)
+
     fun automaticStartGoal(
         original: String,
         request: PhoneTaskRequest,

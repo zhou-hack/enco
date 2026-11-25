@@ -6,6 +6,26 @@ import org.junit.Test
 
 class PhoneTaskToolTest {
     @Test
+    fun parsesExplicitSingleCountdownInChineseAndEnglish() {
+        assertEquals(1_500, countdown("帮我开一个 25 分钟的倒计时。"))
+        assertEquals(1_500, countdown("Open com.google.android.deskclock, start a 25-minute timer."))
+        assertEquals(30, countdown("Start a 30-second countdown in Clock."))
+        assertEquals(86_400, countdown("開始一個24小時的倒計時"))
+    }
+
+    @Test
+    fun doesNotStartTimersFromPreparationQuestionsOrOtherActions() {
+        assertNull(countdown("打开时钟并显示25分钟倒计时，不要启动"))
+        assertNull(countdown("怎样启动25分钟倒计时？"))
+        assertNull(countdown("Start a 25-minute timer and open Gmail"))
+        assertNull(countdown("Open Gmail, start a 25-minute timer."))
+        assertNull(countdown("Start a 25-hour countdown in Clock."))
+        assertNull(countdown("启动0秒倒计时"))
+    }
+
+    private fun countdown(goal: String) = PhoneTaskTool.countdownSeconds(goal, "com.google.android.deskclock", "Clock")
+
+    @Test
     fun usesTheSameToolForInstalledAppsAndSystemSettings() {
         assertEquals(
             PhoneTaskRequest("打开蓝牙设置", listOf("设置")),

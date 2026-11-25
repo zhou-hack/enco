@@ -5,11 +5,13 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.IBinder
+import android.provider.AlarmClock
 import android.util.Log
 import android.widget.Toast
 import kotlinx.coroutines.CancellationException
@@ -169,7 +171,7 @@ class PhoneTaskService : Service() {
                     return PhoneTaskStatus(R.string.phone_task_app_not_found)
                 }
         summaryApps = apps
-        val run: suspend (PhoneControlDevice) -> PhoneTaskStatus = { device ->
+        val run: suspend (PhoneControlDevice) -> PhoneTaskStatus = run@{ device ->
             val backend =
                 when {
                     !device.usesShizuku -> "accessibility"
@@ -178,6 +180,20 @@ class PhoneTaskService : Service() {
                 }
             record("backend", backend, System.nanoTime())
             try {
+                val clock = apps.entries.singleOrNull()
+                if (stage == StageKind.MAIN && clock != null) {
+                    val seconds = PhoneTaskTool.countdownSeconds(goal, clock.key, clock.value)
+                    if (seconds != null && requestCountdown(clock.key, seconds)) {
+                        return@run try {
+                            verifyCountdown(device, model, apps, seconds)
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            Log.i("enco.device", "已发出计时请求，核验失败：${error.javaClass.simpleName}")
+                            PhoneTaskStatus(R.string.phone_task_timer_unverified)
+                        }
+                    }
+                }
                 var launchFailed = false
                 val taskResult =
                     AppOperator(
@@ -321,6 +337,59 @@ class PhoneTaskService : Service() {
             },
             run = run,
         )
+    }
+
+    private fun requestCountdown(
+        target: String,
+        seconds: Int,
+    ): Boolean {
+        val intent =
+            Intent(AlarmClock.ACTION_SET_TIMER)
+                .setPackage(target)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+        if (intent.resolveActivity(packageManager) == null) return false
+        return try {
+            startActivity(intent)
+            record("timer", "requested", System.nanoTime())
+            true
+        } catch (error: ActivityNotFoundException) {
+            Log.i("enco.device", "计时请求入口已不可用", error)
+            false
+        } catch (error: SecurityException) {
+            Log.i("enco.device", "系统拒绝打开计时请求", error)
+            false
+        }
+    }
+
+    private suspend fun verifyCountdown(
+        device: PhoneControlDevice,
+        model: ChatLlmClient,
+        apps: Map<String, String>,
+        seconds: Int,
+    ): PhoneTaskStatus {
+        showStep(1, R.string.phone_task_phase_reflecting, phase = TaskPhase.REFLECTING)
+        endReason = "TIMER_UNVERIFIED"
+        // 请求可能已启动计时。读屏或核验失败后只报告状态，避免重复创建。
+        val observationStarted = System.nanoTime()
+        val screen =
+            withTimeoutOrNull(35_000) {
+                var current: Observation?
+                do {
+                    delay(300)
+                    current = device.observeAppScreen()?.takeIf { it.packageName in apps }
+                } while (current == null)
+                current
+            }
+        record("timer", if (screen == null) "screen_unavailable" else "screen_observed", observationStarted)
+        if (screen == null) return PhoneTaskStatus(R.string.phone_task_timer_unverified)
+        val verificationGoal = getString(R.string.phone_task_timer_verification, seconds)
+        val result = AppOperator(model, onDiagnostic = ::recordDiagnostic).verifyResult(verificationGoal, apps, screen)
+        if (result is TaskResult.Finished && result.success) {
+            endReason = "TIMER_RUNNING"
+            return result.toStatus()
+        }
+        return if (result == TaskResult.TakeOver) result.toStatus() else PhoneTaskStatus(R.string.phone_task_timer_unverified)
     }
 
     private suspend fun PhoneControlDevice.observeAppScreen(): Observation? {

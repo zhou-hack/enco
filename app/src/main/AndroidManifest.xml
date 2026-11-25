@@ -11,6 +11,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <!-- 手机任务按用户指定的应用查找启动入口，目标包名无法在构建时枚举。 -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
@@ -24,6 +25,10 @@
         <package android:name="com.google.android.gm" />
         <intent>
             <action android:name="android.settings.SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SET_TIMER" />
+            <category android:name="android.intent.category.DEFAULT" />
         </intent>
     </queries>
 

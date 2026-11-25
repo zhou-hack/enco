@@ -22,6 +22,81 @@ import xyz.her3.enco.core.guard.AppActionGuard
 
 class AppOperatorTest {
     @Test
+    fun gmailLatestRequestCannotReportSuccessFromExistingDraftWithoutReadingMail() =
+        runBlocking {
+            val app = "com.google.android.gm"
+            val draft =
+                Observation(
+                    1,
+                    listOf(ScreenElement(1, "Existing draft", false, false, false, canEdit = true)),
+                    rawNodes =
+                        listOf(
+                            RawNode(listOf(0), IntRect(0, 0, 100, 20), resourceId = "$app:id/send"),
+                            RawNode(listOf(1), IntRect(0, 20, 100, 100), text = "Existing draft", canEdit = true),
+                        ),
+                    packageName = app,
+                )
+            val replies =
+                ArrayDeque(
+                    listOf(
+                        """{"action":"type","target":1,"text":"Proposed reply"}""",
+                        """{"action":"finish","success":true,"summary":"I read the latest message"}""",
+                        """{"action":"finish","success":true,"summary":"I read the latest message"}""",
+                    ),
+                )
+            val model =
+                object : LlmClient {
+                    override fun stream(messages: List<LlmMessage>) = flowOf(replies.removeFirst())
+                }
+
+            val result =
+                AppOperator(model, verifyFinish = true).run(
+                    goal = "Read and reply to the latest Gmail message",
+                    apps = mapOf(app to "Gmail"),
+                    launch = { true },
+                    observe = { draft },
+                    perform = { _, _ -> error("不得把既有草稿改写为最新来信的回复") },
+                    settle = {},
+                )
+
+            assertEquals(TaskResult.Finished(false, "尚未读到原邮件正文，无法核实最新来信。"), result)
+        }
+
+    @Test
+    fun gmailLatestRequestCanCompleteAfterObservingTheOriginalMessageBody() =
+        runBlocking {
+            val app = "com.google.android.gm"
+            val mail =
+                Observation(
+                    1,
+                    listOf(ScreenElement(1, "Please review the report", false, false, false)),
+                    rawNodes =
+                        listOf(
+                            RawNode(listOf(0), IntRect(0, 0, 100, 100), resourceId = "$app:id/conversation_webview"),
+                            RawNode(listOf(0, 1), IntRect(0, 20, 100, 100), text = "Please review the report"),
+                        ),
+                    packageName = app,
+                )
+            val model =
+                object : LlmClient {
+                    override fun stream(messages: List<LlmMessage>) =
+                        flowOf("""{"action":"finish","success":true,"summary":"Read the original email"}""")
+                }
+
+            val result =
+                AppOperator(model, verifyFinish = true).run(
+                    goal = "Read the latest Gmail message",
+                    apps = mapOf(app to "Gmail"),
+                    launch = { true },
+                    observe = { mail },
+                    perform = { _, _ -> error("只读取邮件") },
+                    settle = {},
+                )
+
+            assertEquals(TaskResult.Finished(true, "Read the original email"), result)
+        }
+
+    @Test
     fun staysInApprovedAppsAndSendsUnderTheTaskAuthorization() =
         runBlocking {
             val replies =
