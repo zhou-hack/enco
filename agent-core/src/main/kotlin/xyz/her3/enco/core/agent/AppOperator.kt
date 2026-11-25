@@ -55,6 +55,7 @@ class AppOperator(
     private val preferText: Boolean = false,
     private val requireExternalConfirmation: Boolean = false,
     private val observeDispatchedAction: Boolean = false,
+    private val alwaysIncludeScreenshot: Boolean = false,
 ) {
     private var diagnosticStep = 0
     private var activePlan: AppPlan? = null
@@ -684,7 +685,7 @@ class AppOperator(
             }.toString()
         val system = if (finalizing) resultPrompt else prompt
         var showImage =
-            forceImage || finalizing || replanning || elements.isEmpty() ||
+            alwaysIncludeScreenshot || forceImage || finalizing || replanning || elements.isEmpty() ||
                 (preferText && elements.count { it.label.isNotBlank() } < 6)
         var correction = ""
         repeat(3) {

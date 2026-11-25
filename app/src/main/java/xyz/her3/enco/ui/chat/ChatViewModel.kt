@@ -30,6 +30,7 @@ import xyz.her3.enco.core.campus.CampusCardQueryResult
 import xyz.her3.enco.core.campus.CampusCardScope
 import xyz.her3.enco.core.campus.CampusCardTool
 import xyz.her3.enco.core.protocol.encoJson
+import xyz.her3.enco.device.overlay.PhoneTaskOverlayService
 import xyz.her3.enco.device.service.PhoneTaskProgress
 import xyz.her3.enco.device.service.PhoneTaskService
 import xyz.her3.enco.device.service.PhoneTaskStatus
@@ -511,9 +512,9 @@ internal class ChatViewModel(
             conversation += answer
             if (openResult != null) {
                 finishTurn(prompt, answer.content ?: fallback, status)
-                val taskId = checkNotNull(status.taskId)
-                PhoneTaskService.offerResult(taskId)
-                MainActivity.showTaskResult(getApplication(), taskId)
+                if (status.inChat || !PhoneTaskOverlayService.hasShortcut) {
+                    MainActivity.showTaskResult(getApplication(), checkNotNull(status.taskId))
+                }
                 conversation += ChatMessage("tool", """{"status":"result_available_in_enco"}""", toolCallId = openResult.id)
             } else {
                 finishTurn(prompt, answer.content ?: fallback, status)

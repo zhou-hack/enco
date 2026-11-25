@@ -10,7 +10,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.IBinder
-import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
 import kotlinx.coroutines.CancellationException
@@ -45,6 +44,7 @@ import xyz.her3.enco.core.guard.AppActionDecision
 import xyz.her3.enco.core.guard.AppActionGuard
 import xyz.her3.enco.core.perception.ElementRelocator
 import xyz.her3.enco.core.perception.RelocationStatus
+import xyz.her3.enco.device.overlay.PhoneTaskOverlayService
 import xyz.her3.enco.device.shizuku.ShizukuConnection
 import xyz.her3.enco.device.stage.PhoneControlDevice
 import xyz.her3.enco.device.stage.PhoneControlRouter
@@ -60,7 +60,6 @@ internal data class PhoneTaskStatus(
     val running: Boolean = false,
     val progress: PhoneTaskProgress? = null,
     val taskId: String? = null,
-    val canViewResult: Boolean = false,
     val history: List<PhoneTaskProgress> = emptyList(),
     val stage: StageKind = StageKind.MAIN,
     val preview: Screenshot? = null,
@@ -191,6 +190,7 @@ class PhoneTaskService : Service() {
                         preferText = !device.usesShizuku,
                         requireExternalConfirmation = strictExternalActions || !device.usesShizuku,
                         observeDispatchedAction = !device.usesShizuku,
+                        alwaysIncludeScreenshot = true,
                     ).run(
                         goal = goal,
                         apps = apps,
@@ -586,7 +586,7 @@ class PhoneTaskService : Service() {
         Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
     private fun showCompletion() {
-        if (Settings.canDrawOverlays(this)) return
+        if (PhoneTaskOverlayService.hasShortcut) return
         val manager = getSystemService(NotificationManager::class.java)
         val title = getString(R.string.phone_task_overlay_completed)
         manager.createNotificationChannel(
@@ -657,13 +657,6 @@ class PhoneTaskService : Service() {
         private const val COMPLETION_NOTIFICATION = 4
         private val mutableStatus = MutableStateFlow(PhoneTaskStatus(R.string.phone_task_idle))
         internal val status = mutableStatus.asStateFlow()
-
-        internal fun offerResult(taskId: String) {
-            val current = status.value
-            if (current.taskId == taskId && !current.running) {
-                mutableStatus.value = current.copy(canViewResult = true)
-            }
-        }
     }
 
     private fun update(state: PhoneTaskStatus) {

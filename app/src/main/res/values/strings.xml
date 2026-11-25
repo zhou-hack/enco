@@ -90,12 +90,9 @@
     <string name="phone_task_app_gmail">Gmail</string>
     <string name="phone_task_phase_read_gmail">正在查看邮件</string>
     <string name="phone_task_overlay_enable">开启快捷悬浮球与任务状态</string>
-    <string name="phone_task_overlay_title">手机任务状态</string>
     <string name="phone_task_overlay_notification">enco 快捷球与任务状态运行中</string>
-    <string name="phone_task_overlay_dismiss">关闭任务结果</string>
     <string name="phone_task_overlay_completed">任务完成</string>
     <string name="phone_task_open_result">查看任务结果</string>
-    <string name="phone_task_overlay_open_failed">请手动返回 enco 查看任务。</string>
     <string name="screen_capture_shortcut_title">截图快捷悬浮球</string>
     <string name="screen_capture_shortcut_gestures">单击截图识别日程，双击截图问 AI</string>
     <string name="screenshot_campus_title">截图识别</string>

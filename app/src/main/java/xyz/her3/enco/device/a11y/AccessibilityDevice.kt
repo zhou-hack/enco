@@ -79,7 +79,7 @@ internal class AccessibilityDevice(
 
     override suspend fun observeForModel(): Observation? {
         checked = null
-        presented = read(includeImage = true)
+        presented = read(includeImage = true) ?: read(includeImage = true)
         return presented?.screen
     }
 
@@ -110,44 +110,50 @@ internal class AccessibilityDevice(
 
     private suspend fun read(includeImage: Boolean): Snapshot? =
         withContext(Dispatchers.IO) {
-            val tree = service.readControlTree() ?: return@withContext null
-            val screen = tree.frame.toObservation()
-            if (screen.rawNodes.none {
-                    it.visible && (it.canTap || it.canEdit || !it.text.isNullOrBlank() || !it.contentDescription.isNullOrBlank())
-                }
-            ) {
-                return@withContext Snapshot(tree.window, screen.copy(requiresTakeover = true))
+            if (includeImage) {
+                PhoneTaskOverlayService.withoutOverlay { readSnapshot(includeImage = true) }
+            } else {
+                readSnapshot(includeImage = false)
             }
-            if (protected(screen)) return@withContext Snapshot(tree.window, screen.copy(requiresTakeover = true))
-            if (!includeImage ||
-                screen.rawNodes.any { node ->
-                    listOfNotNull(node.text, node.hintText, node.contentDescription).any { REDACTED_ID in it }
-                }
-            ) {
-                return@withContext Snapshot(tree.window, screen)
-            }
-            val frame =
-                try {
-                    PhoneTaskOverlayService.captureTaskFrame {
-                        val bitmap = withTimeoutOrNull(1_500) { captureAfterInterval() } ?: return@captureTaskFrame null
-                        val unchanged =
-                            service.withControlWindow { _, window ->
-                                window == tree.window && bitmap.width == window.width && bitmap.height == window.height
-                            } == true
-                        if (!unchanged) {
-                            bitmap.recycle()
-                            return@captureTaskFrame null
-                        }
-                        tree.frame.apply { image = bitmap.toMainScreenPreview() }
-                    }
-                } catch (error: AccessibilityCaptureException) {
-                    if (error.code == AccessibilityService.ERROR_TAKE_SCREENSHOT_SECURE_WINDOW) {
-                        return@withContext Snapshot(tree.window, screen.copy(requiresTakeover = true))
-                    }
-                    return@withContext null
-                }
-            frame?.let { Snapshot(tree.window, it.toObservation()) }
         }
+
+    private suspend fun readSnapshot(includeImage: Boolean): Snapshot? {
+        val tree = service.readControlTree() ?: return null
+        val screen = tree.frame.toObservation()
+        if (screen.rawNodes.none {
+                it.visible && (it.canTap || it.canEdit || !it.text.isNullOrBlank() || !it.contentDescription.isNullOrBlank())
+            } || protected(screen)
+        ) {
+            return Snapshot(tree.window, screen.copy(requiresTakeover = true))
+        }
+        if (!includeImage ||
+            screen.rawNodes.any { node ->
+                listOfNotNull(node.text, node.hintText, node.contentDescription).any { REDACTED_ID in it }
+            }
+        ) {
+            return Snapshot(tree.window, screen)
+        }
+        val bitmap =
+            try {
+                withTimeoutOrNull(1_500) { captureAfterInterval() } ?: return null
+            } catch (error: AccessibilityCaptureException) {
+                if (error.code == AccessibilityService.ERROR_TAKE_SCREENSHOT_SECURE_WINDOW) {
+                    return Snapshot(tree.window, screen.copy(requiresTakeover = true))
+                }
+                return null
+            }
+        val unchanged =
+            service.withControlWindow { root, window ->
+                window == tree.window && bitmap.width == window.width && bitmap.height == window.height &&
+                    root.readControlNodes().map { it.toRawNode() } == screen.rawNodes
+            } == true
+        if (!unchanged) {
+            bitmap.recycle()
+            return null
+        }
+        tree.frame.image = bitmap.toMainScreenPreview()
+        return Snapshot(tree.window, tree.frame.toObservation())
+    }
 
     private suspend fun captureAfterInterval() =
         try {

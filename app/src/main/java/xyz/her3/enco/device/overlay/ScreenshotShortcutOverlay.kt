@@ -21,27 +21,48 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import xyz.her3.enco.R
+import xyz.her3.enco.device.service.PhoneTaskStatus
+import xyz.her3.enco.ui.ControlIcon
+import xyz.her3.enco.ui.ControlSymbol
 import xyz.her3.enco.ui.theme.EncoLogo
 import xyz.her3.enco.ui.theme.EncoTheme
+import xyz.her3.enco.ui.theme.LocalEncoColors
 import kotlin.math.roundToInt
 
 internal class ScreenshotShortcutOverlay(
@@ -49,6 +70,8 @@ internal class ScreenshotShortcutOverlay(
     private val accessibilityWindow: Boolean,
     private val onCapture: () -> Unit,
     private val onAsk: () -> Unit,
+    private val onOpenResult: (String) -> Unit,
+    private val onStop: () -> Unit,
     private val onPermissionRevoked: () -> Unit,
 ) {
     private val windowManager = context.getSystemService(WindowManager::class.java)
@@ -66,6 +89,8 @@ internal class ScreenshotShortcutOverlay(
     private var snapAnimator: ValueAnimator? = null
     private var capturing = false
     private var virtualTaskRunning = false
+    private var taskMessage by mutableIntStateOf(R.string.phone_task_idle)
+    private var taskId: String? = null
     private var dragging = false
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
     private var startRawX = 0f
@@ -114,7 +139,11 @@ internal class ScreenshotShortcutOverlay(
         }
         view.setContent {
             EncoTheme {
-                ScreenshotShortcutBall(onCapture, onAsk)
+                if (taskMessage == R.string.phone_task_idle) {
+                    ScreenshotShortcutBall(onCapture, onAsk)
+                } else {
+                    PhoneTaskBall(taskMessage, onStop) { taskId?.let(onOpenResult) }
+                }
             }
         }
         windowManager.addView(container, params)
@@ -144,9 +173,18 @@ internal class ScreenshotShortcutOverlay(
         refreshVisibility()
     }
 
-    fun setVirtualTaskRunning(running: Boolean) {
-        if (virtualTaskRunning == running) return
-        virtualTaskRunning = running
+    fun renderTask(
+        status: PhoneTaskStatus,
+        dismissedTaskId: String?,
+    ) {
+        virtualTaskRunning = status.inChat && status.running
+        taskId = status.taskId?.takeIf { !status.inChat && it != dismissedTaskId }
+        taskMessage =
+            when {
+                taskId == null -> R.string.phone_task_idle
+                status.running -> R.string.phone_task_running
+                else -> status.message
+            }
         refreshVisibility()
     }
 
@@ -184,10 +222,11 @@ internal class ScreenshotShortcutOverlay(
             metrics.windowInsets.getInsetsIgnoringVisibility(
                 WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
             )
+        val toolbarClearance = (56 * context.resources.displayMetrics.density).roundToInt()
         safeArea =
             OverlaySafeArea(
                 left = metrics.bounds.left + insets.left + edgeMargin,
-                top = metrics.bounds.top + insets.top + edgeMargin,
+                top = metrics.bounds.top + insets.top + toolbarClearance,
                 right = metrics.bounds.right - insets.right - edgeMargin,
                 bottom = metrics.bounds.bottom - insets.bottom - edgeMargin,
             )
@@ -377,7 +416,7 @@ private fun ScreenshotShortcutBall(
     val description = stringResource(R.string.screen_capture_shortcut_gestures)
     Box(
         Modifier
-            .size(48.dp)
+            .size(36.dp)
             .clip(CircleShape)
             .background(colorResource(R.color.launcher_background))
             .border(1.dp, colorResource(R.color.launcher_indigo).copy(alpha = 0.35f), CircleShape)
@@ -386,5 +425,83 @@ private fun ScreenshotShortcutBall(
         contentAlignment = Alignment.Center,
     ) {
         EncoLogo(Modifier.matchParentSize())
+    }
+}
+
+@Composable
+private fun PhoneTaskBall(
+    message: Int,
+    onStop: () -> Unit,
+    onOpenResult: () -> Unit,
+) {
+    val colors = LocalEncoColors.current
+    val description = stringResource(message)
+    val running = message == R.string.phone_task_running
+    val completed = message == R.string.phone_task_finished
+    val accent =
+        when (message) {
+            R.string.phone_task_running, R.string.phone_task_takeover -> colors.accent
+            R.string.phone_task_finished -> colors.positive
+            R.string.phone_task_stopped -> colors.muted
+            else -> colors.error
+        }
+    val border =
+        if (running) {
+            val orbit =
+                rememberInfiniteTransition(label = "taskBorder").animateFloat(
+                    initialValue = 0f,
+                    targetValue = 360f,
+                    animationSpec = infiniteRepeatable(tween(1600, easing = LinearEasing)),
+                    label = "taskHighlight",
+                )
+            Modifier.drawWithCache {
+                val inset = 1.5.dp.toPx()
+                val arcSize = Size(size.width - 2 * inset, size.height - 2 * inset)
+                val stroke = Stroke(2.dp.toPx(), cap = StrokeCap.Round)
+                onDrawWithContent {
+                    drawContent()
+                    drawArc(accent, orbit.value - 90f, 86f, false, Offset(inset, inset), arcSize, style = stroke)
+                }
+            }
+        } else {
+            Modifier
+        }
+    val action =
+        if (running) {
+            val stopLabel = stringResource(R.string.phone_task_stop)
+            Modifier
+                .pointerInput(onStop) { detectTapGestures(onLongPress = { onStop() }) }
+                .semantics {
+                    onLongClick(label = stopLabel) {
+                        onStop()
+                        true
+                    }
+                }
+        } else {
+            Modifier.clickable(role = Role.Button, onClickLabel = stringResource(R.string.phone_task_open_result), onClick = onOpenResult)
+        }
+    Box(
+        Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(colorResource(R.color.launcher_background))
+            .border(1.dp, accent.copy(alpha = 0.40f), CircleShape)
+            .then(border)
+            .then(action)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (running) {
+            EncoLogo(Modifier.matchParentSize())
+        } else {
+            val symbol =
+                when {
+                    completed -> ControlSymbol.CHECK
+                    message == R.string.phone_task_takeover -> ControlSymbol.EDIT
+                    message == R.string.phone_task_stopped -> ControlSymbol.STOP
+                    else -> ControlSymbol.CLOSE
+                }
+            ControlIcon(symbol, Modifier.size(22.dp), accent)
+        }
     }
 }

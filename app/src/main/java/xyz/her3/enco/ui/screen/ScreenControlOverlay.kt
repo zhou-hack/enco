@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 import xyz.her3.enco.R
 import xyz.her3.enco.device.ScreenCapture
 import xyz.her3.enco.device.overlay.OverlayContentOwner
+import xyz.her3.enco.device.overlay.PhoneTaskOverlayService
 import xyz.her3.enco.device.overlay.overlayBounds
 import xyz.her3.enco.ui.theme.EncoTheme
 
@@ -61,6 +62,7 @@ internal class ScreenControlOverlay(
         }
         windowManager.addView(view, params)
         active = this
+        if (PhoneTaskOverlayService.captureHidden) setHidden(true)
     }
 
     private fun captureScreen() {

@@ -528,6 +528,47 @@ class AppOperatorTest {
         }
 
     @Test
+    fun firstChoiceCanReadScreenshotAndLabeledElementsTogether() =
+        runBlocking {
+            val requests = mutableListOf<List<LlmMessage>>()
+            val model =
+                object : LlmClient {
+                    override fun stream(messages: List<LlmMessage>) = flowOf("""{"action":"take_over"}""").also { requests.add(messages) }
+                }
+            val app = "test.mail"
+            val screen =
+                Observation(
+                    1,
+                    listOf("收件人", "主题", "正文", "发送", "附加文件", "更多选项").mapIndexed { index, label ->
+                        ScreenElement(index + 1, label, canTap = true, canScrollForward = false, canScrollBackward = false)
+                    },
+                    screenshot = Screenshot(byteArrayOf(1, 2, 3), 1, 1),
+                    packageName = app,
+                )
+
+            val result =
+                AppOperator(model, preferText = true, alwaysIncludeScreenshot = true).run(
+                    goal = "检查邮件草稿",
+                    apps = mapOf(app to "邮件"),
+                    launch = { true },
+                    observe = { screen },
+                    perform = { _, _ -> error("接管时不执行动作") },
+                    settle = {},
+                )
+
+            assertEquals(TaskResult.TakeOver, result)
+            val parts = requests.single().last().parts
+            assertTrue(
+                parts
+                    .filterIsInstance<LlmPart.Text>()
+                    .single()
+                    .text
+                    .contains("发送"),
+            )
+            assertTrue(parts.any { it is LlmPart.Image })
+        }
+
+    @Test
     fun recoversWithFreshObservationAfterOneProtocolFailureRound() =
         runBlocking {
             val replies =

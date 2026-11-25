@@ -775,7 +775,7 @@ class MainActivity : ComponentActivity() {
         if (activityResumed && intent.action == ACTION_SCREENSHOT) acceptScreenshot()
         val taskId = intent.getStringExtra(RESULT_TASK_ID) ?: return
         val current = PhoneTaskService.status.value
-        if (current.taskId == taskId && current.canViewResult) openedResult = taskId
+        if (current.taskId == taskId && !current.running) openedResult = taskId
     }
 
     private fun acceptScreenshot() {

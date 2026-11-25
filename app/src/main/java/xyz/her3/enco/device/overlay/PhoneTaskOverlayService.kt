@@ -20,6 +20,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -36,8 +37,6 @@ import xyz.her3.enco.device.ScreenCapture
 import xyz.her3.enco.device.a11y.ScreenCaptureAccessibilityService
 import xyz.her3.enco.device.a11y.ScreenshotAccessibilityRecovery
 import xyz.her3.enco.device.service.PhoneTaskService
-import xyz.her3.enco.device.shell.ScreenFrame
-import xyz.her3.enco.device.shell.ShellFrame
 import xyz.her3.enco.llm.ChatClient
 import xyz.her3.enco.llm.ChatLlmClient
 import xyz.her3.enco.llm.ModelSettingsStore
@@ -49,7 +48,6 @@ class PhoneTaskOverlayService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var started = false
     private var shortcutHost: Context? = null
-    private var taskRendering: Job? = null
     private var captureJob: Job? = null
     private var savingScreenshot: Job? = null
     private var screenOffRegistered = false
@@ -83,10 +81,9 @@ class PhoneTaskOverlayService : Service() {
         screenOffRegistered = true
         scope.launch { ScreenCaptureAccessibilityService.service.collect { updateOverlays() } }
         scope.launch {
-            PhoneTaskService.status.collect {
-                val running = it.inChat && it.running
-                shortcutOverlay?.setVirtualTaskRunning(running)
-                if (running) dismissScreenshot()
+            PhoneTaskService.status.collect { status ->
+                shortcutOverlay?.renderTask(status, dismissedTaskId)
+                if (status.running) dismissScreenshot()
             }
         }
         return START_NOT_STICKY
@@ -100,25 +97,6 @@ class PhoneTaskOverlayService : Service() {
             return
         }
         try {
-            if (overlayAllowed && taskOverlay == null) {
-                val task =
-                    PhoneTaskOverlay(
-                        this,
-                        onOpen = ::openEnco,
-                        onOpenResult = { taskId -> MainActivity.showTaskResult(this, taskId) },
-                        onStop = { stopService(Intent(this, PhoneTaskService::class.java)) },
-                        onDismiss = { dismissResult(PhoneTaskService.status.value.taskId) },
-                        onPermissionRevoked = ::updateOverlays,
-                    )
-                taskOverlay = task
-                task.attach()
-                task.setCaptureHidden(captureHidden)
-                taskRendering = scope.launch { PhoneTaskService.status.collect(task::render) }
-            } else if (!overlayAllowed) {
-                taskRendering?.cancel()
-                taskOverlay?.close()
-                taskOverlay = null
-            }
             if (shortcutHost !== host) {
                 val previousDock = shortcutOverlay?.dock
                 if (shortcutHost != null) dismissScreenshot()
@@ -138,6 +116,8 @@ class PhoneTaskOverlayService : Service() {
                         accessibilityWindow = host is ScreenCaptureAccessibilityService,
                         onCapture = { capture(ask = false) },
                         onAsk = { capture(ask = true) },
+                        onOpenResult = { taskId -> MainActivity.showTaskResult(this, taskId) },
+                        onStop = { stopService(Intent(this, PhoneTaskService::class.java)) },
                         onPermissionRevoked = ::updateOverlays,
                     )
                 if (previousDock != null) shortcut.dock = previousDock
@@ -145,7 +125,7 @@ class PhoneTaskOverlayService : Service() {
                 shortcutOverlay = shortcut
                 shortcut.attach()
                 shortcut.setCaptureHidden(captureHidden)
-                shortcut.setVirtualTaskRunning(PhoneTaskService.status.value.let { it.inChat && it.running })
+                shortcut.renderTask(PhoneTaskService.status.value, dismissedTaskId)
             }
         } catch (error: RuntimeException) {
             Log.w("enco.device", "无法打开快捷悬浮球与任务状态", error)
@@ -156,10 +136,8 @@ class PhoneTaskOverlayService : Service() {
     override fun onDestroy() {
         scope.cancel()
         if (screenOffRegistered) unregisterReceiver(screenOff)
-        taskOverlay?.close()
         shortcutOverlay?.close()
         campusOverlay?.close()
-        taskOverlay = null
         shortcutOverlay = null
         campusOverlay = null
         super.onDestroy()
@@ -172,7 +150,7 @@ class PhoneTaskOverlayService : Service() {
     }
 
     private fun capture(ask: Boolean) {
-        if (captureJob?.isActive == true || savingScreenshot?.isActive == true) return
+        if (PhoneTaskService.status.value.running || captureJob?.isActive == true || savingScreenshot?.isActive == true) return
         campusOverlay?.close()
         captureJob =
             scope.launch {
@@ -263,15 +241,6 @@ class PhoneTaskOverlayService : Service() {
             }
     }
 
-    private fun openEnco() {
-        try {
-            startActivity(encoIntent())
-        } catch (error: RuntimeException) {
-            Log.w("enco.device", "无法从悬浮球打开 enco", error)
-            Toast.makeText(this, R.string.phone_task_overlay_open_failed, Toast.LENGTH_SHORT).show()
-        }
-    }
-
     private fun encoIntent() =
         Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
@@ -291,26 +260,30 @@ class PhoneTaskOverlayService : Service() {
     companion object {
         private const val CHANNEL = "phone_task_overlay"
         private const val NOTIFICATION = 3
-        private var taskOverlay: PhoneTaskOverlay? = null
+        private var dismissedTaskId: String? = null
         private var shortcutOverlay: ScreenshotShortcutOverlay? = null
         private var campusOverlay: ScreenshotCampusOverlay? = null
         private val captureMutex = Mutex()
-        private var captureHidden = false
-        internal val isVisible: Boolean get() = taskOverlay?.isVisible == true
+        internal var captureHidden = false
+            private set
+        internal val hasShortcut: Boolean get() = shortcutOverlay != null
         private val anyOverlayVisible: Boolean
             get() =
-                taskOverlay?.isVisible == true || shortcutOverlay?.isVisible == true ||
+                shortcutOverlay?.isVisible == true ||
                     campusOverlay?.isVisible == true || ScreenControlOverlay.active?.isVisible == true
 
         private fun canShowShortcut(context: Context): Boolean =
             Settings.canDrawOverlays(context) || ScreenCaptureAccessibilityService.service.value != null
 
         internal fun dismissResult(taskId: String?) {
-            taskOverlay?.dismissResult(taskId)
+            val status = PhoneTaskService.status.value
+            if (status.running || taskId == null || status.taskId != taskId) return
+            dismissedTaskId = taskId
+            shortcutOverlay?.renderTask(status, dismissedTaskId)
         }
 
         internal fun startIfAllowed(context: Context) {
-            if (!canShowShortcut(context) || taskOverlay != null || shortcutOverlay != null) return
+            if (!canShowShortcut(context) || shortcutOverlay != null) return
             try {
                 context.startForegroundService(Intent(context, PhoneTaskOverlayService::class.java))
             } catch (error: RuntimeException) {
@@ -318,39 +291,8 @@ class PhoneTaskOverlayService : Service() {
             }
         }
 
-        internal suspend fun captureTaskFrame(capture: suspend () -> ShellFrame?): ShellFrame? =
-            captureTaskFrame(capture, { it.image }, { frame, bitmap -> frame.image = bitmap })
-
-        internal suspend fun captureTaskScreen(capture: suspend () -> ScreenFrame?): ScreenFrame? =
-            captureTaskFrame(capture, { it.image }, { frame, bitmap -> frame.image = bitmap })
-
-        private suspend fun <T> captureTaskFrame(
-            capture: suspend () -> T?,
-            imageOf: (T) -> Bitmap?,
-            replaceImage: (T, Bitmap) -> Unit,
-        ): T? =
-            captureMutex.withLock {
-                val before = withContext(Dispatchers.Main.immediate) { overlayRegions() }
-                val frame = capture() ?: return@withLock null
-                val image = imageOf(frame) ?: return@withLock frame
-                var masked: Bitmap? = null
-                var delivered = false
-                try {
-                    val after = withContext(Dispatchers.Main.immediate) { overlayRegions() }
-                    if (before != after) return@withLock null
-                    withContext(Dispatchers.Default) { masked = image.maskOverlays(before) }
-                    replaceImage(frame, checkNotNull(masked))
-                    delivered = true
-                    frame
-                } finally {
-                    if (!delivered || masked !== image) image.recycle()
-                    if (!delivered && masked !== image) masked?.recycle()
-                }
-            }
-
         private fun overlayRegions() =
             listOfNotNull(
-                taskOverlay?.captureBounds(),
                 shortcutOverlay?.captureBounds(),
                 campusOverlay?.captureBounds(),
                 ScreenControlOverlay.active?.captureBounds(),
@@ -376,23 +318,24 @@ class PhoneTaskOverlayService : Service() {
         internal suspend fun <T> withoutOverlay(action: suspend () -> T): T = captureMutex.withLock { drawWithoutOverlay(action) }
 
         private suspend fun <T> drawWithoutOverlay(action: suspend () -> T): T {
-            val wasVisible = anyOverlayVisible
-            captureHidden = true
             try {
-                taskOverlay?.setCaptureHidden(true)
-                shortcutOverlay?.setCaptureHidden(true)
-                campusOverlay?.setCaptureHidden(true)
-                ScreenControlOverlay.active?.setHidden(true)
+                val wasVisible =
+                    withContext(Dispatchers.Main.immediate) {
+                        anyOverlayVisible.also { updateCaptureVisibility(true) }
+                    }
                 // 等悬浮窗退出合成，再截图或注入触摸。
                 if (wasVisible) delay(200)
                 return action()
             } finally {
-                captureHidden = false
-                taskOverlay?.setCaptureHidden(false)
-                shortcutOverlay?.setCaptureHidden(false)
-                campusOverlay?.setCaptureHidden(false)
-                ScreenControlOverlay.active?.setHidden(false)
+                withContext(NonCancellable + Dispatchers.Main.immediate) { updateCaptureVisibility(false) }
             }
+        }
+
+        private fun updateCaptureVisibility(hidden: Boolean) {
+            captureHidden = hidden
+            shortcutOverlay?.setCaptureHidden(hidden)
+            campusOverlay?.setCaptureHidden(hidden)
+            ScreenControlOverlay.active?.setHidden(hidden)
         }
     }
 }

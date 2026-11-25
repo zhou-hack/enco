@@ -102,7 +102,7 @@ internal object ShizukuConnection {
             MainScreenDevice(
                 service,
                 readMainScreen = { null },
-                captureFrame = PhoneTaskOverlayService::captureTaskFrame,
+                captureFrame = PhoneTaskOverlayService::withoutOverlay,
                 performTouch = PhoneTaskOverlayService::withTouchTarget,
                 performWithoutOverlay = PhoneTaskOverlayService::withoutOverlay,
                 recoverService = ::requireService,
