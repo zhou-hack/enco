@@ -528,6 +528,62 @@ class AppOperatorTest {
         }
 
     @Test
+    fun explainsHowToSelectAVisibleSettingsRowWithoutAClickableNode() =
+        runBlocking {
+            val inputs = mutableListOf<String>()
+            val replies =
+                ArrayDeque(
+                    listOf(
+                        """{"action":"tap","target":1}""",
+                        """{"action":"tap","x":500,"y":280}""",
+                        """{"action":"finish","success":true,"summary":"已打开显示设置"}""",
+                    ),
+                )
+            val model =
+                object : LlmClient {
+                    override fun stream(messages: List<LlmMessage>) =
+                        flowOf(
+                            replies.removeFirst(),
+                        ).also {
+                            inputs +=
+                                messages
+                                    .last()
+                                    .parts
+                                    .filterIsInstance<LlmPart.Text>()
+                                    .single()
+                                    .text
+                        }
+                }
+            val app = "com.android.settings"
+            val screen =
+                Observation(
+                    1,
+                    listOf(ScreenElement(1, "Display", false, false, false, bounds = IntRect(190, 250, 800, 320))),
+                    screenshot = Screenshot(byteArrayOf(1, 2, 3), 1, 1),
+                    packageName = app,
+                )
+            val performed = mutableListOf<Action>()
+
+            val result =
+                AppOperator(model, alwaysIncludeScreenshot = true).run(
+                    goal = "打开显示设置",
+                    apps = mapOf(app to "Settings"),
+                    launch = { true },
+                    observe = { screen },
+                    perform = { _, action ->
+                        performed += action
+                        AppPerformResult.DISPATCHED
+                    },
+                    settle = {},
+                )
+
+            assertEquals(TaskResult.Finished(true, "已打开显示设置"), result)
+            assertEquals(listOf(Action.TapAt(500, 280)), performed)
+            assertTrue(inputs[1].contains("tap=false"))
+            assertTrue(inputs[1].contains("根据截图使用 x、y 点按"))
+        }
+
+    @Test
     fun firstChoiceCanReadScreenshotAndLabeledElementsTogether() =
         runBlocking {
             val requests = mutableListOf<List<LlmMessage>>()

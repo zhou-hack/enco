@@ -429,7 +429,13 @@ class AppOperator(
                         }
 
                         AppActionDecision.INVALID -> {
-                            feedback = "动作不可用。请根据观察选择一个有效动作。"
+                            feedback =
+                                if (action is Action.Tap && AppActionGuard.target(screen, action)?.canTap == false) {
+                                    "编号 ${action.target} 的 tap=false，不能按编号点击。若当前截图确认它属于可触摸的菜单行或滑块，" +
+                                        "请根据截图使用 x、y 点按；否则换一个可操作的目标。"
+                                } else {
+                                    "动作不可用。请根据观察选择一个有效动作。"
+                                }
                             return@repeat
                         }
 

@@ -24,6 +24,7 @@ import xyz.her3.enco.core.api.ActionResult
 import xyz.her3.enco.core.api.Observation
 import xyz.her3.enco.core.guard.AppActionDecision
 import xyz.her3.enco.core.guard.AppActionGuard
+import xyz.her3.enco.core.guard.SettingsGuard
 import xyz.her3.enco.device.overlay.PhoneTaskOverlayService
 import xyz.her3.enco.device.stage.PhoneControlDevice
 import xyz.her3.enco.device.stage.toObservation
@@ -379,6 +380,9 @@ internal class AccessibilityDevice(
                             val y = (touch.y * window.height / 1000).coerceIn(0, window.height - 1)
                             val endX = (touch.toX * window.width / 1000).coerceIn(0, window.width - 1)
                             val endY = (touch.toY * window.height / 1000).coerceIn(0, window.height - 1)
+                            if (!touch.isSwipe && SettingsGuard.isProtectedTouch(snapshot.screen, x, y)) {
+                                return@withVerifiedRoot AppPerformResult.GUARD_REJECTED
+                            }
                             val covered = window.occluders.any { it.contains(x, y) || it.contains(endX, endY) }
                             if (covered || !window.bounds.contains(x, y) || !window.bounds.contains(endX, endY)) {
                                 return@withVerifiedRoot AppPerformResult.TARGET_CHANGED
@@ -520,9 +524,7 @@ internal class AccessibilityDevice(
         return screen.rawNodes.any { node ->
             if (!node.visible) return@any false
             val inputLabels = listOfNotNull(node.hintText, node.resourceId, node.contentDescription)
-            val settingLabels = listOfNotNull(node.text, node.contentDescription)
-            (node.canEdit && inputLabels.any(credential::containsMatchIn)) ||
-                (screen.packageName == "com.android.settings" && settingLabels.any(protectedSetting::containsMatchIn))
+            node.canEdit && inputLabels.any(credential::containsMatchIn)
         }
     }
 
@@ -538,12 +540,6 @@ internal class AccessibilityDevice(
         val credential =
             Regex("密码|密碼|验证码|驗證碼|password|passcode|passkey|verification.?code|\\botp\\b|\\bcvv\\b", RegexOption.IGNORE_CASE)
         val search = Regex("搜索|搜尋|搜寻|查找|search|query", RegexOption.IGNORE_CASE)
-        val protectedSetting =
-            Regex(
-                "无障碍|無障礙|開發人員選項|开发者选项|无线调试|無線偵錯|设备管理|權限|权限|密码|密碼|指纹|指紋|" +
-                    "accessibility|developer options|wireless debugging|permission|password|fingerprint",
-                RegexOption.IGNORE_CASE,
-            )
     }
 }
 

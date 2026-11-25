@@ -34,6 +34,7 @@ object AppActionGuard {
 
     fun protectedScreen(screen: Observation): Boolean =
         screen.requiresTakeover ||
+            (screen.packageName == SettingsGuard.PACKAGE_NAME && SettingsGuard.isProtectedPage(screen.rawNodes)) ||
             screen.rawNodes.any { node ->
                 node.visible && (
                     node.password || (
@@ -60,9 +61,11 @@ object AppActionGuard {
     ): AppActionDecision {
         if (protectedScreen(screen)) return AppActionDecision.TAKE_OVER
         val target = target(screen, action)
+        val settings = screen.packageName == SettingsGuard.PACKAGE_NAME
         if (target != null &&
             relatedTargets(screen, target).any {
                 protectedAction.containsMatchIn(it.label) ||
+                    (settings && SettingsGuard.isProtectedEntry(it.label)) ||
                     (requireExternalConfirmation && externalAction.containsMatchIn(it.label.trim()))
             }
         ) {

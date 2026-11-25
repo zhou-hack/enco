@@ -1,7 +1,21 @@
 package xyz.her3.enco.core.guard
 
+import xyz.her3.enco.core.api.Observation
+import xyz.her3.enco.core.api.RawNode
+
 object SettingsGuard {
     private const val PAGE_TITLE_PREFIX = "当前设置页标题："
+    internal const val PACKAGE_NAME = "com.android.settings"
+
+    private val protectedSetting =
+        Regex(
+            "无障碍|無障礙|開發人員選項|开发者选项|无线调试|無線偵錯|设备管理|權限|权限|密码|密碼|指纹|指紋|" +
+                "accessibility|developer options|wireless debugging|device admin|permission|password|fingerprint",
+            RegexOption.IGNORE_CASE,
+        )
+    private val toolbarIds = setOf("action_bar", "toolbar", "action_bar_container")
+    private val titleIds = setOf("action_bar_title", "action_bar_title_expand", "action_bar_title_collapse", "toolbar_title")
+    private val listClasses = setOf("RecyclerView", "ListView")
 
     private val navigationLabels =
         setOf(
@@ -89,4 +103,43 @@ object SettingsGuard {
             )
 
     fun requiresTakeover(label: String): Boolean = sensitiveTerms.any { label.contains(it, ignoreCase = true) }
+
+    internal fun isProtectedEntry(label: String): Boolean = protectedSetting.containsMatchIn(label)
+
+    internal fun isProtectedPage(nodes: List<RawNode>): Boolean {
+        val toolbars = nodes.filter { it.visible && it.resourceId?.substringAfterLast('/') in toolbarIds }
+        return nodes.any { node ->
+            node.isProtectedSetting() && !node.canTap && !node.canLongPress &&
+                (
+                    node.resourceId?.substringAfterLast('/') in titleIds ||
+                        toolbars.any { node.nodePath.take(it.nodePath.size) == it.nodePath }
+                )
+        }
+    }
+
+    fun isProtectedTouch(
+        screen: Observation,
+        x: Int,
+        y: Int,
+    ): Boolean {
+        if (screen.packageName != PACKAGE_NAME) return false
+        val byPath = screen.rawNodes.associateBy { it.nodePath }
+        return screen.rawNodes.any { node ->
+            if (!node.isProtectedSetting()) return@any false
+            // 部分系统把点击挂在列表上，文字和整行本身都没有点击标记。
+            val row =
+                (node.nodePath.size downTo 1).firstNotNullOfOrNull { depth ->
+                    val parent = byPath[node.nodePath.take(depth - 1)]
+                    if (parent?.className?.substringAfterLast('.') in listClasses) {
+                        byPath[node.nodePath.take(depth)]
+                    } else {
+                        byPath[node.nodePath.take(depth)]?.takeIf { it.canTap || it.canLongPress }
+                    }
+                }
+            val bounds = (row ?: node).bounds
+            x in bounds.left until bounds.right && y in bounds.top until bounds.bottom
+        }
+    }
+
+    private fun RawNode.isProtectedSetting(): Boolean = visible && listOfNotNull(text, contentDescription).any(::isProtectedEntry)
 }
