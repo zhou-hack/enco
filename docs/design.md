@@ -465,7 +465,7 @@ enco App 进程                                shell 助手进程（uid 2000，�
   - [DSH Go](https://github.com/ccch1mneyyy/dsh-go)（AGPL-3.0）：运行中插话与打断、桌宠式状态反馈、附件方案中的无障碍优先和流式助手设计思路
   - [humanize-agent](https://github.com/zhou-hack/humanize-agent)：三级记忆、权限审批、校园活动场景
 - 学术参考：Mobile-Agent-v2（规划 / 决策 / 反思多 Agent 协作）、AppAgent（基于探索的 App 操作经验）、Set-of-Mark Prompting（标注截图提升视觉定位）。
-- 使用的开源库和第三方 API 统一记录在 `docs/THIRD_PARTY_NOTICES.md`，满足大赛“列明开源组件与第三方 API”的要求。
+- 上游固定参考版本、原始许可证和实际构建依赖见 [第三方声明](THIRD_PARTY_NOTICES.md)，模型接口与配置见仓库或提交包根目录的 `README.md`。
 - 开发中使用 GitHub Copilot 等 AI 编程工具辅助，使用记录写入 `docs/devlog.md`，作为“创作过程记录”。
 
 ## 14. 主要风险与对策

@@ -1,5 +1,14 @@
 # 第三方声明
 
+## 上游设计参考
+
+enco 的源码、Prompt 和界面资源独立编写。下列项目的本地参考副本位于 Git 忽略的 `upstream/`，由 `scripts/init-upstream.ps1` 获取，仅供查阅设计。各参考版本的原始许可证与声明由上游仓库提供。enco 项目以根目录的 [Apache-2.0 许可证](../LICENSE) 发布。
+
+| 项目 | 固定参考版本 | 参考范围 | 上游许可证与声明 |
+|---|---|---|---|
+| [Mika](https://github.com/wangzan101/Mika) | [`0c9e27d`](https://github.com/wangzan101/Mika/tree/0c9e27d1ee3df3424aa58f9cc86b243d5ad641b5) | 后台虚拟屏、按屏观察、动作复核和悬浮任务状态 | [Apache-2.0](https://github.com/wangzan101/Mika/blob/0c9e27d1ee3df3424aa58f9cc86b243d5ad641b5/LICENSE) · [上游 NOTICE](https://github.com/wangzan101/Mika/blob/0c9e27d1ee3df3424aa58f9cc86b243d5ad641b5/NOTICE) |
+| [dsh-go](https://github.com/ccch1mneyyy/dsh-go) | [`ec32775`](https://github.com/ccch1mneyyy/dsh-go/tree/ec32775a412ffb126594fcfabd160df158f199d6) | 无障碍优先、流式助手、任务中断和运行状态反馈 | [GNU AGPL v3](https://github.com/ccch1mneyyy/dsh-go/blob/ec32775a412ffb126594fcfabd160df158f199d6/LICENSE) |
+
 ## 应用依赖
 
 | 组件 | 用途 | 许可证 |

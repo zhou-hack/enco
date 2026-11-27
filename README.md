@@ -50,4 +50,10 @@ Windows 下执行以下命令可检查代码格式并运行两模块 JVM 单元�
 - 聊天、视觉识别和手机任务使用用户在应用内配置的 OpenAI 兼容服务。Base URL 默认使用 Responses，也支持填写完整的 Chat Completions 接口地址。截图识别和手机任务使用支持图片输入的模型。
 - 语音支持下载 SenseVoiceSmall 后在本机转写，也支持配置 OpenAI 兼容的 `POST /v1/audio/transcriptions`。按 [使用说明](使用说明.md) 配置模型和权限。
 - 无障碍服务提供主屏控制。Shizuku 与本机无线调试可按需启用，后台虚拟屏需要 Shizuku 及设备支持。
-- 项目使用 Apache-2.0 许可证。开源组件、下载模型及许可证见提交包中的 `src/docs/THIRD_PARTY_NOTICES.md`（仓库路径为 `docs/THIRD_PARTY_NOTICES.md`）。AI 辅助开发与验证记录见 `src/docs/devlog.md`。
+
+## 上游设计参考与许可证
+
+- **Mika** 的后台虚拟屏、按屏观察和悬浮任务状态为 enco 提供了设计参考。上游采用 Apache-2.0。[Mika 上游仓库](https://github.com/wangzan101/Mika)
+- **dsh-go** 的无障碍优先、流式助手和任务中断为 enco 提供了设计参考。上游采用 GNU AGPL v3。[dsh-go 上游仓库](https://github.com/ccch1mneyyy/dsh-go)
+
+enco 的源码、Prompt 和界面资源独立编写，项目采用 Apache-2.0。固定参考版本、上游原始许可文件及应用依赖见 `docs/THIRD_PARTY_NOTICES.md`，AI 辅助开发与验证记录见 `docs/devlog.md`。在提交包中，这两份文档位于 `src/docs/`。

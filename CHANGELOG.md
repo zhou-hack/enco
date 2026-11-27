@@ -4,6 +4,7 @@
 
 ### 2026-11-27
 
+- `docs(license): 标注 Mika 和 dsh-go 设计来源及上游许可证`
 - `docs(release): 补充比赛版编译与使用说明`
 - `fix(device): 恢复常规手机操控`
 
