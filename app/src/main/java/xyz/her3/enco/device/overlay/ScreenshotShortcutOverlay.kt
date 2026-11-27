@@ -440,15 +440,6 @@ private fun PhoneTaskBall(
     onStop: () -> Unit,
     onOpenResult: () -> Unit,
 ) {
-    TaskBallAppearance(message, stringResource(message), action)
-}
-
-@Composable
-private fun TaskBallAppearance(
-    message: Int,
-    description: String,
-    action: Modifier,
-) {
     val colors = LocalEncoColors.current
     val description = stringResource(message)
     val running = message == R.string.phone_task_running
@@ -493,7 +484,13 @@ private fun TaskBallAppearance(
                     }
                 }
         } else {
-            Modifier.clickable(role = Role.Button, onClickLabel = stringResource(R.string.phone_task_open_result), onClick = onOpenResult)
+            Modifier.clickable(
+                interactionSource = null,
+                indication = null,
+                role = Role.Button,
+                onClickLabel = stringResource(R.string.phone_task_open_result),
+                onClick = onOpenResult,
+            )
         }
     Box(
         Modifier
