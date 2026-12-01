@@ -407,6 +407,13 @@
     <string name="schedule_course_drop_to_delete">拖到这里删除</string>
     <string name="schedule_course_move_unavailable">该节次无法容纳这门课程</string>
     <string name="schedule_import_image">图片导入课表</string>
+    <string name="schedule_portal_login">教务登录</string>
+    <string name="schedule_portal_title">登录教务系统</string>
+    <string name="schedule_portal_hint">在页面中完成登录并进入 /Main，然后点“读取课表”。enco 只临时使用 PHPSESSID。</string>
+    <string name="schedule_portal_read">读取课表</string>
+    <string name="schedule_portal_progress">正在导入课表 %1$d/25 周</string>
+    <string name="schedule_portal_cookie_missing">没有取得教务会话，请重新登录后再试。</string>
+    <string name="schedule_portal_failed">读取教务课表失败，请检查登录状态和网络后重试。</string>
     <string name="campus_reminder_settings">日程与课程提醒</string>
     <string name="campus_reminder_settings_hint">提前 15 分钟提醒，全天日程在当天 09:00 提醒</string>
     <string name="campus_reminder_enable">在系统设置中允许 enco 发送通知</string>

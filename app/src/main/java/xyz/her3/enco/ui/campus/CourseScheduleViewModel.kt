@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import xyz.her3.enco.R
 import xyz.her3.enco.campus.CampusCardStore
+import xyz.her3.enco.campus.FzScheduleImporter
 import xyz.her3.enco.core.campus.CampusCard
 import xyz.her3.enco.core.campus.CourseImageImporter
 import xyz.her3.enco.core.campus.CoursePeriod
@@ -45,6 +46,7 @@ internal data class CourseScheduleState(
     val periodsFailed: Boolean = false,
     val savingPeriods: Boolean = false,
     val analyzing: Boolean = false,
+    val portalProgress: Int? = null,
     val savingCourses: Boolean = false,
     val preview: CourseImportPreview? = null,
     val notice: Int? = null,
@@ -111,7 +113,7 @@ internal class CourseScheduleViewModel(
     fun analyze(uri: Uri) {
         val current = state.value
         if (!current.canImport) return
-        mutableState.update { it.copy(analyzing = true, notice = null, added = null) }
+        mutableState.update { it.copy(analyzing = true, portalProgress = null, notice = null, added = null) }
         importJob =
             viewModelScope.launch {
                 try {
@@ -128,7 +130,7 @@ internal class CourseScheduleViewModel(
                     if (proposal == null) {
                         notice(R.string.schedule_import_invalid)
                     } else {
-                        val candidates = newCourseCards(store.cards.first(), proposal.courses)
+                        val candidates = newCourseCards(emptyList(), proposal.courses)
                         val effective = coursePeriodsWithRows(current.periods, proposal.periodCount, proposal.noonCount)
                         val newPeriods = effective.size - current.periods.size
                         if (candidates.isEmpty() && newPeriods == 0) {
@@ -174,10 +176,51 @@ internal class CourseScheduleViewModel(
             }
     }
 
+    fun importFromPortal(sessionId: String) {
+        val current = state.value
+        if (!current.canImport || sessionId.isBlank()) return
+        mutableState.update { it.copy(analyzing = true, portalProgress = 0, notice = null, added = null) }
+        importJob =
+            viewModelScope.launch {
+                try {
+                    val batch =
+                        FzScheduleImporter().fetch("PHPSESSID=$sessionId") { week ->
+                            mutableState.update { it.copy(portalProgress = week) }
+                        }
+                    val candidates = newCourseCards(emptyList(), batch.courses)
+                    val effectivePeriods = coursePeriodsWithRows(current.periods, batch.periodCount, batch.noonCount)
+                    val newPeriods = effectivePeriods.size - current.periods.size
+                    if (candidates.isEmpty() && newPeriods == 0) {
+                        notice(if (batch.courses.isEmpty()) R.string.schedule_import_empty else R.string.schedule_import_duplicates)
+                    } else {
+                        mutableState.update {
+                            it.copy(
+                                preview =
+                                    CourseImportPreview(
+                                        courses = candidates,
+                                        unreadable = 0,
+                                        periodCount = batch.periodCount,
+                                        noonCount = batch.noonCount,
+                                        newPeriods = newPeriods,
+                                    ),
+                            )
+                        }
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Log.w(TAG, "读取教务课表失败：${error.javaClass.simpleName}")
+                    notice(R.string.schedule_portal_failed)
+                } finally {
+                    mutableState.update { it.copy(analyzing = false, portalProgress = null) }
+                }
+            }
+    }
+
     fun cancelImport() {
         if (state.value.savingCourses) return
         importJob?.cancel()
-        mutableState.update { it.copy(preview = null) }
+        mutableState.update { it.copy(preview = null, portalProgress = null) }
     }
 
     fun selectCourse(
@@ -199,7 +242,7 @@ internal class CourseScheduleViewModel(
         viewModelScope.launch {
             try {
                 val result =
-                    store.importCourses(
+                    store.replaceCourses(
                         preview.courses.filter { it.id in preview.selected },
                         preview.periodCount,
                         preview.noonCount,

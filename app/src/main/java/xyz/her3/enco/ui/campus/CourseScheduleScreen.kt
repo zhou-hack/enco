@@ -1,6 +1,9 @@
 package xyz.her3.enco.ui.campus
 
 import android.net.Uri
+import android.webkit.CookieManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -26,6 +29,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +46,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
@@ -61,13 +66,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.delay
 import xyz.her3.enco.R
 import xyz.her3.enco.core.campus.CampusCard
 import xyz.her3.enco.core.campus.CampusCardContent
 import xyz.her3.enco.core.campus.CourseGridBlock
+import xyz.her3.enco.core.campus.CourseOccurrence
 import xyz.her3.enco.core.campus.CoursePeriodRef
 import xyz.her3.enco.core.campus.WeeklyCourseGrid
 import xyz.her3.enco.core.campus.coursePeriodsWithRows
+import xyz.her3.enco.core.campus.currentOrNextCourse
 import xyz.her3.enco.core.campus.weeklyCourseGrid
 import xyz.her3.enco.ui.ControlIcon
 import xyz.her3.enco.ui.ControlSymbol
@@ -76,6 +85,7 @@ import xyz.her3.enco.ui.chat.ChatIconButton
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.LocalEncoColors
 import java.time.DayOfWeek
+import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -100,14 +110,109 @@ internal fun CourseScheduleScreen(
 ) {
     val colors = LocalEncoColors.current
     var editingPeriods by rememberSaveable { mutableStateOf(false) }
+    var portalLogin by rememberSaveable { mutableStateOf(false) }
+    var portalMainReached by rememberSaveable { mutableStateOf(false) }
+    var portalCookieMissing by rememberSaveable { mutableStateOf(false) }
+    var portalWebView by remember { mutableStateOf<WebView?>(null) }
     var weekOffset by rememberSaveable { mutableIntStateOf(0) }
+    var now by remember { mutableStateOf(LocalDateTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val time = LocalDateTime.now()
+            now = time
+            delay(60_000L - time.second * 1_000L - time.nano / 1_000_000)
+        }
+    }
+    val currentCourse = remember(state.cards, now) { currentOrNextCourse(state.cards, now)?.takeIf(CourseOccurrence::inProgress) }
     val weekStart = rememberCampusDate().with(DayOfWeek.MONDAY).plusWeeks(weekOffset.toLong())
     val pickImage =
         rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
             if (uri != null) editor.analyze(uri)
         }
+    val closePortalLogin = {
+        portalWebView?.stopLoading()
+        portalWebView?.destroy()
+        portalWebView = null
+        portalLogin = false
+        portalMainReached = false
+        portalCookieMissing = false
+    }
+    BackHandler(enabled = portalLogin, onBack = closePortalLogin)
+    if (portalLogin) {
+        EncoContentPage(
+            horizontalPadding = 12.dp,
+            footer = {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                    ScheduleAction(R.string.schedule_cancel, onClick = closePortalLogin)
+                    ScheduleAction(R.string.schedule_portal_read, enabled = portalMainReached) {
+                        val pageUrl = portalWebView?.url ?: "https://jw.fzrjxy.com/studentportal.php"
+                        val cookieHeader = CookieManager.getInstance().getCookie(pageUrl).orEmpty()
+                        val sessionId =
+                            cookieHeader
+                                .split(
+                                    ';',
+                                ).map(String::trim)
+                                .firstOrNull { it.startsWith("PHPSESSID=") }
+                                ?.substringAfter('=')
+                        if (sessionId.isNullOrBlank() || !sessionId.matches(Regex("[A-Za-z0-9_-]+"))) {
+                            portalCookieMissing = true
+                        } else {
+                            editor.importFromPortal(sessionId)
+                            closePortalLogin()
+                        }
+                    }
+                }
+            },
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                ChatIconButton(ControlSymbol.BACK, R.string.schedule_cancel, onClick = closePortalLogin)
+                EncoText(stringResource(R.string.schedule_portal_title), size = 20.sp, weight = FontWeight.SemiBold)
+            }
+            EncoText(stringResource(R.string.schedule_portal_hint), size = 12.sp, color = colors.muted)
+            if (portalCookieMissing) {
+                EncoText(
+                    stringResource(R.string.schedule_portal_cookie_missing),
+                    color = colors.error,
+                    size = 12.sp,
+                )
+            }
+            AndroidView(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                factory = { context ->
+                    WebView(context).apply {
+                        portalWebView = this
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        webViewClient =
+                            object : WebViewClient() {
+                                override fun onPageFinished(
+                                    view: WebView,
+                                    url: String,
+                                ) {
+                                    val page = Uri.parse(url)
+                                    portalMainReached =
+                                        page.host.equals("jw.fzrjxy.com", ignoreCase = true) &&
+                                        page.path
+                                            .orEmpty()
+                                            .trimEnd('/')
+                                            .endsWith("/Main", ignoreCase = true)
+                                }
+                            }
+                        loadUrl("https://jw.fzrjxy.com/studentportal.php")
+                    }
+                },
+            )
+        }
+        return
+    }
     val preview = schedule.preview
     val previewCourses = preview?.courses.orEmpty()
+    val visibleCards =
+        if (preview == null) {
+            state.cards
+        } else {
+            state.cards.filterNot { it.content is CampusCardContent.Course } + previewCourses
+        }
     val previewIds = remember(previewCourses) { previewCourses.map(CampusCard::id).toSet() }
     val grid =
         remember(schedule.periods, state.cards, previewCourses, preview?.periodCount, preview?.noonCount, weekStart) {
@@ -115,7 +220,7 @@ internal fun CourseScheduleScreen(
                 weeklyCourseGrid(schedule.periods, state.cards, weekStart)
             } else {
                 val periods = coursePeriodsWithRows(schedule.periods, preview.periodCount, preview.noonCount)
-                weeklyCourseGrid(periods, state.cards + previewCourses, weekStart)
+                weeklyCourseGrid(periods, visibleCards, weekStart)
             }
         }
     val notice = schedule.notice
@@ -132,6 +237,10 @@ internal fun CourseScheduleScreen(
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             EncoText(stringResource(R.string.enco_tab_course), Modifier.weight(1f), size = 30.sp, weight = FontWeight.Bold)
+            ScheduleAction(R.string.schedule_portal_login, enabled = schedule.canImport) {
+                portalCookieMissing = false
+                portalLogin = true
+            }
             ChatIconButton(ControlSymbol.EDIT, R.string.schedule_periods_edit, enabled = schedule.canImport) {
                 editingPeriods = true
             }
@@ -162,7 +271,27 @@ internal fun CourseScheduleScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                EncoText(stringResource(R.string.schedule_import_working), Modifier.weight(1f), size = 13.sp, color = colors.muted)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (schedule.portalProgress == null) {
+                        EncoText(stringResource(R.string.schedule_import_working), size = 13.sp, color = colors.muted)
+                    } else {
+                        EncoText(
+                            stringResource(R.string.schedule_portal_progress, schedule.portalProgress),
+                            size = 13.sp,
+                            color = colors.muted,
+                        )
+                        Box(
+                            Modifier.fillMaxWidth().height(4.dp).background(colors.line, RoundedCornerShape(2.dp)),
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth((schedule.portalProgress / 25f).coerceIn(0f, 1f))
+                                    .height(4.dp)
+                                    .background(colors.accent, RoundedCornerShape(2.dp)),
+                            )
+                        }
+                    }
+                }
                 ScheduleAction(R.string.schedule_cancel, onClick = editor::cancelImport)
             }
         } else if (schedule.added != null) {
@@ -203,6 +332,7 @@ internal fun CourseScheduleScreen(
             previewIds = previewIds,
             selected = preview?.selected,
             saving = schedule.savingCourses,
+            currentCourse = currentCourse,
             onSelectCourse = editor::selectCourse,
             onOpenCard = onOpenCard,
             onMoveCourse = onMoveCourse,
@@ -285,6 +415,7 @@ private fun WeekGrid(
     previewIds: Set<String>,
     selected: Set<String>?,
     saving: Boolean,
+    currentCourse: CourseOccurrence?,
     onSelectCourse: (String, Boolean) -> Unit,
     onOpenCard: (CampusCard) -> Unit,
     onMoveCourse: (CampusCard, Int, CoursePeriodRef?) -> Unit,
@@ -439,6 +570,7 @@ private fun WeekGrid(
                         browsing = selected == null,
                         pendingSelection = selected?.contains(block.card.id)?.takeIf { block.card.id in previewIds },
                         saving = saving,
+                        currentCourse = currentCourse,
                         onSelect = { onSelectCourse(block.card.id, it) },
                         onOpen = { if (drag == null) onOpenCard(block.card) },
                     )
@@ -509,6 +641,7 @@ private fun CourseBlock(
     browsing: Boolean,
     pendingSelection: Boolean?,
     saving: Boolean,
+    currentCourse: CourseOccurrence?,
     onSelect: (Boolean) -> Unit,
     onOpen: () -> Unit,
 ) {
@@ -524,11 +657,21 @@ private fun CourseBlock(
         )
     val (surface, foreground) = palette[Math.floorMod(block.card.title.hashCode(), palette.size)]
     val course = block.card.content as CampusCardContent.Course
+    val isCurrent =
+        currentCourse?.let { occurrence ->
+            occurrence.title == block.card.title &&
+                occurrence.course == course &&
+                block.weekday == occurrence.date.dayOfWeek.value &&
+                (course.date == null || course.date == occurrence.date.toString())
+        } == true
+    val currentOutline = Color.Black.copy(alpha = .32f).compositeOver(foreground)
     val description = stringResource(R.string.schedule_course_description, block.card.title, courseScheduleLabel(course, day), course.room)
     val shape = RoundedCornerShape(6.dp)
     val interaction =
         if (pendingSelection == null) {
-            Modifier.clickable(enabled = browsing, role = Role.Button, onClick = onOpen).then(dragGesture)
+            (if (isCurrent) Modifier.border(2.dp, currentOutline, shape) else Modifier)
+                .clickable(enabled = browsing, role = Role.Button, onClick = onOpen)
+                .then(dragGesture)
         } else {
             Modifier
                 .border(1.dp, colors.accent, shape)

@@ -109,11 +109,24 @@ internal class CampusCardStore(
         }
     }
 
-    suspend fun importCourses(
+    suspend fun replaceCourses(
         courses: List<CampusCard>,
         periodCount: Int,
         noonCount: Int,
-    ): CourseImportResult = importCards(courses, periodCount, noonCount, emptyList()).courses
+    ): CourseImportResult {
+        var result = CourseImportResult(0, 0)
+        store.edit { preferences ->
+            val existing = decodeCards(preferences)
+            val current = decodePeriods(preferences)
+            val effective = coursePeriodsWithRows(current, periodCount, noonCount)
+            val replacement = newCourseCards(emptyList(), courses.map { it.withCourseTimes(effective) })
+            val next = existing.filterNot { it.content is CampusCardContent.Course } + replacement
+            result = CourseImportResult(replacement.size, effective.size - current.size)
+            if (effective != current) preferences[periodsKey] = encoJson.encodeToString(effective)
+            if (next != existing) preferences[cardsKey] = encoJson.encodeToString(next)
+        }
+        return result
+    }
 
     suspend fun importScreenshot(draft: ScreenshotCampusDraft): ScreenshotImportResult {
         val timetable = draft.timetable?.takeIf { it.courses.isNotEmpty() }
