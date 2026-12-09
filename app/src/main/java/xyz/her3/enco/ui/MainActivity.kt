@@ -126,6 +126,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             EncoTheme {
                 var page by rememberSaveable { mutableStateOf(Page.CAMPUS) }
+                var computerExecution by rememberSaveable { mutableStateOf(false) }
+                var pairingFromChat by rememberSaveable { mutableStateOf(false) }
                 var settingsBack by rememberSaveable { mutableStateOf(Page.SETTINGS) }
                 var phoneBack by rememberSaveable { mutableStateOf(Page.CHAT) }
                 var detailBack by rememberSaveable { mutableStateOf(Page.CAMPUS) }
@@ -138,6 +140,13 @@ class MainActivity : ComponentActivity() {
                 var waitingForShizuku by rememberSaveable { mutableStateOf<ApprovedTask?>(null) }
                 var waitingForAppListPermission by rememberSaveable { mutableStateOf<ApprovedTask?>(null) }
                 val state by chat.state.collectAsState()
+                val relayState by relay.state.collectAsState()
+                LaunchedEffect(page, pairingFromChat, relayState.device) {
+                    if (page == Page.RELAY && pairingFromChat && relayState.device != null) {
+                        pairingFromChat = false
+                        page = Page.CHAT
+                    }
+                }
                 val board by campus.state.collectAsState()
                 val detail by campus.detail.collectAsState()
                 val task by PhoneTaskService.status.collectAsState()
@@ -205,6 +214,10 @@ class MainActivity : ComponentActivity() {
                     }
                 val back = {
                     if (page == Page.MODELS) chat.cancelSettingsAction()
+                    if (page == Page.RELAY && pairingFromChat) {
+                        pairingFromChat = false
+                        if (relayState.device == null) computerExecution = false
+                    }
                     if (waitingForShizuku != null) chat.declinePhoneRequest()
                     waitingForShizuku = null
                     page =
@@ -252,6 +265,14 @@ class MainActivity : ComponentActivity() {
                                         showVoiceNotice(R.string.composer_photo_voice_ready)
                                         return@transcript
                                     }
+                                    if (source == Page.CHAT && computerExecution) {
+                                        chat.editDraft(
+                                            chat.state.value.draft
+                                                .appendTranscript(text),
+                                        )
+                                        showVoiceNotice(R.string.voice_send_deferred)
+                                        return@transcript
+                                    }
                                     if (source == Page.CHAT && chat.state.value.screenshot != null) {
                                         chat.editDraft(
                                             chat.state.value.draft
@@ -265,7 +286,7 @@ class MainActivity : ComponentActivity() {
                                             null -> {
                                                 openTab(EncoTab.CHAT)
                                                 if (route.action == VoiceAction.OPEN ||
-                                                    chat.sendVoice(text, campus::processChatEdit)
+                                                    (!computerExecution && chat.sendVoice(text, campus::processChatEdit))
                                                 ) {
                                                     return@transcript
                                                 }
@@ -454,15 +475,33 @@ class MainActivity : ComponentActivity() {
                             }
 
                             Page.CHAT -> {
+                                fun openRelay(forPairing: Boolean) {
+                                    relay.prepareTransfer(state.chatId, state.draft, state.screenshot, chat.relayContext()) {
+                                        chat.clearTransferredDraft(state.chatId, state.draft, state.screenshot)
+                                    }
+                                    pairingFromChat = forPairing
+                                    page = Page.RELAY
+                                }
                                 ChatScreen(
                                     state = state,
+                                    computerExecution = computerExecution,
+                                    executionAvailable = !relayState.loading && !relayState.busy,
                                     onEditDraft = chat::editDraft,
-                                    onSend = { chat.send(campus::processPhoto, campus::processChatEdit) },
-                                    onChoosePhoto = pickChatPhoto,
-                                    onOpenRelay = {
-                                        relay.prepareTransfer(state.chatId, state.draft, state.screenshot, chat.relayContext())
-                                        page = Page.RELAY
+                                    onSend = {
+                                        if (!computerExecution) {
+                                            chat.send(campus::processPhoto, campus::processChatEdit)
+                                        } else {
+                                            val needsPairing = relayState.device == null
+                                            openRelay(needsPairing)
+                                            if (!needsPairing) relay.submit(retry = false)
+                                        }
                                     },
+                                    onChoosePhoto = pickChatPhoto,
+                                    onChangeExecution = {
+                                        computerExecution = !computerExecution
+                                        if (computerExecution && relayState.device == null) openRelay(forPairing = true)
+                                    },
+                                    onOpenComputerSessions = { openRelay(forPairing = false) },
                                     onRemoveScreenshot = chat::removeScreenshot,
                                     onNewChat = chat::newChat,
                                     onOpenChat = chat::openChat,
@@ -490,7 +529,15 @@ class MainActivity : ComponentActivity() {
                             }
 
                             Page.RELAY -> {
-                                RelayScreen(relay, activityResumed && visible, back)
+                                RelayScreen(
+                                    relay,
+                                    active = activityResumed && visible,
+                                    onPhoneExecution = {
+                                        computerExecution = false
+                                        back()
+                                    },
+                                    onBack = back,
+                                )
                             }
 
                             Page.MODELS -> {

@@ -165,6 +165,20 @@ internal class ChatViewModel(
         mutableState.update { it.copy(draft = text) }
     }
 
+    fun clearTransferredDraft(
+        chatId: Long,
+        draft: String,
+        screenshot: Bitmap?,
+    ) {
+        mutableState.update {
+            if (it.chatId == chatId && it.draft == draft && it.screenshot === screenshot) {
+                it.copy(draft = "", screenshot = null)
+            } else {
+                it
+            }
+        }
+    }
+
     fun newChat() = openChat(nextChatId++)
 
     fun openTaskResult(taskId: String) {

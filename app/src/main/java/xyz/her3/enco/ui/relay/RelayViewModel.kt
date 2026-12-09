@@ -108,6 +108,7 @@ internal class RelayViewModel(
     private val uncertainDrafts = mutableSetOf<String?>()
     private var openedFromChat: Long? = null
     private var sourcePrompt = ""
+    private var onTransferSubmitted: () -> Unit = {}
     private var sourceScreenshot: Bitmap? = null
     private var summarize: suspend (String) -> Pair<String, String> = { prompt ->
         encoJson.encodeToString(listOf(ChatMessage("user", prompt))) to "full"
@@ -131,6 +132,7 @@ internal class RelayViewModel(
         prompt: String,
         screenshot: Bitmap?,
         summarize: suspend (String) -> Pair<String, String>,
+        onSubmitted: () -> Unit,
     ) {
         if (state.value.busy && !state.value.loading) return
         val fromDifferentChat = openedFromChat != chatId
@@ -148,6 +150,7 @@ internal class RelayViewModel(
         sourcePrompt = prompt
         sourceScreenshot = screenshot
         this.summarize = summarize
+        onTransferSubmitted = onSubmitted
         open(null)
     }
 
@@ -343,7 +346,11 @@ internal class RelayViewModel(
     ) {
         drafts.remove(previousId)
         uncertainDrafts.remove(previousId)
-        if (previousId == null) eventCursors = emptyMap()
+        if (previousId == null) {
+            eventCursors = emptyMap()
+            onTransferSubmitted()
+            onTransferSubmitted = {}
+        }
         mutable.update {
             it.copy(session = session, draft = RelayDraft(), screenshot = if (previousId == null) null else it.screenshot)
         }

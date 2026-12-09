@@ -54,6 +54,7 @@ import xyz.her3.enco.relay.RelayEvent
 import xyz.her3.enco.relay.RelayFile
 import xyz.her3.enco.relay.RelayQuestion
 import xyz.her3.enco.relay.RelayTask
+import xyz.her3.enco.ui.chat.ChatExecutionMenu
 import xyz.her3.enco.ui.chat.ChatPage
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.LocalEncoColors
@@ -62,6 +63,7 @@ import xyz.her3.enco.ui.theme.LocalEncoColors
 internal fun RelayScreen(
     model: RelayViewModel,
     active: Boolean,
+    onPhoneExecution: () -> Unit,
     onBack: () -> Unit,
 ) {
     val state by model.state.collectAsState()
@@ -93,6 +95,7 @@ internal fun RelayScreen(
                 weight = FontWeight.Bold,
                 maxLines = 2,
             )
+            ChatExecutionMenu(computer = true, enabled = !state.busy || state.loading, onChangeExecution = onPhoneExecution)
         }
         if (state.loading || state.busy) EncoText(stringResource(R.string.relay_working), color = colors.muted)
         state.syncNotice?.takeIf { it != state.notice }?.let { EncoText(stringResource(it), color = colors.error) }

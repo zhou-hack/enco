@@ -75,10 +75,13 @@ import xyz.her3.enco.ui.theme.floatingSurface
 @Composable
 internal fun ChatScreen(
     state: ChatState,
+    computerExecution: Boolean,
+    executionAvailable: Boolean,
     onEditDraft: (String) -> Unit,
     onSend: () -> Unit,
     onChoosePhoto: () -> Unit,
-    onOpenRelay: () -> Unit,
+    onChangeExecution: () -> Unit,
+    onOpenComputerSessions: () -> Unit,
     onRemoveScreenshot: () -> Unit,
     onNewChat: () -> Unit,
     onOpenChat: (Long) -> Unit,
@@ -139,27 +142,7 @@ internal fun ChatScreen(
                         )
                     }
                 }
-                Row(
-                    modifier =
-                        Modifier
-                            .widthIn(max = 138.dp)
-                            .floatingSurface()
-                            .clickable(enabled = !busy, role = Role.Button, onClick = onModelSettings)
-                            .heightIn(min = 44.dp)
-                            .padding(horizontal = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    EncoText(
-                        state.model.ifBlank { stringResource(R.string.model_settings) },
-                        modifier = Modifier.weight(1f, fill = false),
-                        weight = FontWeight.SemiBold,
-                        size = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    ControlIcon(ControlSymbol.DOWN, Modifier.size(14.dp), colors.muted)
-                }
+                ChatExecutionMenu(computerExecution, !busy && executionAvailable, onChangeExecution)
                 ChatIconButton(ControlSymbol.EDIT, R.string.chat_new, enabled = !busy, onClick = onNewChat)
             }
 
@@ -171,7 +154,7 @@ internal fun ChatScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         EncoText(stringResource(R.string.chat_empty_title), size = 29.sp, weight = FontWeight.Bold)
-                        if (state.model.isBlank() && !state.loading) {
+                        if (!computerExecution && state.model.isBlank() && !state.loading) {
                             Row(
                                 Modifier
                                     .floatingSurface()
@@ -307,16 +290,19 @@ internal fun ChatScreen(
                     EncoText(task.statusText(), size = 12.sp, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            EncoText(
-                stringResource(R.string.relay_open),
-                Modifier
-                    .align(Alignment.End)
-                    .clickable(enabled = !busy, role = Role.Button, onClick = onOpenRelay)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                color = if (busy) colors.muted else colors.accent,
-                weight = FontWeight.SemiBold,
+            Composer(
+                state,
+                task.running,
+                computerExecution,
+                executionAvailable,
+                onEditDraft,
+                onSend,
+                onStop,
+                onStopPhoneTask,
+                onPhoneControl,
+                onModelSettings,
+                onChoosePhoto,
             )
-            Composer(state, task.running, onEditDraft, onSend, onStop, onStopPhoneTask, onPhoneControl, onModelSettings, onChoosePhoto)
         }
 
         if (drawer) {
@@ -340,6 +326,10 @@ internal fun ChatScreen(
                 onPhoneControl = {
                     drawer = false
                     onPhoneControl()
+                },
+                onOpenComputerSessions = {
+                    drawer = false
+                    onOpenComputerSessions()
                 },
                 onModelSettings = {
                     drawer = false
@@ -391,6 +381,7 @@ private fun ChatDrawer(
     onOpenChat: (Long) -> Unit,
     onOpenCampus: () -> Unit,
     onPhoneControl: () -> Unit,
+    onOpenComputerSessions: () -> Unit,
     onModelSettings: () -> Unit,
 ) {
     val colors = LocalEncoColors.current
@@ -448,6 +439,7 @@ private fun ChatDrawer(
             }
             DrawerRow(ControlSymbol.HOME, stringResource(R.string.campus_title), onClick = onOpenCampus)
             DrawerRow(ControlSymbol.PHONE, stringResource(R.string.screen_control_title), onClick = onPhoneControl)
+            DrawerRow(ControlSymbol.CHAT, stringResource(R.string.relay_sessions), enabled = !busy, onClick = onOpenComputerSessions)
             DrawerRow(ControlSymbol.LAYERS, stringResource(R.string.model_settings), enabled = !busy, onClick = onModelSettings)
         }
     }
@@ -569,6 +561,8 @@ private fun VirtualTaskContents(task: PhoneTaskStatus) {
 private fun Composer(
     state: ChatState,
     taskRunning: Boolean,
+    computerExecution: Boolean,
+    executionAvailable: Boolean,
     onEditDraft: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
@@ -624,8 +618,14 @@ private fun Composer(
                     R.string.chat_send,
                     primary = true,
                     floating = false,
-                    enabled = (state.draft.isNotBlank() || state.screenshot != null) && !state.loading && !busy,
-                    onClick = if (state.model.isBlank()) onModelSettings else onSend,
+                    enabled =
+                        !busy &&
+                            if (computerExecution) {
+                                executionAvailable && state.draft.isNotBlank()
+                            } else {
+                                !state.loading && (state.draft.isNotBlank() || state.screenshot != null)
+                            },
+                    onClick = if (!computerExecution && state.model.isBlank()) onModelSettings else onSend,
                 )
             }
         }
