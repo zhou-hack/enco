@@ -46,6 +46,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
     implementation(libs.okhttp.sse)
+    implementation(libs.zxing.scanner)
     implementation(libs.htmlcleaner) {
         exclude(group = "org.jdom", module = "jdom2")
     }

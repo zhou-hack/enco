@@ -82,6 +82,8 @@ import xyz.her3.enco.ui.chat.ChatScreen
 import xyz.her3.enco.ui.chat.ChatViewModel
 import xyz.her3.enco.ui.confirm.PhoneTaskLaunchHelpDialog
 import xyz.her3.enco.ui.confirm.PhoneTaskPermissionDialog
+import xyz.her3.enco.ui.relay.RelayScreen
+import xyz.her3.enco.ui.relay.RelayViewModel
 import xyz.her3.enco.ui.screen.ScreenControlService
 import xyz.her3.enco.ui.settings.model.ModelSettingsScreen
 import xyz.her3.enco.ui.settings.model.TranscriptionSettingsScreen
@@ -99,6 +101,7 @@ class MainActivity : ComponentActivity() {
     private var openedScreenshot by mutableStateOf(false)
     private var openedReminder by mutableStateOf<EncoTab?>(null)
     private val chat by viewModels<ChatViewModel>()
+    private val relay by viewModels<RelayViewModel>()
     private val campus by viewModels<CampusBoardViewModel>()
     private val scheduleEditor by viewModels<CourseScheduleViewModel>()
     private val transcription by viewModels<TranscriptionSettingsViewModel>()
@@ -206,6 +209,7 @@ class MainActivity : ComponentActivity() {
                     waitingForShizuku = null
                     page =
                         when (page) {
+                            Page.RELAY -> Page.CHAT
                             Page.MODELS -> settingsBack
                             Page.TRANSCRIPTION -> Page.SETTINGS
                             Page.PHONE -> phoneBack
@@ -455,6 +459,10 @@ class MainActivity : ComponentActivity() {
                                     onEditDraft = chat::editDraft,
                                     onSend = { chat.send(campus::processPhoto, campus::processChatEdit) },
                                     onChoosePhoto = pickChatPhoto,
+                                    onOpenRelay = {
+                                        relay.prepareTransfer(state.chatId, state.draft, state.screenshot, chat.relayContext())
+                                        page = Page.RELAY
+                                    },
                                     onRemoveScreenshot = chat::removeScreenshot,
                                     onNewChat = chat::newChat,
                                     onOpenChat = chat::openChat,
@@ -479,6 +487,10 @@ class MainActivity : ComponentActivity() {
                                     task = task,
                                     onStopPhoneTask = ::stopPhoneTask,
                                 )
+                            }
+
+                            Page.RELAY -> {
+                                RelayScreen(relay, activityResumed && visible, back)
                             }
 
                             Page.MODELS -> {
@@ -946,6 +958,7 @@ class MainActivity : ComponentActivity() {
         CHAT(EncoTab.CHAT),
         SETTINGS(EncoTab.SETTINGS),
         DETAIL,
+        RELAY,
         MODELS,
         TRANSCRIPTION,
         PHONE,

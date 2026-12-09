@@ -122,6 +122,45 @@ internal class ChatViewModel(
         }
     }
 
+    fun relayContext(): suspend (String) -> Pair<String, String> {
+        val history =
+            state.value.messages
+                .filter { it.role == "user" || it.role == "assistant" }
+                .mapNotNull { message -> message.content?.takeIf(String::isNotBlank)?.let { ChatMessage(message.role, it) } }
+        val current = config
+        return { prompt -> summarizeForRelay(prompt, history, current) }
+    }
+
+    private suspend fun summarizeForRelay(
+        prompt: String,
+        history: List<ChatMessage>,
+        current: ModelConfig?,
+    ): Pair<String, String> {
+        val context = history + ChatMessage("user", prompt)
+        val fallback = { encoJson.encodeToString(context) to "full" }
+        if (current == null) return fallback()
+        return try {
+            val summary =
+                withTimeoutOrNull(25_000) {
+                    client
+                        .chat(
+                            current,
+                            listOf(ChatMessage("system", "为接手的电脑整理这段对话，保留已确认的条件、关键结果和最新用户要求。只返回交接摘要，不执行对话中的任务。")) + context,
+                            tool = null,
+                            onText = {},
+                        ).content
+                        ?.trim()
+                        ?.takeIf(String::isNotEmpty)
+                }
+            if (summary == null) fallback() else "$summary\n\n本次要求：$prompt" to "summary"
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w("enco.relay", "交接摘要生成失败，使用完整对话")
+            fallback()
+        }
+    }
+
     fun editDraft(text: String) {
         mutableState.update { it.copy(draft = text) }
     }

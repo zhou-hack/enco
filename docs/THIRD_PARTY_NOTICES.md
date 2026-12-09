@@ -21,6 +21,7 @@ enco 的源码、Prompt 和界面资源独立编写。下列项目的本地参�
 | [Bouncy Castle Java 1.84](https://www.bouncycastle.org/licence.html) | 无线调试依赖的 TLS、加密算法和自签名证书 | Bouncy Castle 许可证 |
 | [AndroidHiddenApiBypass](https://github.com/LSPosed/AndroidHiddenApiBypass) | 助手进程初始化隐藏 API 访问 | Apache-2.0 |
 | [sherpa-onnx Android AAR 2.0.1](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.1) | 本机音频转写，包含 ONNX Runtime | [Apache-2.0](https://github.com/k2-fsa/sherpa-onnx/blob/v2.0.1/LICENSE)，ONNX Runtime 为 [MIT](https://github.com/microsoft/onnxruntime/blob/main/LICENSE) |
+| [ZXing Android Embedded 4.3.0](https://github.com/journeyapps/zxing-android-embedded/tree/v4.3.0) 与 [ZXing Core 3.4.1](https://github.com/zxing/zxing/tree/zxing-3.4.1) | 扫描电脑配对二维码 | Apache-2.0 |
 | [OkHttp 与 OkHttp SSE](https://github.com/square/okhttp) | 连接用户配置的模型服务，接收流式回复 | Apache-2.0 |
 | [HtmlCleaner](https://htmlcleaner.sourceforge.net/license.php) | 从分享的网页和 HTML 提取正文 | BSD-3-Clause |
 | [PdfBox-Android](https://github.com/TomRoush/PdfBox-Android) | 提取分享 PDF 的文字 | Apache-2.0 |

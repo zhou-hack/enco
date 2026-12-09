@@ -90,6 +90,7 @@ AGP 9 起默认开启内置 Kotlin，AI 很容易按旧教程写错，务必注�
 | `androidx.lifecycle:lifecycle-viewmodel` | 2.11.0 | 聊天状态与请求的生命周期 | Apache-2.0 |
 | `androidx.lifecycle:lifecycle-service` | 2.11.0 | `LifecycleService`：悬浮球和主屏任务状态条所在的前台服务里使用 Compose | Apache-2.0 |
 | `androidx.navigation:navigation-compose` | 2.10.2 | 页面导航，用 `@Serializable` 的类型安全路由 | Apache-2.0 |
+| `com.journeyapps:zxing-android-embedded`（含 `com.google.zxing:core`） | 4.3.0 / 3.4.1 | 扫描电脑 Relay 配对二维码 | Apache-2.0 |
 | `com.mikepenz:multiplatform-markdown-renderer-m3` | 0.46.0 | 对话消息里的 Markdown 渲染 | Apache-2.0 |
 | `io.coil-kt.coil3:coil-compose` | 3.6.3 | 显示时间线和任务详情里存成文件的截图 | Apache-2.0 |
 
@@ -165,6 +166,7 @@ AGP 9 起默认开启内置 Kotlin，AI 很容易按旧教程写错，务必注�
 
 ### 6.1 网络与模型
 
+- 电脑转交使用独立的 Relay v1 客户端。默认先解析 `my.her3.xyz`，再访问 `https://<IP>:9174`，按 IP 验证证书。二维码可指定其他 HTTPS Relay，域名同样先解析为 IP。
 - 生成请求默认发到 `{baseUrl}/responses`。已有模型地址迁移到同一 Base URL 的 Responses 路径并沿用密钥。模型设置中填写完整的 `/chat/completions` 可显式使用旧协议。云端语音转写使用独立的 `/audio/transcriptions`。
 - 模型地址使用 HTTPS。本机模型可使用 `localhost` 或 `127.0.0.1` 的 HTTP 地址。
 - `okhttp-sse` 读取流式正文。Responses 需要 `response.completed` 确认结束，断开和 `response.incomplete` 作为失败处理。Chat Completions 沿用 `[DONE]` 或连接结束的读取规则。

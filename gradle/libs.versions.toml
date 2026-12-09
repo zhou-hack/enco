@@ -38,6 +38,7 @@ kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-c
 shizuku-api = { module = "dev.rikka.shizuku:api", version.ref = "shizuku" }
 shizuku-provider = { module = "dev.rikka.shizuku:provider", version.ref = "shizuku" }
 hiddenapibypass = { module = "org.lsposed.hiddenapibypass:hiddenapibypass", version.ref = "hiddenapibypass" }
+zxing-scanner = { module = "com.journeyapps:zxing-android-embedded", version = "4.3.0" }
 sherpa-onnx = { module = "org.k2fsa:sherpa-onnx", version.ref = "sherpa-onnx" }
 
 [plugins]

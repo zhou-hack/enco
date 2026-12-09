@@ -78,6 +78,7 @@ internal fun ChatScreen(
     onEditDraft: (String) -> Unit,
     onSend: () -> Unit,
     onChoosePhoto: () -> Unit,
+    onOpenRelay: () -> Unit,
     onRemoveScreenshot: () -> Unit,
     onNewChat: () -> Unit,
     onOpenChat: (Long) -> Unit,
@@ -306,6 +307,15 @@ internal fun ChatScreen(
                     EncoText(task.statusText(), size = 12.sp, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+            EncoText(
+                stringResource(R.string.relay_open),
+                Modifier
+                    .align(Alignment.End)
+                    .clickable(enabled = !busy, role = Role.Button, onClick = onOpenRelay)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                color = if (busy) colors.muted else colors.accent,
+                weight = FontWeight.SemiBold,
+            )
             Composer(state, task.running, onEditDraft, onSend, onStop, onStopPhoneTask, onPhoneControl, onModelSettings, onChoosePhoto)
         }
 
