@@ -1,6 +1,11 @@
 package xyz.her3.enco.ui.relay
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -38,8 +44,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -70,7 +74,22 @@ internal fun RelayScreen(
     var revokeDevice by remember { mutableStateOf<Boolean?>(null) }
     var confirmRetry by remember { mutableStateOf(false) }
     var pendingFile by remember { mutableStateOf<RelayFile?>(null) }
-    val scan = rememberLauncherForActivityResult(ScanContract()) { result -> result.contents?.let(model::scan) }
+    val context = LocalContext.current
+    var scanning by rememberSaveable { mutableStateOf(false) }
+    var cameraNotice by rememberSaveable { mutableStateOf<Int?>(null) }
+    val cameraPermission =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            scanning = granted
+            cameraNotice = if (granted) null else R.string.relay_camera_permission
+        }
+    val startScan = {
+        cameraNotice = null
+        if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            scanning = true
+        } else {
+            cameraPermission.launch(Manifest.permission.CAMERA)
+        }
+    }
     val choose = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents(), model::attach)
     val save =
         rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
@@ -82,7 +101,13 @@ internal fun RelayScreen(
     LaunchedEffect(active, state.device, session?.id) {
         if (active && state.device != null) model.watch(session?.id)
     }
-    val back = { if (session != null) model.open(null) else onBack() }
+    val back = {
+        when {
+            scanning -> scanning = false
+            session != null -> model.open(null)
+            else -> onBack()
+        }
+    }
     BackHandler { back() }
     val colors = LocalEncoColors.current
     ChatPage {
@@ -103,12 +128,45 @@ internal fun RelayScreen(
             EncoText(stringResource(it), color = if (it == R.string.relay_saved_file) colors.text else colors.error)
         }
         if (state.device == null && !state.loading) {
-            EncoText(stringResource(R.string.relay_pair_help), Modifier.padding(vertical = 12.dp))
-            val scanHint = stringResource(R.string.relay_scan_hint)
-            RelayAction(R.string.relay_scan, enabled = !state.busy, primary = true) {
-                scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt(scanHint).setBeepEnabled(false))
+            if (scanning && state.pair == null) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    EncoText(stringResource(R.string.relay_scan_hint), color = colors.muted)
+                    if (active && context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                        RelayQrPreview(
+                            onResult = { raw ->
+                                scanning = false
+                                model.scan(raw)
+                            },
+                            onCameraError = {
+                                scanning = false
+                                cameraNotice = R.string.relay_camera_unavailable
+                            },
+                        )
+                    }
+                    RelayAction(R.string.relay_cancel) { scanning = false }
+                }
+            } else {
+                EncoText(stringResource(R.string.relay_pair_help), Modifier.padding(vertical = 12.dp))
+                cameraNotice?.let { EncoText(stringResource(it), color = colors.error) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RelayAction(R.string.relay_scan, enabled = !state.busy, primary = true, onClick = startScan)
+                    if (cameraNotice == R.string.relay_camera_permission) {
+                        RelayAction(R.string.relay_camera_settings) {
+                            val appUri = Uri.fromParts("package", context.packageName, null)
+                            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, appUri))
+                        }
+                    }
+                }
+                if (state.draft.prompt.isNotBlank()) EncoText(stringResource(R.string.relay_draft_kept), Modifier.padding(top = 12.dp))
             }
-            if (state.draft.prompt.isNotBlank()) EncoText(stringResource(R.string.relay_draft_kept), Modifier.padding(top = 12.dp))
         } else if (state.device != null) {
             if (session == null) {
                 EncoText(
