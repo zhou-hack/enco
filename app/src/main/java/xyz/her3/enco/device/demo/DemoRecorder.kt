@@ -6,9 +6,9 @@ import android.view.accessibility.AccessibilityNodeInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import xyz.her3.enco.core.demo.DemoActionKind
-import xyz.her3.enco.core.demo.DemoEvent
 import xyz.her3.enco.core.demo.DemoNode
 import xyz.her3.enco.core.demo.DemoRecording
+import xyz.her3.enco.core.demo.DemoRecordingSession
 import xyz.her3.enco.core.demo.DemoTreeWalk
 
 /** 录制的状态。 */
@@ -34,70 +34,44 @@ internal sealed interface DemoRecordingState {
     ) : DemoRecordingState
 }
 
-/** 从控件节点上复制出来的定位信息。节点本身在使用后立即释放。 */
-internal data class DemoControlInfo(
-    val label: String,
-    val resourceId: String?,
-    val className: String?,
-) {
-    companion object {
-        val EMPTY = DemoControlInfo("", null, null)
-    }
-}
-
 /**
  * 示教录制器。只在用户打开录制后工作，其余时间收到的事件全部丢弃。
+ *
+ * 这里只做两件事：把无障碍事件翻译成中性输入，以及读取控件树。
+ * 一个事件要不要记下来，全部由 [DemoRecordingSession] 决定，那部分不依赖 Android，
+ * 并有测试覆盖。
  *
  * 录制的目的是让模型知道“该点哪里”，所以只保留控件的标签和定位信息，
  * 不保留用户输入的任何文字。当前页面出现密码框或验证码框时暂停录制。
  */
 internal object DemoRecorder {
     private const val LABEL_LIMIT = 60
-    private const val MAX_EVENTS = 200
-    private const val CLICK_DEBOUNCE_MS = 300L
-    private const val CONTENT_CHECK_INTERVAL_MS = 300L
 
     private val mutableState = MutableStateFlow<DemoRecordingState>(DemoRecordingState.Idle)
     val state = mutableState.asStateFlow()
 
-    private val events = ArrayList<DemoEvent>()
-    private var packageName: String = ""
-    private var paused = false
-    private var lastClickAt = 0L
-    private var lastContentCheckAt = 0L
-    private var signature: String = ""
-    private var awaitingChange = false
+    private var session: DemoRecordingSession? = null
 
     /** 开始录制。[targetPackage] 是用户要演示的应用包名。 */
     fun start(targetPackage: String) {
-        events.clear()
-        packageName = targetPackage
-        paused = false
-        lastClickAt = 0L
-        signature = ""
-        awaitingChange = false
-        mutableState.value = DemoRecordingState.Recording(targetPackage, 0)
+        session = DemoRecordingSession(targetPackage)
+        publish()
     }
 
     /** 停止录制。录到的动作少于两步时结果作废，返回 false。 */
     fun stop(): Boolean {
-        if (!isRecording()) return false
-        val recording = DemoRecording(packageName, events.toList())
-        val usable = recording.events.size >= 2
-        mutableState.value = if (usable) DemoRecordingState.Finished(recording) else DemoRecordingState.Idle
-        return usable
+        val current = session ?: return false
+        val recording = current.finish()
+        session = null
+        mutableState.value = recording?.let { DemoRecordingState.Finished(it) } ?: DemoRecordingState.Idle
+        return recording != null
     }
 
     /** 用户放弃这次录制。 */
     fun discard() {
-        events.clear()
-        packageName = ""
-        paused = false
+        session = null
         mutableState.value = DemoRecordingState.Idle
     }
-
-    private fun isRecording(): Boolean =
-        mutableState.value is DemoRecordingState.Recording || mutableState.value is DemoRecordingState.Paused
 
     /**
      * 由无障碍服务转交事件。[root] 是事件发生时的窗口根节点，用来读取控件信息和判断页面。
@@ -107,61 +81,85 @@ internal object DemoRecorder {
         event: AccessibilityEvent,
         root: AccessibilityNodeInfo?,
     ) {
-        if (!isRecording() || root == null) return
+        val current = session ?: return
+        if (root == null) return
         // 只录制目标应用里的操作。切到别的应用（包括回到 enco）时不记录。
-        if (root.packageName?.toString().orEmpty() != packageName) return
+        if (root.packageName?.toString().orEmpty() != current.packageName) return
         val now = SystemClock.uptimeMillis()
-        // 页面内容变化的事件在滚动和动画时非常频繁，只在有动作待确认时才读取页面，
-        // 并且限制频率，避免录制时拖慢手机。
         val contentChanged = event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
-        if (contentChanged && (!awaitingChange || now - lastContentCheckAt < CONTENT_CHECK_INTERVAL_MS)) return
-        if (contentChanged) lastContentCheckAt = now
+        // 页面内容变化的事件在滚动和动画时非常频繁，只在有动作待确认时才读取页面。
+        if (contentChanged && !current.shouldInspectContentChange(now)) return
+
         // 每个参与处理的事件都检查敏感页面，输入密码时往往只有内容变化事件。
-        if (containsCredentialField(root)) {
-            paused = true
-            publish()
+        val sensitive = containsCredentialField(root)
+        if (sensitive) {
+            if (!current.isPaused) {
+                current.pauseForSensitivePage()
+                publish()
+            }
             return
         }
-        if (paused) {
+        if (current.isPaused) {
             // 离开敏感页面后继续，这个事件照常处理。
-            paused = false
-            signature = screenSignature(root)
-            publish()
+            current.resumeAfterSensitivePage(screenSignature(root))
         }
         when (event.eventType) {
-            AccessibilityEvent.TYPE_VIEW_CLICKED -> recordClick(event, DemoActionKind.TAP)
-            AccessibilityEvent.TYPE_VIEW_LONG_CLICKED -> recordClick(event, DemoActionKind.LONG_PRESS)
-            AccessibilityEvent.TYPE_VIEW_SCROLLED -> recordScroll(event)
-            AccessibilityEvent.TYPE_VIEW_FOCUSED -> recordFocus(event)
-            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> settleAction(root)
+            AccessibilityEvent.TYPE_VIEW_CLICKED -> {
+                recordClick(event, current, DemoActionKind.TAP, root, now)
+            }
+
+            AccessibilityEvent.TYPE_VIEW_LONG_CLICKED -> {
+                recordClick(event, current, DemoActionKind.LONG_PRESS, root, now)
+            }
+
+            AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
+                recordScroll(event, current, root, now)
+            }
+
+            AccessibilityEvent.TYPE_VIEW_FOCUSED -> {
+                recordFocus(event, current, root, now)
+            }
+
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
+                current.screenChanged(screenSignature(root), now)
+            }
         }
+        publish()
     }
 
     private fun recordClick(
         event: AccessibilityEvent,
+        current: DemoRecordingSession,
         kind: DemoActionKind,
+        root: AccessibilityNodeInfo,
+        now: Long,
     ) {
-        val now = SystemClock.uptimeMillis()
-        // 系统会对同一次点按发出多个事件，短时间内的重复只记一次。
-        if (now - lastClickAt < CLICK_DEBOUNCE_MS) return
-        lastClickAt = now
         val source = event.source
         val info = describe(source, event)
         if (info.label.isBlank()) return
-        add(kind, info)
+        current.action(kind, info.label, screenSignature(root), info.resourceId, info.className, now)
     }
 
-    private fun recordScroll(event: AccessibilityEvent) {
+    private fun recordScroll(
+        event: AccessibilityEvent,
+        current: DemoRecordingSession,
+        root: AccessibilityNodeInfo,
+        now: Long,
+    ) {
         val source = event.source
         var info = describe(source, event)
         if (info.label.isBlank()) info = info.copy(label = "列表")
         // 滚动方向无法从事件可靠得知，统一记成一次翻页。
-        add(DemoActionKind.SCROLL_DOWN, info)
+        current.action(DemoActionKind.SCROLL_DOWN, info.label, screenSignature(root), info.resourceId, info.className, now)
     }
 
-    private fun recordFocus(event: AccessibilityEvent) {
-        val source = event.source
-        if (source == null) return
+    private fun recordFocus(
+        event: AccessibilityEvent,
+        current: DemoRecordingSession,
+        root: AccessibilityNodeInfo,
+        now: Long,
+    ) {
+        val source = event.source ?: return
         val hint =
             try {
                 if (!source.exposesTextEditor()) return
@@ -174,29 +172,7 @@ internal object DemoRecorder {
                 source.recycle()
             }
         // 只记录“在这里要输入”，不记录输入的文字。
-        add(DemoActionKind.TYPE, DemoControlInfo(hint.ifBlank { "输入框" }, null, null))
-    }
-
-    /** 动作之后页面文字发生了变化，就把这个动作标记为有效。 */
-    private fun settleAction(root: AccessibilityNodeInfo) {
-        if (!awaitingChange) return
-        val current = screenSignature(root)
-        if (current == signature) return
-        signature = current
-        awaitingChange = false
-        val last = events.lastOrNull() ?: return
-        if (!last.changedScreen) events[events.size - 1] = last.copy(changedScreen = true)
-        publish()
-    }
-
-    private fun add(
-        kind: DemoActionKind,
-        info: DemoControlInfo,
-    ) {
-        if (events.size >= MAX_EVENTS) return
-        events.add(DemoEvent(kind, info.label, info.resourceId, info.className, packageName, changedScreen = false))
-        awaitingChange = true
-        publish()
+        current.action(DemoActionKind.TYPE, hint.ifBlank { "输入框" }, screenSignature(root), now = now)
     }
 
     /**
@@ -217,9 +193,9 @@ internal object DemoRecorder {
     private fun describe(
         source: AccessibilityNodeInfo?,
         event: AccessibilityEvent,
-    ): DemoControlInfo {
+    ): ControlInfo {
         if (source == null) {
-            return DemoControlInfo(
+            return ControlInfo(
                 event.text
                     ?.joinToString(" ")
                     ?.take(LABEL_LIMIT)
@@ -249,7 +225,7 @@ internal object DemoRecorder {
                     ?.take(LABEL_LIMIT)
                     ?.trim()
                     .orEmpty()
-            DemoControlInfo(
+            ControlInfo(
                 label = eventText.ifBlank { description }.ifBlank { hint },
                 resourceId = source.viewIdResourceName,
                 className = source.className?.toString(),
@@ -296,13 +272,21 @@ internal object DemoRecorder {
         )
 
     private fun publish() {
+        val current = session
         mutableState.value =
-            if (paused) {
-                DemoRecordingState.Paused(packageName, events.size)
-            } else {
-                DemoRecordingState.Recording(packageName, events.size)
+            when {
+                current == null -> DemoRecordingState.Idle
+                current.isPaused -> DemoRecordingState.Paused(current.packageName, current.events.size)
+                else -> DemoRecordingState.Recording(current.packageName, current.events.size)
             }
     }
+
+    /** 从控件节点上复制出来的定位信息。节点本身在使用后立即释放。 */
+    private data class ControlInfo(
+        val label: String,
+        val resourceId: String?,
+        val className: String?,
+    )
 
     private fun AccessibilityNodeInfo.exposesTextEditor(): Boolean =
         isEditable || AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT in actionList
