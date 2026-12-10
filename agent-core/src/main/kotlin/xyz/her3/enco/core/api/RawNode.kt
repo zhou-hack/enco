@@ -31,11 +31,3 @@ data class RawNode(
     val focused: Boolean = false,
     val resourceId: String? = null,
 )
-
-@Serializable
-data class Screenshot(
-    val bytes: ByteArray,
-    val width: Int,
-    val height: Int,
-    val mimeType: String = "image/png",
-)

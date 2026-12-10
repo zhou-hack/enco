@@ -24,6 +24,7 @@ import xyz.her3.enco.core.api.Observation
 import xyz.her3.enco.core.api.Screenshot
 import xyz.her3.enco.core.guard.AppActionDecision
 import xyz.her3.enco.core.guard.AppActionGuard
+import xyz.her3.enco.core.privacy.PrivacyRedactor
 import xyz.her3.enco.core.protocol.encoJson
 import xyz.her3.enco.core.protocol.parseAction
 import java.util.Base64
@@ -725,7 +726,7 @@ class AppOperator(
                 }
                 if (replanning) {
                     put("replan", true)
-                    put("last_target_data", lastTargetLabel)
+                    lastTargetLabel?.let { put("last_target_data", PrivacyRedactor.redactText(it).text) }
                 }
                 put("feedback", feedback)
             }.toString()
@@ -814,10 +815,18 @@ class AppOperator(
                 .filter { it.focused && it.canEdit }
                 .map { it.editPath ?: it.nodePath }
                 .toSet()
+        val codePaths =
+            screen.rawNodes
+                .filter { node ->
+                    val labels = listOfNotNull(node.hintText, node.resourceId, node.contentDescription)
+                    labels.any(codeField::containsMatchIn)
+                }.map { it.nodePath }
+                .toSet()
         return screen.elements.map {
+            val node = screen.rawNodes.firstOrNull { candidate -> candidate.nodePath == it.nodePath }
             AppElement(
                 it.id,
-                it.label,
+                PrivacyRedactor.redactText(it.label, node?.nodePath in codePaths).text,
                 it.canTap,
                 it.canEdit,
                 it.canScrollForward,
@@ -827,7 +836,7 @@ class AppOperator(
                 it.bounds,
                 it.className,
                 it.resourceId,
-                it.contextLabel,
+                it.contextLabel?.let { context -> PrivacyRedactor.redactText(context).text },
             )
         }
     }
@@ -884,6 +893,8 @@ class AppOperator(
         val gmailBodyId = Regex("""m[^\s]*#msg-[A-Za-z]:[0-9]+-content""")
         val resetActionLabel = Regex("""(?:清除|清空)(?:全部)?|重置|重設|clear(?: all)?|reset""", RegexOption.IGNORE_CASE)
         val completionActionLabel = Regex("""完成(?:编辑|編輯)?|保存|储存|儲存|存档|存檔|done|save""", RegexOption.IGNORE_CASE)
+        val codeField =
+            Regex("""验证码|驗證碼|校验码|校驗碼|动态码|動態碼|verification.?code|security.?code|\bcode\b|\botp\b""", RegexOption.IGNORE_CASE)
         val prompt = checkNotNull(AppOperator::class.java.getResource("/prompts/app-operator.md")).readText()
         val resultPrompt = checkNotNull(AppOperator::class.java.getResource("/prompts/app-result.md")).readText()
     }

@@ -1,6 +1,9 @@
 package xyz.her3.enco.device.stage
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.os.RemoteException
 import android.util.Log
 import kotlinx.coroutines.CancellationException
@@ -23,6 +26,7 @@ import xyz.her3.enco.core.api.Stage
 import xyz.her3.enco.core.api.StageKind
 import xyz.her3.enco.core.api.StageRequest
 import xyz.her3.enco.core.perception.ElementCompressor
+import xyz.her3.enco.core.privacy.PrivacyRedactor
 import xyz.her3.enco.device.a11y.ScreenCaptureAccessibilityService
 import xyz.her3.enco.device.shell.IEncoShellService
 import xyz.her3.enco.device.shell.IEncoVirtualStage
@@ -495,6 +499,10 @@ internal class MainScreenDevice(
     }
 }
 
+/** 发给模型的截图是否在本机遮盖敏感内容。默认开启，只在用户于设置里关闭时才为 false。 */
+@Volatile
+internal var redactScreenshots: Boolean = true
+
 internal fun ShellFrame.toObservation(): Observation {
     val rawNodes = nodes.map(ShellNode::toRawNode)
     val compressed = ElementCompressor.compress(rawNodes, width, height)
@@ -506,13 +514,61 @@ internal fun ShellFrame.toObservation(): Observation {
         screenshot =
             image?.let { bitmap ->
                 try {
-                    bitmap.toScreenshot()
+                    bitmap.toScreenshot(rawNodes, width, height)
                 } finally {
                     bitmap.recycle()
                 }
             },
         packageName = packageName,
     )
+}
+
+/**
+ * 把截图编码成发给模型用的图片。编码之前先在本机遮盖敏感控件所在的区域。
+ * 遮盖只作用于这份发出去的副本，调用方持有的原图不受影响。
+ */
+private fun Bitmap.toScreenshot(
+    rawNodes: List<RawNode>,
+    stageWidth: Int,
+    stageHeight: Int,
+): Screenshot {
+    val regions =
+        if (redactScreenshots) {
+            PrivacyRedactor.regions(rawNodes, stageWidth, stageHeight)
+        } else {
+            emptyList()
+        }
+    val marked =
+        if (regions.isEmpty()) {
+            this
+        } else {
+            val output = copy(Bitmap.Config.ARGB_8888, true)
+            try {
+                val canvas = Canvas(output)
+                val paint = Paint().apply { color = Color.BLACK }
+                for (region in regions) {
+                    val box = region.pixels(width, height)
+                    canvas.drawRect(box.left.toFloat(), box.top.toFloat(), box.right.toFloat(), box.bottom.toFloat(), paint)
+                }
+                output
+            } catch (error: RuntimeException) {
+                output.recycle()
+                throw error
+            }
+        }
+    try {
+        val stream = ByteArrayOutputStream()
+        check(marked.compress(Bitmap.CompressFormat.JPEG, 80, stream))
+        return Screenshot(
+            bytes = stream.toByteArray(),
+            width = width,
+            height = height,
+            mimeType = "image/jpeg",
+            redactedCount = regions.size,
+        )
+    } finally {
+        if (marked !== this) marked.recycle()
+    }
 }
 
 internal fun ShellNode.toRawNode(): RawNode =

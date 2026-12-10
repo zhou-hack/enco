@@ -55,6 +55,13 @@ internal class PhoneControlSettings(
         set(value) {
             preferences.edit().putBoolean("recover_accessibility", value).apply()
         }
+
+    /** 发给模型之前是否在本机遮盖敏感内容。默认开启。 */
+    var redactBeforeSend: Boolean
+        get() = preferences.getBoolean("redact_before_send", true)
+        set(value) {
+            preferences.edit().putBoolean("redact_before_send", value).apply()
+        }
 }
 
 internal enum class PrivilegedTransport { AUTO, SHIZUKU, WIRELESS_ADB, OFF }

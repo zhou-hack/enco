@@ -155,14 +155,16 @@ class PhoneTaskOverlayService : Service() {
         captureJob =
             scope.launch {
                 try {
-                    val image = ScreenCapture.capture(this@PhoneTaskOverlayService)
                     if (ask) {
-                        MainActivity.showScreenshot(this@PhoneTaskOverlayService, image)
+                        // 双击只把截图放进聊天输入框，等用户点发送时再遮盖。
+                        MainActivity.showScreenshot(this@PhoneTaskOverlayService, ScreenCapture.capture(this@PhoneTaskOverlayService))
                     } else {
+                        // 单击直接发给模型识别，发送前在本机遮盖敏感控件。
+                        val captured = ScreenCapture.captureRedacted(this@PhoneTaskOverlayService)
                         try {
-                            recognizeScreenshot(image)
+                            recognizeScreenshot(captured.bitmap, captured.redactedCount)
                         } finally {
-                            image.recycle()
+                            captured.bitmap.recycle()
                         }
                     }
                 } catch (error: CancellationException) {
@@ -182,7 +184,10 @@ class PhoneTaskOverlayService : Service() {
             }
     }
 
-    private suspend fun recognizeScreenshot(image: Bitmap) {
+    private suspend fun recognizeScreenshot(
+        image: Bitmap,
+        redactedCount: Int,
+    ) {
         val now = ZonedDateTime.now()
         if (campusOverlay?.show(ScreenshotCampusState.Loading) != true) return
         val config = modelSettings.load()
@@ -198,7 +203,7 @@ class PhoneTaskOverlayService : Service() {
         when {
             result == null -> captureError(false, R.string.screenshot_campus_failed)
             result.isEmpty -> captureError(false, R.string.screenshot_campus_empty)
-            else -> campusOverlay?.show(ScreenshotCampusState.Preview(result))
+            else -> campusOverlay?.show(ScreenshotCampusState.Preview(result, redactedCount = redactedCount))
         }
     }
 
@@ -236,7 +241,7 @@ class PhoneTaskOverlayService : Service() {
                 when {
                     result == null -> overlay.show(preview.copy(failed = true))
                     result.isEmpty -> overlay.show(ScreenshotCampusState.Notice(R.string.screenshot_campus_duplicates))
-                    else -> overlay.show(ScreenshotCampusState.Saved(result))
+                    else -> overlay.show(ScreenshotCampusState.Saved(result, preview.redactedCount))
                 }
             }
     }

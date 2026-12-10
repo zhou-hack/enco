@@ -4,7 +4,10 @@ import android.app.KeyguardManager
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.ImageDecoder
+import android.graphics.Paint
 import android.net.Uri
 import android.os.Environment
 import android.os.PowerManager
@@ -16,16 +19,26 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import xyz.her3.enco.core.api.RawNode
+import xyz.her3.enco.core.privacy.PrivacyRedactor
 import xyz.her3.enco.device.a11y.ScreenCaptureAccessibilityService
 import xyz.her3.enco.device.overlay.PhoneTaskOverlayService
 import xyz.her3.enco.device.shizuku.ShizukuConnection
 import xyz.her3.enco.device.shizuku.ShizukuStatus
+import xyz.her3.enco.device.stage.PhoneControlSettings
+import xyz.her3.enco.device.stage.toRawNode
 import xyz.her3.enco.ui.MainActivity
 import java.io.ByteArrayOutputStream
 import kotlin.math.roundToInt
 
 internal object ScreenCapture {
     class OwnWindowException : IllegalStateException()
+
+    /** 一张截图，以及发送之前在本机遮盖了几处敏感内容。 */
+    class RedactedCapture(
+        val bitmap: Bitmap,
+        val redactedCount: Int,
+    )
 
     suspend fun capture(context: Context): Bitmap =
         PhoneTaskOverlayService.withoutOverlay {
@@ -40,6 +53,49 @@ internal object ScreenCapture {
             }
             image
         }
+
+    /**
+     * 截取主屏，并在本机遮盖屏幕上的敏感控件。
+     *
+     * 遮盖位置来自当前窗口的无障碍控件树。无障碍服务不可用时无法定位，
+     * 此时 [redactedCount] 为 0，调用方应当据此提示用户这张图未经遮盖。
+     */
+    suspend fun captureRedacted(context: Context): RedactedCapture {
+        val bitmap = capture(context)
+        val nodes =
+            try {
+                if (PhoneControlSettings(context).redactBeforeSend) readVisibleNodes() else null
+            } catch (error: RuntimeException) {
+                Log.w("enco.device", "读取控件树失败，截图不经遮盖直接使用：${error.javaClass.simpleName}")
+                null
+            }
+        val regions =
+            nodes?.let { PrivacyRedactor.regions(it, bitmap.width, bitmap.height) }.orEmpty()
+        if (regions.isEmpty()) return RedactedCapture(bitmap, 0)
+        return withContext(Dispatchers.Default) {
+            val marked = bitmap.copy(Bitmap.Config.ARGB_8888, true)
+            try {
+                val canvas = Canvas(marked)
+                val paint = Paint().apply { color = Color.BLACK }
+                for (region in regions) {
+                    val box = region.pixels(bitmap.width, bitmap.height)
+                    canvas.drawRect(box.left.toFloat(), box.top.toFloat(), box.right.toFloat(), box.bottom.toFloat(), paint)
+                }
+                bitmap.recycle()
+                RedactedCapture(marked, regions.size)
+            } catch (error: RuntimeException) {
+                marked.recycle()
+                throw error
+            }
+        }
+    }
+
+    /** 读取当前主屏窗口的控件；没有无障碍服务或读不到时返回 null。 */
+    private fun readVisibleNodes(): List<RawNode>? {
+        val service = ScreenCaptureAccessibilityService.service.value ?: return null
+        val tree = service.readControlTree() ?: return null
+        return tree.frame.nodes.map { it.toRawNode() }
+    }
 
     private suspend fun captureDisplay(): Bitmap {
         if (ShizukuConnection.status.value == ShizukuStatus.CONNECTED) {

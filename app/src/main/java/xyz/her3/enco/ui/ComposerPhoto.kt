@@ -88,7 +88,7 @@ internal fun ComposerPhoto(
             modifier = Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)).background(colors.panel),
         )
         EncoText(
-            stringResource(R.string.composer_photo_send_notice),
+            stringResource(R.string.composer_photo_send_notice) + "\n" + stringResource(R.string.privacy_photo_unredacted),
             Modifier.weight(1f),
             size = 13.sp,
             color = colors.muted,

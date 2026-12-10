@@ -598,6 +598,14 @@ private fun TaskProcess(
             }
         }
         if (live?.inChat == true && live.running) VirtualTaskContents(live)
+        if (live != null && live.redactedCount > 0) {
+            EncoText(
+                stringResource(R.string.privacy_redacted_notice, live.redactedCount),
+                Modifier.padding(start = 38.dp, bottom = 4.dp),
+                size = 12.sp,
+                color = colors.muted,
+            )
+        }
         if (expanded) {
             val phases = if (live?.running == true) process.phases.takeLast(6) else process.phases
             for (phase in phases) {

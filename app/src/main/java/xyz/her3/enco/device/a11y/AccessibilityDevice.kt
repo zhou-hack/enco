@@ -133,11 +133,8 @@ internal class AccessibilityDevice(
         ) {
             return null
         }
-        if (!includeImage ||
-            screen.rawNodes.any { node ->
-                listOfNotNull(node.text, node.hintText, node.contentDescription).any { REDACTED_ID in it }
-            }
-        ) {
+        // 含敏感内容的画面照常截图，敏感控件所在的区域在 toObservation() 里会被遮盖。
+        if (!includeImage) {
             return Snapshot(tree.window, screen)
         }
         val bitmap =
