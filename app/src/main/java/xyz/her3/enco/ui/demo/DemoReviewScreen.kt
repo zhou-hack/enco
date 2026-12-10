@@ -147,14 +147,21 @@ internal fun DemoReviewScreen(
                     saving = true
                     scope.launch {
                         try {
-                            SkillStore(context).save(
-                                name = name,
-                                trigger = trigger,
-                                appPackage = packageName,
-                                steps = steps,
-                            )
-                            DemoRecorder.discard()
-                            onDone()
+                            val saved =
+                                SkillStore(context).save(
+                                    name = name,
+                                    trigger = trigger,
+                                    appPackage = packageName,
+                                    steps = steps,
+                                )
+                            if (saved == null) {
+                                // 没有保存成功时留在这一页，让用户知道，不能直接关掉。
+                                saveFailed = true
+                                saving = false
+                            } else {
+                                DemoRecorder.discard()
+                                onDone()
+                            }
                         } catch (error: kotlinx.coroutines.CancellationException) {
                             throw error
                         } catch (error: Exception) {
