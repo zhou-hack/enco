@@ -1,5 +1,6 @@
 package xyz.her3.enco.ui.settings.model
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -35,6 +37,7 @@ import xyz.her3.enco.llm.transcriptionEndpoint
 import xyz.her3.enco.ui.ControlSymbol
 import xyz.her3.enco.ui.chat.ChatIconButton
 import xyz.her3.enco.ui.chat.ChatPage
+import xyz.her3.enco.ui.motion.Motion
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.LocalEncoColors
 
@@ -104,6 +107,8 @@ private fun VoiceCalibrationSetting(
 ) {
     val colors = LocalEncoColors.current
     val shape = RoundedCornerShape(20.dp)
+    // 圆钮滑到对面时略微冲过头再弹回，而不是直接跳过去。
+    val knobTravel by animateFloatAsState(if (checked) 1f else 0f, Motion.selection(), label = "switchKnob")
     Row(
         Modifier
             .fillMaxWidth()
@@ -127,7 +132,12 @@ private fun VoiceCalibrationSetting(
                 .padding(3.dp),
             contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
         ) {
-            Box(Modifier.size(18.dp).background(colors.onAccent, CircleShape))
+            Box(
+                Modifier
+                    .size(18.dp)
+                    .graphicsLayer { translationX = 18.dp.toPx() * knobTravel }
+                    .background(colors.onAccent, CircleShape),
+            )
         }
     }
 }

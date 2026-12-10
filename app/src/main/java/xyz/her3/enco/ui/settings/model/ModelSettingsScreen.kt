@@ -2,6 +2,7 @@ package xyz.her3.enco.ui.settings.model
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +43,7 @@ import xyz.her3.enco.ui.ControlSymbol
 import xyz.her3.enco.ui.chat.ChatIconButton
 import xyz.her3.enco.ui.chat.ChatPage
 import xyz.her3.enco.ui.chat.ChatState
+import xyz.her3.enco.ui.motion.pressScale
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.LocalEncoColors
 
@@ -144,13 +146,19 @@ internal fun SettingsButton(
 ) {
     val colors = LocalEncoColors.current
     val shape = RoundedCornerShape(24.dp)
+    val interaction = remember { MutableInteractionSource() }
     Box(
         modifier =
             Modifier
                 .clip(shape)
                 .background(if (primary && enabled) colors.accent else colors.panel)
-                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-                .heightIn(min = 48.dp)
+                .pressScale(enabled = enabled, interaction = interaction)
+                .clickable(
+                    interactionSource = interaction,
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClick = onClick,
+                ).heightIn(min = 48.dp)
                 .padding(horizontal = 18.dp),
         contentAlignment = Alignment.Center,
     ) {

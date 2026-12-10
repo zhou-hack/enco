@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,6 +37,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imeAnimationSource
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -61,6 +64,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -83,6 +87,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import xyz.her3.enco.R
+import xyz.her3.enco.ui.motion.Motion
 import xyz.her3.enco.ui.theme.EncoBackdrop
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.LocalEncoColors
@@ -201,21 +206,45 @@ private fun EncoToolbar(
     val colors = LocalEncoColors.current.navigation
     BoxWithConstraints(Modifier.widthIn(max = 468.dp).fillMaxWidth()) {
         val margin = if (maxWidth < 300.dp) 8.dp else 16.dp
-        Row(
+        // 槽位顺序是 主页、课表、语音、聊天、设置，与枚举的声明顺序不同。
+        val slot =
+            when (active) {
+                EncoTab.HOME -> 0
+                EncoTab.COURSE -> 1
+                EncoTab.CHAT -> 3
+                EncoTab.SETTINGS -> 4
+            }
+        val slide by animateFloatAsState(slot.toFloat(), Motion.selection(), label = "navigationSelection")
+        BoxWithConstraints(
             Modifier
-                .fillMaxWidth()
                 .padding(horizontal = margin, vertical = 6.dp)
+                .fillMaxWidth()
                 .background(colors.surface, RoundedCornerShape(24.dp))
                 .selectableGroup()
                 .padding(horizontal = 4.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            ToolbarTab(Modifier.weight(1f), EncoTab.HOME, active, enabled, onTab)
-            ToolbarTab(Modifier.weight(1f), EncoTab.COURSE, active, enabled, onTab)
-            Box(Modifier.weight(1f)) { voiceButton(enabled) }
-            ToolbarTab(Modifier.weight(1f), EncoTab.CHAT, active, enabled, onTab)
-            ToolbarTab(Modifier.weight(1f), EncoTab.SETTINGS, active, enabled, onTab)
+            // 选中项的底色是一块在槽位之间滑动的色块。宽度按五个等宽槽位和间距算出，
+            // 高度与同一行里的标签相同，所以始终包在工具栏内部。
+            val slotWidth = (maxWidth - 8.dp) / 5
+            Box(
+                Modifier
+                    .offset(x = (slotWidth + 2.dp) * slide)
+                    .width(slotWidth)
+                    .height(52.dp)
+                    .clip(NavigationItemShape)
+                    .background(colors.selected),
+            )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ToolbarTab(Modifier.weight(1f), EncoTab.HOME, active, enabled, onTab)
+                ToolbarTab(Modifier.weight(1f), EncoTab.COURSE, active, enabled, onTab)
+                Box(Modifier.weight(1f)) { voiceButton(enabled) }
+                ToolbarTab(Modifier.weight(1f), EncoTab.CHAT, active, enabled, onTab)
+                ToolbarTab(Modifier.weight(1f), EncoTab.SETTINGS, active, enabled, onTab)
+            }
         }
     }
 }
@@ -406,19 +435,27 @@ private fun NavigationItem(
         animateColorAsState(
             when {
                 recording -> theme.positive
-                enabled && pressedOrFocused -> colors.pressed
-                highlighted -> colors.selected
-                else -> colors.surface
+
+                // 选中的底色由工具栏上滑动的那块色块负责，标签自己保持透明。
+                else -> Color.Transparent
             },
-            animationSpec = tween(120),
+            animationSpec = Motion.appear(),
             label = "navigationBackground",
         )
+    // 按压进度从 0 过渡到 1，缩放跟着它走，松手后由弹簧带回。
+    val press by animateFloatAsState(if (pressedOrFocused && enabled) 1f else 0f, Motion.press(), label = "navigationPress")
     Column(
         modifier
             .heightIn(min = 52.dp)
             .clip(NavigationItemShape)
             .background(background)
-            .padding(vertical = 4.dp),
+            // 按下时盖一层比选中色更深的颜色，按在选中项上同样看得到。
+            .background(if (enabled) colors.pressed.copy(alpha = press) else Color.Transparent)
+            .graphicsLayer {
+                val scale = 1f - press * .04f
+                scaleX = scale
+                scaleY = scale
+            }.padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
     ) {

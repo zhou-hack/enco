@@ -2,6 +2,7 @@ package xyz.her3.enco.ui.campus
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,6 +33,7 @@ import xyz.her3.enco.core.campus.CampusCard
 import xyz.her3.enco.ui.ControlSymbol
 import xyz.her3.enco.ui.EncoContentPage
 import xyz.her3.enco.ui.chat.ChatIconButton
+import xyz.her3.enco.ui.motion.pressScale
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.LocalEncoColors
 
@@ -127,12 +130,17 @@ private fun DetailAction(
     onClick: () -> Unit,
 ) {
     val colors = LocalEncoColors.current
+    val interaction = remember { MutableInteractionSource() }
     Box(
         Modifier
             .clip(RoundedCornerShape(12.dp))
             .background(colors.accentTint)
-            .clickable(role = Role.Button, onClick = onClick)
-            .heightIn(min = 44.dp)
+            .pressScale(interaction = interaction)
+            .clickable(
+                interactionSource = interaction,
+                role = Role.Button,
+                onClick = onClick,
+            ).heightIn(min = 44.dp)
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {

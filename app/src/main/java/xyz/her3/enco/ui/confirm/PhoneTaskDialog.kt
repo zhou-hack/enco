@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +47,7 @@ import xyz.her3.enco.R
 import xyz.her3.enco.core.api.StageKind
 import xyz.her3.enco.ui.ControlSymbol
 import xyz.her3.enco.ui.chat.ChatIconButton
+import xyz.her3.enco.ui.motion.pressScale
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.LocalEncoColors
 
@@ -178,13 +180,18 @@ private fun DialogAction(
     onClick: () -> Unit,
 ) {
     val colors = LocalEncoColors.current
+    val interaction = remember { MutableInteractionSource() }
     Box(
         modifier =
             modifier
                 .clip(RoundedCornerShape(12.dp))
                 .background(if (primary) colors.accent else colors.inset)
-                .clickable(role = Role.Button, onClick = onClick)
-                .heightIn(min = 48.dp)
+                .pressScale(interaction = interaction)
+                .clickable(
+                    interactionSource = interaction,
+                    role = Role.Button,
+                    onClick = onClick,
+                ).heightIn(min = 48.dp)
                 .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {

@@ -36,6 +36,7 @@ internal enum class ControlSymbol {
     SETTINGS,
     CALENDAR,
     TRASH,
+    FILE,
 }
 
 @Composable
@@ -225,6 +226,18 @@ internal fun ControlIcon(
                 line(9, 4, 15, 4)
                 line(10, 10, 10, 17)
                 line(14, 10, 14, 17)
+            }
+
+            ControlSymbol.FILE -> {
+                line(6, 3, 14, 3)
+                line(14, 3, 19, 8)
+                line(19, 8, 19, 21)
+                line(19, 21, 6, 21)
+                line(6, 21, 6, 3)
+                line(14, 3, 14, 8)
+                line(14, 8, 19, 8)
+                line(9, 12, 16, 12)
+                line(9, 16, 16, 16)
             }
         }
     }

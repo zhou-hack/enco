@@ -1,5 +1,6 @@
 package xyz.her3.enco.ui.chat
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +23,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -34,6 +37,7 @@ import androidx.compose.ui.window.PopupProperties
 import xyz.her3.enco.R
 import xyz.her3.enco.ui.ControlIcon
 import xyz.her3.enco.ui.ControlSymbol
+import xyz.her3.enco.ui.motion.Motion
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.LocalEncoColors
 import xyz.her3.enco.ui.theme.floatingSurface
@@ -76,10 +80,21 @@ internal fun ChatExecutionMenu(
                 properties = PopupProperties(focusable = true),
             ) {
                 val shape = RoundedCornerShape(12.dp)
+                // 菜单出现时从上方略微落下并淡入。
+                // 首次组合时目标值是 0，下一帧才变成 1，动画才会真正播放。
+                var shown by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { shown = true }
+                val appear by animateFloatAsState(if (shown) 1f else 0f, Motion.appear(), label = "menuAppear")
                 Column(
                     Modifier
                         .width(124.dp)
-                        .clip(shape)
+                        .graphicsLayer {
+                            alpha = appear
+                            translationY = (1f - appear) * -10.dp.toPx()
+                            scaleX = .92f + .08f * appear
+                            scaleY = .92f + .08f * appear
+                            transformOrigin = TransformOrigin(1f, 0f)
+                        }.clip(shape)
                         .background(colors.panel)
                         .padding(4.dp),
                 ) {

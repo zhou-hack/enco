@@ -1,6 +1,9 @@
 upstream
 /*.pdf
 
+# 地图原稿与探针产物（PSD、PDF、切图），只保留导出后的资源
+/buildcut/
+
 # 构建产物与本地配置
 .gradle/
 .kotlin/

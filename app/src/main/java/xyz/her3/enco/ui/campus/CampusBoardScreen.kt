@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -73,6 +74,8 @@ import xyz.her3.enco.ui.EncoContentPage
 import xyz.her3.enco.ui.PreviewAction
 import xyz.her3.enco.ui.PreviewPanel
 import xyz.her3.enco.ui.chat.ChatIconButton
+import xyz.her3.enco.ui.motion.appearScale
+import xyz.her3.enco.ui.motion.pressScale
 import xyz.her3.enco.ui.statusText
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.LocalEncoColors
@@ -202,7 +205,7 @@ internal fun CampusQueryDialog(
         PreviewPanel(
             R.string.campus_query_result,
             ControlSymbol.PLAN,
-            Modifier.fillMaxWidth().heightIn(max = 420.dp),
+            Modifier.appearScale().fillMaxWidth().heightIn(max = 420.dp),
             footer = {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     PreviewAction(R.string.screenshot_schedule_close, primary = true, onClick = onDismiss)
@@ -364,11 +367,17 @@ private fun TextButton(
     onClick: () -> Unit,
 ) {
     val colors = LocalEncoColors.current
+    val interaction = remember { MutableInteractionSource() }
     Box(
         Modifier
             .clip(RoundedCornerShape(10.dp))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .heightIn(min = 44.dp)
+            .pressScale(enabled = enabled, interaction = interaction)
+            .clickable(
+                interactionSource = interaction,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ).heightIn(min = 44.dp)
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center,
     ) {

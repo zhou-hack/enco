@@ -2,6 +2,7 @@ package xyz.her3.enco.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +44,8 @@ import xyz.her3.enco.device.service.PhoneTaskStatus
 import xyz.her3.enco.device.shizuku.ShizukuStatus
 import xyz.her3.enco.device.stage.PrivilegedTransport
 import xyz.her3.enco.ui.chat.ChatIconButton
+import xyz.her3.enco.ui.motion.appearScale
+import xyz.her3.enco.ui.motion.pressScale
 import xyz.her3.enco.ui.theme.EncoBackdrop
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.LocalEncoColors
@@ -339,6 +342,7 @@ internal fun EncoHome(
         Dialog(onDismissRequest = onDismissScreenPreview) {
             Column(
                 Modifier
+                    .appearScale()
                     .clip(RoundedCornerShape(22.dp))
                     .background(colors.panel)
                     .verticalScroll(rememberScrollState())
@@ -372,6 +376,7 @@ private fun WirelessSetupDialog(
     Dialog(onDismissRequest = onDismiss) {
         Column(
             Modifier
+                .appearScale()
                 .clip(RoundedCornerShape(22.dp))
                 .background(colors.panel)
                 .verticalScroll(rememberScrollState())
@@ -455,6 +460,7 @@ private fun PhoneTaskCard(
     val shape = RoundedCornerShape(22.dp)
     var goal by rememberSaveable { mutableStateOf("") }
     val placeholder = stringResource(R.string.phone_task_placeholder)
+    val interaction = remember { MutableInteractionSource() }
     Column(
         modifier =
             Modifier
@@ -491,8 +497,13 @@ private fun PhoneTaskCard(
                 Modifier
                     .clip(RoundedCornerShape(12.dp))
                     .background(if (enabled) colors.accent else colors.inset)
-                    .clickable(enabled = enabled, role = Role.Button, onClick = { if (task.running) onStop() else onStart(goal) })
-                    .heightIn(min = 48.dp)
+                    .pressScale(enabled = enabled, interaction = interaction)
+                    .clickable(
+                        interactionSource = interaction,
+                        enabled = enabled,
+                        role = Role.Button,
+                        onClick = { if (task.running) onStop() else onStart(goal) },
+                    ).heightIn(min = 48.dp)
                     .padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center,
         ) {
