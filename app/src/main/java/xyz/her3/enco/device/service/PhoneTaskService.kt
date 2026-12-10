@@ -47,6 +47,7 @@ import xyz.her3.enco.core.guard.AppActionDecision
 import xyz.her3.enco.core.guard.AppActionGuard
 import xyz.her3.enco.core.perception.ElementRelocator
 import xyz.her3.enco.core.perception.RelocationStatus
+import xyz.her3.enco.core.privacy.RedactionTally
 import xyz.her3.enco.device.overlay.PhoneTaskOverlayService
 import xyz.her3.enco.device.shizuku.ShizukuConnection
 import xyz.her3.enco.device.stage.PhoneControlDevice
@@ -95,7 +96,7 @@ class PhoneTaskService : Service() {
     private var lastAction: String? = null
     private var currentGoal = ""
     private var summaryApps = emptyMap<String, String>()
-    private var redactedTotal = 0
+    private val redactedSoFar = RedactionTally()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -122,7 +123,7 @@ class PhoneTaskService : Service() {
         diagnostics = TaskRunDiagnostics()
         taskStartedAt = System.nanoTime()
         redactScreenshots = PhoneControlSettings(this).redactBeforeSend
-        redactedTotal = 0
+        redactedSoFar.reset()
         endReason = "TASK_LIMIT"
         lastAction = null
         currentGoal = goal
@@ -244,11 +245,10 @@ class PhoneTaskService : Service() {
                                     val current = mutableStatus.value
                                     if (current.running && current.taskId == taskId) mutableStatus.value = current.copy(preview = frame)
                                 }
-                                val redacted = screen?.screenshot?.redactedCount ?: 0
+                                val redacted = screen?.screenshot?.let { redactedSoFar.record(it.redactedRegions) }
                                 val current = mutableStatus.value
-                                if (redacted > 0 && current.running && current.taskId == taskId) {
-                                    redactedTotal += redacted
-                                    mutableStatus.value = current.copy(redactedCount = redactedTotal)
+                                if (redacted != null && current.running && current.taskId == taskId) {
+                                    mutableStatus.value = current.copy(redactedCount = redacted)
                                 }
                             }
                         },
@@ -758,7 +758,7 @@ class PhoneTaskService : Service() {
                 stage = stage,
                 preview = previous?.preview?.takeIf { state.running },
                 runSummary = state.runSummary ?: previous?.runSummary,
-                redactedCount = if (state.redactedCount > 0) state.redactedCount else redactedTotal,
+                redactedCount = redactedSoFar.total,
             )
     }
 }

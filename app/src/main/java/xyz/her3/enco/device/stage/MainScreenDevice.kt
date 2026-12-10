@@ -565,6 +565,7 @@ private fun Bitmap.toScreenshot(
             height = height,
             mimeType = "image/jpeg",
             redactedCount = regions.size,
+            redactedRegions = regions.map { it.bounds },
         )
     } finally {
         if (marked !== this) marked.recycle()
