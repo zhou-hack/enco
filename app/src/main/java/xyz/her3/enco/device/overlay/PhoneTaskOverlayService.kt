@@ -162,7 +162,7 @@ class PhoneTaskOverlayService : Service() {
                         // 单击直接发给模型识别，发送前在本机遮盖敏感控件。
                         val captured = ScreenCapture.captureRedacted(this@PhoneTaskOverlayService)
                         try {
-                            recognizeScreenshot(captured.bitmap, captured.redactedCount)
+                            recognizeScreenshot(captured.bitmap, captured.redactedCount, captured.unchecked)
                         } finally {
                             captured.bitmap.recycle()
                         }
@@ -187,6 +187,7 @@ class PhoneTaskOverlayService : Service() {
     private suspend fun recognizeScreenshot(
         image: Bitmap,
         redactedCount: Int,
+        unchecked: Boolean,
     ) {
         val now = ZonedDateTime.now()
         if (campusOverlay?.show(ScreenshotCampusState.Loading) != true) return
@@ -203,7 +204,7 @@ class PhoneTaskOverlayService : Service() {
         when {
             result == null -> captureError(false, R.string.screenshot_campus_failed)
             result.isEmpty -> captureError(false, R.string.screenshot_campus_empty)
-            else -> campusOverlay?.show(ScreenshotCampusState.Preview(result, redactedCount = redactedCount))
+            else -> campusOverlay?.show(ScreenshotCampusState.Preview(result, redactedCount = redactedCount, unchecked = unchecked))
         }
     }
 

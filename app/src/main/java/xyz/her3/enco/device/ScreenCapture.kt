@@ -34,10 +34,16 @@ import kotlin.math.roundToInt
 internal object ScreenCapture {
     class OwnWindowException : IllegalStateException()
 
-    /** 一张截图，以及发送之前在本机遮盖了几处敏感内容。 */
+    /**
+     * 一张截图，以及发送之前在本机遮盖了几处敏感内容。
+     *
+     * [redactedCount] 为 0 有两种情况：屏幕上没有敏感内容，或者没能读取控件、无法检查。
+     * 后者 [unchecked] 为 true，调用方应当提示用户这张图没有经过遮盖。
+     */
     class RedactedCapture(
         val bitmap: Bitmap,
         val redactedCount: Int,
+        val unchecked: Boolean = false,
     )
 
     suspend fun capture(context: Context): Bitmap =
@@ -69,8 +75,8 @@ internal object ScreenCapture {
                 Log.w("enco.device", "读取控件树失败，截图不经遮盖直接使用：${error.javaClass.simpleName}")
                 null
             }
-        val regions =
-            nodes?.let { PrivacyRedactor.regions(it, bitmap.width, bitmap.height) }.orEmpty()
+        if (nodes == null) return RedactedCapture(bitmap, 0, unchecked = true)
+        val regions = PrivacyRedactor.regions(nodes.first, nodes.second.first, nodes.second.second)
         if (regions.isEmpty()) return RedactedCapture(bitmap, 0)
         return withContext(Dispatchers.Default) {
             val marked = bitmap.copy(Bitmap.Config.ARGB_8888, true)
@@ -90,11 +96,12 @@ internal object ScreenCapture {
         }
     }
 
-    /** 读取当前主屏窗口的控件；没有无障碍服务或读不到时返回 null。 */
-    private fun readVisibleNodes(): List<RawNode>? {
+    /** 读取当前主屏窗口的控件和屏幕尺寸；没有无障碍服务或读不到时返回 null。 */
+    private fun readVisibleNodes(): Pair<List<RawNode>, Pair<Int, Int>>? {
         val service = ScreenCaptureAccessibilityService.service.value ?: return null
         val tree = service.readControlTree() ?: return null
-        return tree.frame.nodes.map { it.toRawNode() }
+        // 控件坐标按屏幕像素记录，归一化时使用窗口记录的屏幕尺寸，而不是截图的尺寸。
+        return tree.frame.nodes.map { it.toRawNode() } to (tree.window.width to tree.window.height)
     }
 
     private suspend fun captureDisplay(): Bitmap {

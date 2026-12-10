@@ -7,7 +7,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import xyz.her3.enco.core.demo.DemoActionKind
 import xyz.her3.enco.core.demo.DemoEvent
+import xyz.her3.enco.core.demo.DemoNode
 import xyz.her3.enco.core.demo.DemoRecording
+import xyz.her3.enco.core.demo.DemoTreeWalk
 
 /** 录制的状态。 */
 internal sealed interface DemoRecordingState {
@@ -54,12 +56,6 @@ internal object DemoRecorder {
     private const val MAX_EVENTS = 200
     private const val CLICK_DEBOUNCE_MS = 300L
     private const val CONTENT_CHECK_INTERVAL_MS = 300L
-    private const val MAX_TREE_DEPTH = 25
-    private const val MAX_TREE_NODES = 400
-    private const val MAX_SIGNATURE_LENGTH = 2000
-
-    private val credential =
-        Regex("密码|密碼|验证码|驗證碼|动态码|動態碼|password|passcode|verification.?code|\\botp\\b", RegexOption.IGNORE_CASE)
 
     private val mutableState = MutableStateFlow<DemoRecordingState>(DemoRecordingState.Idle)
     val state = mutableState.asStateFlow()
@@ -203,45 +199,19 @@ internal object DemoRecorder {
         publish()
     }
 
-    /** 页面上有可见的密码框，或带验证码字样的输入框时，视为敏感页面。 */
-    internal fun containsCredentialField(root: AccessibilityNodeInfo): Boolean {
-        val budget = IntArray(1)
-        return try {
-            walkForCredential(root, 0, budget)
+    /**
+     * 页面上有可见的密码框，或带验证码字样的输入框时，视为敏感页面。
+     *
+     * 这里只负责把 Android 的控件节点复制成不依赖系统的节点，判断交给 [DemoTreeWalk]。
+     * 读不到控件，或控件太多没检查完时，都按敏感页面处理。
+     */
+    internal fun containsCredentialField(root: AccessibilityNodeInfo): Boolean =
+        try {
+            walkTree(root) { children -> DemoTreeWalk.containsCredential(root, ::nodeInfo, children) }
         } catch (error: RuntimeException) {
             // 读不到控件时无法确认页面是否安全，按敏感页面处理。
             true
         }
-    }
-
-    private fun walkForCredential(
-        node: AccessibilityNodeInfo,
-        depth: Int,
-        budget: IntArray,
-    ): Boolean {
-        if (depth > MAX_TREE_DEPTH || budget[0]++ > MAX_TREE_NODES) return false
-        try {
-            if (node.isVisibleToUser) {
-                if (node.isPassword) return true
-                if (node.exposesTextEditor()) {
-                    val hints = listOfNotNull(node.hintText?.toString(), node.contentDescription?.toString())
-                    if (hints.any(credential::containsMatchIn)) return true
-                }
-            }
-            repeat(node.childCount) { index ->
-                val child = node.getChild(index) ?: return@repeat
-                val found =
-                    try {
-                        walkForCredential(child, depth + 1, budget)
-                    } finally {
-                        child.recycle()
-                    }
-                if (found) return true
-            }
-            return false
-        } finally {
-        }
-    }
 
     /** 读取控件的描述信息后立即释放事件自带的节点。之后只使用复制出来的字符串。 */
     private fun describe(
@@ -290,33 +260,40 @@ internal object DemoRecorder {
     }
 
     /** 页面上可见文字的摘要，用来判断一个动作之后页面有没有变化。 */
-    internal fun screenSignature(root: AccessibilityNodeInfo): String {
-        val builder = StringBuilder()
-        val budget = IntArray(1)
-        appendSignature(root, 0, builder, budget)
-        return builder.toString()
+    internal fun screenSignature(root: AccessibilityNodeInfo): String =
+        walkTree(root) { children -> DemoTreeWalk.signature(root, ::nodeInfo, children) }
+
+    /**
+     * 遍历以 [root] 为根的控件树。[root] 由调用方持有，这里不释放它；
+     * 遍历过程中取到的子节点在这里释放。
+     */
+    private fun <T> walkTree(
+        root: AccessibilityNodeInfo,
+        walk: (children: (AccessibilityNodeInfo) -> List<AccessibilityNodeInfo>) -> T,
+    ): T {
+        val obtained = ArrayList<AccessibilityNodeInfo>()
+        try {
+            return walk { node ->
+                (0 until node.childCount).mapNotNull { index -> node.getChild(index)?.also(obtained::add) }
+            }
+        } finally {
+            obtained.forEach { it.recycle() }
+        }
     }
 
-    private fun appendSignature(
-        node: AccessibilityNodeInfo,
-        depth: Int,
-        builder: StringBuilder,
-        budget: IntArray,
-    ) {
-        if (depth > MAX_TREE_DEPTH || builder.length > MAX_SIGNATURE_LENGTH || budget[0]++ > MAX_TREE_NODES) return
-        if (node.isVisibleToUser && !node.isPassword) {
-            val text = node.text?.toString()
-            if (!text.isNullOrBlank()) builder.append(text.take(40)).append('\n')
-        }
-        repeat(node.childCount) { index ->
-            val child = node.getChild(index) ?: return@repeat
-            try {
-                appendSignature(child, depth + 1, builder, budget)
-            } finally {
-                child.recycle()
-            }
-        }
-    }
+    /** 读取一个控件节点上判断页面需要的属性。密码框里的文字不会被读出来。 */
+    private fun nodeInfo(node: AccessibilityNodeInfo): DemoNode =
+        DemoNode(
+            visible = node.isVisibleToUser,
+            password = node.isPassword,
+            editable = node.exposesTextEditor(),
+            hints =
+                listOfNotNull(
+                    node.hintText?.toString(),
+                    node.contentDescription?.toString(),
+                ),
+            text = if (node.isVisibleToUser && !node.isPassword) node.text?.toString().orEmpty() else "",
+        )
 
     private fun publish() {
         mutableState.value =

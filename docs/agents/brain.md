@@ -12,7 +12,7 @@
 | 屏幕感知（元素列表压缩） | `agent-core/.../core/perception/` | 6.4 |
 | 安全守卫 | `agent-core/.../core/guard/` | 11 |
 | 发送前遮盖（文字规则与截图遮盖区域） | `agent-core/.../core/privacy/` | 9.4、11 |
-| 示教整理与技能挑选 | `agent-core/.../core/demo/` | 9.2 |
+| 示教整理、控件树判断与技能挑选 | `agent-core/.../core/demo/` | 9.2 |
 | Prompt | `agent-core/.../core/prompt/`、`agent-core/src/main/resources/prompts/` | 6.2 |
 | LLM 客户端 | `app/src/main/java/xyz/her3/enco/llm/` | 8 |
 | 记忆与技能 | `app/src/main/java/xyz/her3/enco/memory/`（目前只有技能存储 `SkillStore`，记忆检索尚未实现） | 9 |
