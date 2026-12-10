@@ -15,6 +15,7 @@ enco 的源码、Prompt 和界面资源独立编写。下列项目的本地参�
 |---|---|---|
 | [Kotlin](https://github.com/JetBrains/kotlin) | Kotlin 标准库 | Apache-2.0 |
 | [AndroidX Activity 与 Jetpack Compose](https://github.com/androidx/androidx) | Activity 接入 Compose、Compose UI、Foundation | Apache-2.0 |
+| [Multiplatform Markdown Renderer 0.46.0](https://github.com/mikepenz/multiplatform-markdown-renderer/tree/0.46.0) 与 [JetBrains Markdown 0.7.17](https://github.com/JetBrains/markdown/tree/0.7.17) | 渲染对话消息里的 Markdown（加粗、列表、代码等） | Apache-2.0 |
 | [kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines) | 协程、状态流、Android 主线程调度和任务取消 | Apache-2.0 |
 | [Shizuku API 与 Provider](https://github.com/RikkaApps/Shizuku-API) | Shizuku 授权及绑定助手进程 | MIT |
 | [LibADB Android BC 3.2.0](https://github.com/osservatorionessuno/libadb-android-bc/tree/3.2.0) | 本机 ADB 配对及流连接 | Apache-2.0 选项，部分文件 BSD-3-Clause。见该版本的 `COPYING` 和 `LICENSES` |
@@ -27,6 +28,7 @@ enco 的源码、Prompt 和界面资源独立编写。下列项目的本地参�
 | [PdfBox-Android](https://github.com/TomRoush/PdfBox-Android) | 提取分享 PDF 的文字 | Apache-2.0 |
 | [kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization) | 模型请求与响应的 JSON | Apache-2.0 |
 | [AndroidX DataStore 与 Lifecycle](https://github.com/androidx/androidx) | 模型设置和聊天界面状态 | Apache-2.0 |
+| [Three.js 0.170.0](https://github.com/mrdoob/three.js/tree/r170) | 校园三维地图和旋转缩放，随离线网页一并打包 | [MIT](https://github.com/mrdoob/three.js/blob/r170/LICENSE) |
 
 ## 可选下载模型
 
@@ -43,6 +45,7 @@ enco 的源码、Prompt 和界面资源独立编写。下列项目的本地参�
 | [ktlint](https://github.com/pinterest/ktlint) | Kotlin 格式化 | MIT |
 | [JUnit 4](https://github.com/junit-team/junit4) | JVM 单元测试 | EPL-1.0 |
 | [MockWebServer](https://github.com/square/okhttp) | 模拟模型服务的 HTTP 和 SSE 响应 | Apache-2.0 |
+| [tqdm](https://github.com/tqdm/tqdm) | 辅助脚本 `scripts/progress_demo.py` 的进度条，不进 APK | MPL-2.0 / MIT |
 
 直接依赖及构建工具的版本见 [Version Catalog](../gradle/libs.versions.toml) 和 [Wrapper 配置](../gradle/wrapper/gradle-wrapper.properties)。
 

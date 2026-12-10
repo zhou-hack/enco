@@ -74,6 +74,7 @@ import xyz.her3.enco.device.stage.PhoneControlSettings
 import xyz.her3.enco.device.stage.PrivilegedTransport
 import xyz.her3.enco.device.stage.WirelessAdbConnection
 import xyz.her3.enco.device.stage.WirelessDebuggingSetup
+import xyz.her3.enco.relay.RelayFile
 import xyz.her3.enco.ui.campus.CampusBoardScreen
 import xyz.her3.enco.ui.campus.CampusBoardViewModel
 import xyz.her3.enco.ui.campus.CampusCardDetailScreen
@@ -108,7 +109,8 @@ class MainActivity : ComponentActivity() {
     private var openedReminder by mutableStateOf<EncoTab?>(null)
     private val chat by viewModels<ChatViewModel>()
     private val relay by viewModels<RelayViewModel>()
-
+    private val campus by viewModels<CampusBoardViewModel>()
+    private val scheduleEditor by viewModels<CourseScheduleViewModel>()
     private val mappedClassrooms by lazy {
         assets.open("classroom-rooms.txt").bufferedReader().useLines { lines ->
             lines
@@ -119,8 +121,6 @@ class MainActivity : ComponentActivity() {
                 .keys
         }
     }
-    private val campus by viewModels<CampusBoardViewModel>()
-    private val scheduleEditor by viewModels<CourseScheduleViewModel>()
     private val transcription by viewModels<TranscriptionSettingsViewModel>()
     private val voiceInput by viewModels<VoiceInputViewModel>()
     private val phoneControlSettings by lazy { PhoneControlSettings(this) }
@@ -145,6 +145,8 @@ class MainActivity : ComponentActivity() {
                 var page by rememberSaveable { mutableStateOf(Page.CAMPUS) }
                 var computerExecution by rememberSaveable { mutableStateOf(false) }
                 var pairingFromChat by rememberSaveable { mutableStateOf(false) }
+                // 从设置页进来重新连接电脑：直接打开扫码界面
+                var relayPairingMode by rememberSaveable { mutableStateOf(false) }
                 var settingsBack by rememberSaveable { mutableStateOf(Page.SETTINGS) }
                 var phoneBack by rememberSaveable { mutableStateOf(Page.CHAT) }
                 var detailBack by rememberSaveable { mutableStateOf(Page.CAMPUS) }
@@ -160,6 +162,27 @@ class MainActivity : ComponentActivity() {
                 var waitingForAppListPermission by rememberSaveable { mutableStateOf<ApprovedTask?>(null) }
                 val state by chat.state.collectAsState()
                 val relayState by relay.state.collectAsState()
+                // 电脑交付的文件：选好保存位置后下载到这里
+                var pendingRelayFile by remember { mutableStateOf<RelayFile?>(null) }
+                val relaySave =
+                    rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+                        val file = pendingRelayFile
+                        pendingRelayFile = null
+                        if (file != null && uri != null) relay.download(file, uri)
+                    }
+                LaunchedEffect(page, pairingFromChat, relayState.device) {
+                    if (page == Page.RELAY && pairingFromChat && relayState.device != null) {
+                        pairingFromChat = false
+                        page = Page.CHAT
+                    }
+                }
+                // 同步电脑上的对话：应用在前台时进行，退到后台自动停止。
+                // 没有打开电脑对话时拉会话列表，打开了就拉这条对话的消息。
+                LaunchedEffect(activityResumed, relayState.device, relayState.session?.id) {
+                    if (!activityResumed || relayState.device == null) return@LaunchedEffect
+                    relay.watch(relayState.session?.id)
+                }
+                val board by campus.state.collectAsState()
                 LaunchedEffect(page, classroomRequest) {
                     val card = classroomRequest ?: return@LaunchedEffect
                     if (page != Page.COURSE) {
@@ -185,13 +208,6 @@ class MainActivity : ComponentActivity() {
                         Toast.makeText(this@MainActivity, R.string.schedule_location_not_found, Toast.LENGTH_SHORT).show()
                     }
                 }
-                LaunchedEffect(page, pairingFromChat, relayState.device) {
-                    if (page == Page.RELAY && pairingFromChat && relayState.device != null) {
-                        pairingFromChat = false
-                        page = Page.CHAT
-                    }
-                }
-                val board by campus.state.collectAsState()
                 val detail by campus.detail.collectAsState()
                 val task by PhoneTaskService.status.collectAsState()
                 val pickCampusPhoto =
@@ -459,10 +475,7 @@ class MainActivity : ComponentActivity() {
                                     onText = campus::submitCourse,
                                     onUndo = campus::undo,
                                     onRetry = campus::retryLoad,
-                                    onOpenCard = { card ->
-                                        val course = card.content as CampusCardContent.Course
-                                        if (course.room.isBlank()) openDetail(card) else classroomRequest = card
-                                    },
+                                    onOpenCard = openDetail,
                                     onOpenLocation = { classroomRequest = it },
                                     onMoveCourse = campus::moveCourse,
                                     onDeleteCourse = campus::deleteCourse,
@@ -485,6 +498,12 @@ class MainActivity : ComponentActivity() {
                                     onPhone = {
                                         phoneBack = Page.SETTINGS
                                         page = Page.PHONE
+                                    },
+                                    computer = relayState.device,
+                                    onUnbindComputer = { relay.unlink(wholeDevice = false) },
+                                    onReconnectComputer = {
+                                        relayPairingMode = true
+                                        page = Page.RELAY
                                     },
                                 )
                             }
@@ -535,11 +554,16 @@ class MainActivity : ComponentActivity() {
 
                             Page.CHAT -> {
                                 fun openRelay(forPairing: Boolean) {
-                                    relay.prepareTransfer(state.chatId, state.draft, state.screenshot, chat.relayContext()) {
+                                    // 发送成功后清空输入框，无论是新建对话还是在已有对话里续聊
+                                    val submitted = {
                                         chat.clearTransferredDraft(state.chatId, state.draft, state.screenshot)
                                     }
-                                    pairingFromChat = forPairing
-                                    page = Page.RELAY
+                                    relay.prepareTransfer(state.chatId, state.draft, state.screenshot, chat.relayContext(), submitted)
+                                    // 只有还没绑定电脑时才需要去扫码；已绑定时留在聊天页，由电脑直接处理。
+                                    if (forPairing) {
+                                        pairingFromChat = true
+                                        page = Page.RELAY
+                                    }
                                 }
                                 ChatScreen(
                                     state = state,
@@ -552,7 +576,11 @@ class MainActivity : ComponentActivity() {
                                         } else {
                                             val needsPairing = relayState.device == null
                                             openRelay(needsPairing)
-                                            if (!needsPairing) relay.submit(retry = false)
+                                            if (!needsPairing) {
+                                                // 输入框里的文字写在聊天页的草稿里，交给电脑对话后再发送
+                                                relay.editPrompt(state.draft)
+                                                relay.submit(retry = false)
+                                            }
                                         }
                                     },
                                     onChoosePhoto = pickChatPhoto,
@@ -560,10 +588,33 @@ class MainActivity : ComponentActivity() {
                                         computerExecution = !computerExecution
                                         if (computerExecution && relayState.device == null) openRelay(forPairing = true)
                                     },
-                                    onOpenComputerSessions = { openRelay(forPairing = false) },
+                                    computerSessions = relayState.sessions,
+                                    openComputerSession = relayState.session?.id,
+                                    onOpenComputerSession = { id ->
+                                        // 刚发出第一条消息的会话还没出现在列表里，这时点它不做任何操作
+                                        relay.open(id?.let { target -> relayState.sessions.firstOrNull { s -> s.id == target } })
+                                        // 打开电脑对话就交给电脑处理；回到手机对话或新对话时切回手机
+                                        computerExecution = id != null
+                                    },
+                                    relayState = relayState,
+                                    onRelayRespond = relay::respond,
+                                    onRelayOlder = relay::older,
+                                    onRelaySave = { file ->
+                                        pendingRelayFile = file
+                                        relaySave.launch(file.name)
+                                    },
                                     onRemoveScreenshot = chat::removeScreenshot,
-                                    onNewChat = chat::newChat,
-                                    onOpenChat = chat::openChat,
+                                    onNewChat = {
+                                        // 回到新对话：不再停在电脑对话上，由手机处理
+                                        relay.open(null)
+                                        computerExecution = false
+                                        chat.newChat()
+                                    },
+                                    onOpenChat = { id ->
+                                        relay.open(null)
+                                        computerExecution = false
+                                        chat.openChat(id)
+                                    },
                                     onOpenCampus = { page = Page.CAMPUS },
                                     board = board,
                                     onOpenCard = openDetail,
@@ -596,6 +647,7 @@ class MainActivity : ComponentActivity() {
                                         back()
                                     },
                                     onBack = back,
+                                    pairingMode = relayPairingMode,
                                 )
                             }
 

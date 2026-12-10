@@ -16,6 +16,7 @@ serialization = "1.13.0"
 datastore = "1.3.0"
 lifecycle = "2.11.0"
 sherpa-onnx = "2.0.1"
+markdown-renderer = "0.46.0"
 
 [libraries]
 wireless-adb = { module = "com.github.osservatorionessuno:libadb-android-bc", version = "3.2.0" }
@@ -40,6 +41,7 @@ shizuku-provider = { module = "dev.rikka.shizuku:provider", version.ref = "shizu
 hiddenapibypass = { module = "org.lsposed.hiddenapibypass:hiddenapibypass", version.ref = "hiddenapibypass" }
 zxing-scanner = { module = "com.journeyapps:zxing-android-embedded", version = "4.3.0" }
 sherpa-onnx = { module = "org.k2fsa:sherpa-onnx", version.ref = "sherpa-onnx" }
+markdown-renderer = { module = "com.mikepenz:multiplatform-markdown-renderer-android", version.ref = "markdown-renderer" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

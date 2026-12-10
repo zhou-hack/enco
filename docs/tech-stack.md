@@ -13,7 +13,8 @@
 | Android SDK Build-Tools | **36.0.0** | AGP 9.5 默认版本 | SDK Manager 中安装 |
 | Android SDK Platform-Tools | 最新 | `adb` | 需在 `PATH` 中能直接执行 `adb` |
 | Git | 最新 | 版本管理 | |
-| Python 3 | 可选 | 辅助脚本 | |
+| Python 3 | 可选 | 辅助脚本 | 进度条脚本还需 `python -m pip install tqdm` |
+| **tqdm** | 4.70.1 | `scripts/progress_demo.py` 的进度条 | MPL-2.0 / MIT；不是 App 依赖，不进 APK |
 | **Shizuku App** | v13.6.0 或更新 | 测试机上提供 shell 权限 | 从 GitHub Releases 或应用商店安装 |
 | **scrcpy** | v5.0.1 或更新 | 在电脑上投屏、操控、**录制演示视频** | Apache-2.0；`scrcpy --record demo.mp4` |
 | AI 编程助手 | 任选 | 写代码 | 都会读取仓库根目录的 `AGENTS.md` |
@@ -91,7 +92,7 @@ AGP 9 起默认开启内置 Kotlin，AI 很容易按旧教程写错，务必注�
 | `androidx.lifecycle:lifecycle-service` | 2.11.0 | `LifecycleService`：悬浮球和主屏任务状态条所在的前台服务里使用 Compose | Apache-2.0 |
 | `androidx.navigation:navigation-compose` | 2.10.2 | 页面导航，用 `@Serializable` 的类型安全路由 | Apache-2.0 |
 | `com.journeyapps:zxing-android-embedded`（含 `com.google.zxing:core`） | 4.3.0 / 3.4.1 | 扫描电脑 Relay 配对二维码 | Apache-2.0 |
-| `com.mikepenz:multiplatform-markdown-renderer-m3` | 0.46.0 | 对话消息里的 Markdown 渲染 | Apache-2.0 |
+| `com.mikepenz:multiplatform-markdown-renderer-android` | 0.46.0 | 对话消息里的 Markdown 渲染，使用不依赖 Material 的基础模块 | Apache-2.0 |
 | `io.coil-kt.coil3:coil-compose` | 3.6.3 | 显示时间线和任务详情里存成文件的截图 | Apache-2.0 |
 
 ### 3.3 `app` 的设备层

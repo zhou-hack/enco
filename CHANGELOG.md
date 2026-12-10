@@ -4,9 +4,34 @@
 
 ### 2026-12-09
 
+- `chore(scripts): 添加两分钟 tqdm 进度条演示脚本`
 - `feat(relay): 在应用内扫描电脑配对二维码`
 - `feat(chat): 在聊天顶部选择手机或电脑执行`
 - `feat(relay): 接入手机转交电脑与 IP 直连`
+- `feat(campus): 使用卫星底图并展开教学楼楼层`
+- `feat(campus): 在楼层视图保留模糊卫星底图`
+- `fix(campus): 将六楼平面轮廓对齐五楼`
+- `feat(campus): 为教室门口视图保留卫星底图`
+- `fix(campus): 补齐 F 南区楼层轮廓`
+- `fix(campus): 将 F 南区高层楼板与其他支翼对齐`
+- `feat(ui): 为工具栏、按钮、开关和浮层加入动效`
+- `feat(chat): 电脑对话并入聊天页并显示列表标签`
+- `feat(chat): 电脑处理期间逐步显示回复`
+- `feat(chat): 电脑离线和处理中给出提示`
+- `feat(relay): 设置页支持解绑和重新连接电脑`
+- `feat(ui): 对话消息按 Markdown 渲染并加入代码块样式`
+- `fix(relay): 手机未配置模型时发送原文`
+- `fix(relay): 在同一条电脑对话里续聊`
+
+### 2026-12-08
+
+- `feat(campus): 重做课表卡片并接入教室定位`
+- `fix(campus): 识别教务课表地点中的教室号`
+- `feat(campus): 独立展示校园三维地图和楼层`
+- `feat(campus): 细化校园地图楼体与楼层标注`
+- `feat(campus): 支持楼层旋转和演示门牌定位`
+- `feat(campus): 将地图视图入口移到底部并添加切换动画`
+- `fix(campus): 补齐课表中缺失的演示门牌`
 
 ### 2026-12-01
 

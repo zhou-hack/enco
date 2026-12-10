@@ -26,6 +26,7 @@
     <string name="relay_next_prompt">继续电脑对话</string>
     <string name="relay_remove_screenshot">移除截图</string>
     <string name="relay_remove_attachment">移除 %1$s</string>
+    <string name="relay_remove_attachment_button">移除附件</string>
     <string name="relay_attach">添加附件</string>
     <string name="relay_send">发送</string>
     <string name="relay_confirm_pair">确认绑定</string>
@@ -33,11 +34,12 @@
     <string name="relay_cancel">取消</string>
     <string name="relay_revoke_warning">撤销后，这台电脑及其所有手机凭据都会失效。</string>
     <string name="relay_unlink_warning">解除后，这部手机的 Relay 凭据将失效。</string>
+    <string name="settings_computer_connected">已连接 %1$s</string>
+    <string name="settings_computer_disconnected">尚未连接电脑，点击扫码连接</string>
+    <string name="settings_computer_unbind">解绑电脑</string>
     <string name="relay_retry">确认重发</string>
     <string name="relay_retry_warning">上一次提交结果仍未确认。请先查看会话和任务记录。重复发送可能创建重复任务。</string>
     <string name="relay_task_status">最新任务：%1$s</string>
-    <string name="relay_hide_tasks">收起任务详情</string>
-    <string name="relay_view_tasks">查看任务详情</string>
     <string name="relay_tool_call">工具调用</string>
     <string name="relay_tool_result">工具结果</string>
     <string name="relay_progress">执行进度</string>
@@ -48,6 +50,8 @@
     <string name="relay_file_info">%1$s · %2$d 字节</string>
     <string name="relay_download">保存文件</string>
     <string name="relay_expired_file">文件已过期</string>
+    <string name="relay_artifacts">本次产物</string>
+    <string name="relay_artifact_on_computer">保存在电脑的工作区</string>
     <string name="relay_approval">电脑操作审批</string>
     <string name="relay_command">命令：%1$s</string>
     <string name="relay_cwd">目录：%1$s</string>

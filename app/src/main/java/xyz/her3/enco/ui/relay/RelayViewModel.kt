@@ -4,6 +4,7 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -151,7 +152,11 @@ internal class RelayViewModel(
         sourceScreenshot = screenshot
         this.summarize = summarize
         onTransferSubmitted = onSubmitted
-        open(null)
+        // 对话留在聊天页里连续进行：已经停在一条电脑对话上时接着聊，不重新开一条。
+        val current = state.value.session?.id
+        if (current != null && state.value.draft.prompt != prompt) {
+            mutable.update { it.copy(draft = it.draft.copy(prompt = prompt)) }
+        }
     }
 
     fun open(session: RelaySession?) {
@@ -271,6 +276,7 @@ internal class RelayViewModel(
             val target = binding ?: return@act
             val snapshot = state.value
             val id = snapshot.session?.id
+            Log.d("enco.relay", "发送：当前会话=${id ?: "无（将新建会话）"}")
             val prompt = snapshot.draft.prompt.trim()
             if (prompt.isBlank() || (id in uncertainDrafts && !retry)) return@act
             if (!client.online(target)) {
@@ -346,10 +352,11 @@ internal class RelayViewModel(
     ) {
         drafts.remove(previousId)
         uncertainDrafts.remove(previousId)
+        // 每次发送成功都通知界面，让它清空输入框
+        onTransferSubmitted()
+        onTransferSubmitted = {}
         if (previousId == null) {
             eventCursors = emptyMap()
-            onTransferSubmitted()
-            onTransferSubmitted = {}
         }
         mutable.update {
             it.copy(session = session, draft = RelayDraft(), screenshot = if (previousId == null) null else it.screenshot)
@@ -413,7 +420,15 @@ internal class RelayViewModel(
                     if (error is RelayHttpException && error.status == 401) return
                 }
             }
-            delay(if (sessionId == null) 6_000 else 2_500)
+            // 电脑正在处理时每秒拉取一次，回复的文字片段更连贯；其余情况间隔长一些
+            val working = sessionId != null && state.value.tasks.any(RelayTask::active)
+            delay(
+                when {
+                    sessionId == null -> 6_000
+                    working -> 1_000
+                    else -> 2_500
+                },
+            )
         }
     }
 
@@ -478,6 +493,7 @@ internal class RelayViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                Log.w("enco.relay", "Relay 操作失败：${error.javaClass.simpleName}: ${error.message}", error)
                 mutable.update { it.copy(notice = error.notice()) }
             } finally {
                 mutable.update { it.copy(busy = false) }

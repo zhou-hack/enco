@@ -2,17 +2,23 @@ package xyz.her3.enco.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -21,7 +27,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import xyz.her3.enco.R
+import xyz.her3.enco.ui.motion.pressScale
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.LocalEncoColors
 
@@ -35,7 +43,13 @@ internal fun EncoSettingsPage(
     onModels: () -> Unit,
     onTranscription: () -> Unit,
     onPhone: () -> Unit,
+    /** 已绑定的电脑名称；未绑定时为 null。 */
+    computer: String?,
+    onUnbindComputer: () -> Unit,
+    onReconnectComputer: () -> Unit,
 ) {
+    var confirmUnbind by remember { mutableStateOf(false) }
+    val colors = LocalEncoColors.current
     EncoContentPage {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             EncoText(stringResource(R.string.enco_tab_settings), size = 32.sp, weight = FontWeight.Bold)
@@ -58,6 +72,25 @@ internal fun EncoSettingsPage(
                 onOpen = onPhone,
             )
             SettingsEntry(
+                title = stringResource(R.string.relay_sessions),
+                detail =
+                    if (computer != null) {
+                        stringResource(R.string.settings_computer_connected, computer)
+                    } else {
+                        stringResource(R.string.settings_computer_disconnected)
+                    },
+                symbol = ControlSymbol.CHAT,
+                onOpen = onReconnectComputer,
+            )
+            if (computer != null) {
+                SettingsEntry(
+                    title = stringResource(R.string.settings_computer_unbind),
+                    detail = stringResource(R.string.relay_unlink_warning),
+                    symbol = ControlSymbol.CLOSE,
+                    onOpen = { confirmUnbind = true },
+                )
+            }
+            SettingsEntry(
                 title = stringResource(R.string.campus_reminder_settings),
                 detail =
                     stringResource(
@@ -76,6 +109,52 @@ internal fun EncoSettingsPage(
             }
         }
     }
+    if (confirmUnbind) {
+        Dialog(onDismissRequest = { confirmUnbind = false }) {
+            Column(
+                Modifier.clip(RoundedCornerShape(22.dp)).background(colors.panel).padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                EncoText(stringResource(R.string.settings_computer_unbind), size = 20.sp, weight = FontWeight.SemiBold)
+                EncoText(stringResource(R.string.relay_unlink_warning), size = 14.sp, color = colors.muted)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    UnbindAction(R.string.relay_cancel, primary = false, modifier = Modifier.weight(1f)) { confirmUnbind = false }
+                    UnbindAction(R.string.settings_computer_unbind, primary = true, modifier = Modifier.weight(1f)) {
+                        confirmUnbind = false
+                        onUnbindComputer()
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 解绑确认框里的按钮。 */
+@Composable
+private fun UnbindAction(
+    label: Int,
+    primary: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    val colors = LocalEncoColors.current
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (primary) colors.accent else colors.inset)
+            .pressScale(interaction = interaction)
+            .clickable(interactionSource = interaction, role = Role.Button, onClick = onClick)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        EncoText(
+            stringResource(label),
+            color = if (primary) colors.onAccent else colors.text,
+            weight = FontWeight.SemiBold,
+        )
+    }
 }
 
 @Composable
@@ -86,13 +165,18 @@ private fun SettingsEntry(
     onOpen: () -> Unit,
 ) {
     val colors = LocalEncoColors.current
+    val interaction = remember { MutableInteractionSource() }
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .background(colors.panel)
-            .clickable(role = Role.Button, onClick = onOpen)
-            .padding(14.dp),
+            .pressScale(interaction = interaction)
+            .clickable(
+                interactionSource = interaction,
+                role = Role.Button,
+                onClick = onOpen,
+            ).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(11.dp),
     ) {

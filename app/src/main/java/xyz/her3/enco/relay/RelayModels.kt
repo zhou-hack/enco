@@ -52,6 +52,8 @@ internal data class RelayMessage(
     val id: Long,
     val role: String,
     val content: String,
+    /** 服务端记录的创建时间（ISO 8601），用来把任务过程排进对话流。 */
+    @SerialName("created_at") val createdAt: String? = null,
 )
 
 @Serializable
@@ -61,6 +63,8 @@ internal data class RelayTask(
     val prompt: String,
     val result: String? = null,
     val files: List<RelayFile> = emptyList(),
+    /** 服务端记录的创建时间（ISO 8601）；缺少时排在对话的最前面。 */
+    @SerialName("created_at") val createdAt: String? = null,
 ) {
     val active: Boolean get() = status in setOf("pending", "claimed", "running")
 }

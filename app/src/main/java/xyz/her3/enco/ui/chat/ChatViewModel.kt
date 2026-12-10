@@ -137,7 +137,19 @@ internal class ChatViewModel(
         current: ModelConfig?,
     ): Pair<String, String> {
         val context = history + ChatMessage("user", prompt)
-        val fallback = { encoJson.encodeToString(context) to "full" }
+        // 没有可用的模型时直接发原文。新对话只发这一句；有历史时按说话人分行写出。
+        val fallback = {
+            if (history.isEmpty()) {
+                prompt to "summary"
+            } else {
+                val transcript =
+                    context.joinToString("\n\n") { message ->
+                        val speaker = if (message.role == "user") "用户" else "助手"
+                        "$speaker：${message.content}"
+                    }
+                transcript to "full"
+            }
+        }
         if (current == null) return fallback()
         return try {
             val summary =

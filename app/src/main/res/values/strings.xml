@@ -157,6 +157,8 @@
     <string name="phone_task_phase_scroll">正在滚动查找</string>
     <string name="chat_title">聊天</string>
     <string name="chat_sessions">对话</string>
+    <string name="chat_computer_conversation">电脑对话</string>
+    <string name="chat_phone_conversation">手机对话</string>
     <string name="chat_new">新对话</string>
     <string name="chat_empty_title">今天想做什么？</string>
     <string name="chat_session_ready">就绪</string>

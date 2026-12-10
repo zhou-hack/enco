@@ -3,8 +3,15 @@ package xyz.her3.enco.ui.chat
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -49,6 +56,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -57,6 +65,8 @@ import xyz.her3.enco.R
 import xyz.her3.enco.core.agent.TaskPhase
 import xyz.her3.enco.core.campus.CampusCard
 import xyz.her3.enco.device.service.PhoneTaskStatus
+import xyz.her3.enco.relay.RelayFile
+import xyz.her3.enco.relay.RelaySession
 import xyz.her3.enco.ui.ComposerPhoto
 import xyz.her3.enco.ui.ControlIcon
 import xyz.her3.enco.ui.ControlSymbol
@@ -65,11 +75,17 @@ import xyz.her3.enco.ui.campus.CampusCardView
 import xyz.her3.enco.ui.campus.CampusChatEditPreview
 import xyz.her3.enco.ui.campus.rememberCampusDate
 import xyz.her3.enco.ui.confirm.PhoneTaskPreview
+import xyz.her3.enco.ui.motion.Motion
+import xyz.her3.enco.ui.motion.pressScale
 import xyz.her3.enco.ui.phaseText
+import xyz.her3.enco.ui.relay.RelayConversation
+import xyz.her3.enco.ui.relay.RelayInteraction
+import xyz.her3.enco.ui.relay.RelayState
 import xyz.her3.enco.ui.statusText
 import xyz.her3.enco.ui.theme.EncoLogo
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.LocalEncoColors
+import xyz.her3.enco.ui.theme.MarkdownText
 import xyz.her3.enco.ui.theme.floatingSurface
 
 @Composable
@@ -81,7 +97,14 @@ internal fun ChatScreen(
     onSend: () -> Unit,
     onChoosePhoto: () -> Unit,
     onChangeExecution: () -> Unit,
-    onOpenComputerSessions: () -> Unit,
+    computerSessions: List<RelaySession> = emptyList(),
+    openComputerSession: String? = null,
+    onOpenComputerSession: (String?) -> Unit = {},
+    /** 打开电脑对话时，电脑那边的消息、任务和事件；打开手机对话时为 null。 */
+    relayState: RelayState? = null,
+    onRelayRespond: (RelayInteraction, kotlinx.serialization.json.JsonObject) -> Unit = { _, _ -> },
+    onRelayOlder: () -> Unit = {},
+    onRelaySave: (RelayFile) -> Unit = {},
     onRemoveScreenshot: () -> Unit,
     onNewChat: () -> Unit,
     onOpenChat: (Long) -> Unit,
@@ -147,7 +170,10 @@ internal fun ChatScreen(
             }
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                if (state.messages.isEmpty() && !showPending) {
+                val computer = relayState?.takeIf { openComputerSession != null }
+                if (computer != null) {
+                    ComputerConversation(computer, onRelayRespond, onRelayOlder, onRelaySave)
+                } else if (state.messages.isEmpty() && !showPending) {
                     Column(
                         modifier = Modifier.align(Alignment.Center).padding(bottom = 26.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -271,6 +297,15 @@ internal fun ChatScreen(
             state.chatNotice?.let { notice ->
                 EncoText(stringResource(notice), Modifier.padding(bottom = 8.dp), size = 13.sp, color = colors.error)
             }
+            // 电脑对话的提示：电脑离线、发送失败、连接中断等原因
+            relayState?.notice?.let { notice ->
+                EncoText(stringResource(notice), Modifier.padding(bottom = 8.dp), size = 13.sp, color = colors.error)
+            }
+            relayState?.syncNotice?.let { notice ->
+                if (notice != relayState.notice) {
+                    EncoText(stringResource(notice), Modifier.padding(bottom = 8.dp), size = 13.sp, color = colors.error)
+                }
+            }
             state.screenshot?.let { image ->
                 Box(Modifier.padding(bottom = 8.dp)) {
                     ComposerPhoto(image, !busy, onRemoveScreenshot)
@@ -290,9 +325,15 @@ internal fun ChatScreen(
                     EncoText(task.statusText(), size = 12.sp, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            Composer(
-                state,
-                task.running,
+            ChatComposer(
+                draft = state.draft,
+                screenshot = state.screenshot,
+                generating = state.generating,
+                taskRunning = task.running,
+                // 电脑正在处理上一条消息时同样显示忙碌，避免点了发送没有反应
+                phoneTurn = state.phoneTurn || (computerExecution && relayState?.busy == true),
+                loading = state.loading,
+                modelConfigured = state.model.isNotBlank(),
                 computerExecution,
                 executionAvailable,
                 onEditDraft,
@@ -305,11 +346,18 @@ internal fun ChatScreen(
             )
         }
 
-        if (drawer) {
+        // 抽屉从左侧滑入，遮罩同时淡入；关闭时反向播放。
+        AnimatedVisibility(
+            visible = drawer,
+            enter = slideInHorizontally(Motion.appear<IntOffset>()) { -it } + fadeIn(Motion.appear<Float>()),
+            exit = slideOutHorizontally(Motion.disappear<IntOffset>()) { -it } + fadeOut(Motion.disappear<Float>()),
+        ) {
             ChatDrawer(
                 state = state,
                 title = title,
                 busy = busy,
+                computerSessions = computerSessions,
+                openComputerSession = openComputerSession,
                 onClose = { drawer = false },
                 onNewChat = {
                     drawer = false
@@ -327,9 +375,9 @@ internal fun ChatScreen(
                     drawer = false
                     onPhoneControl()
                 },
-                onOpenComputerSessions = {
+                onOpenComputerSession = {
                     drawer = false
-                    onOpenComputerSessions()
+                    onOpenComputerSession(it)
                 },
                 onModelSettings = {
                     drawer = false
@@ -376,12 +424,14 @@ private fun ChatDrawer(
     state: ChatState,
     title: String,
     busy: Boolean,
+    computerSessions: List<RelaySession>,
+    openComputerSession: String?,
     onClose: () -> Unit,
     onNewChat: () -> Unit,
     onOpenChat: (Long) -> Unit,
+    onOpenComputerSession: (String?) -> Unit,
     onOpenCampus: () -> Unit,
     onPhoneControl: () -> Unit,
-    onOpenComputerSessions: () -> Unit,
     onModelSettings: () -> Unit,
 ) {
     val colors = LocalEncoColors.current
@@ -423,9 +473,35 @@ private fun ChatDrawer(
                 size = 12.sp,
             )
             LazyColumn(Modifier.weight(1f)) {
+                if (computerSessions.isNotEmpty()) {
+                    item {
+                        EncoText(
+                            stringResource(R.string.relay_sessions),
+                            Modifier.padding(start = 8.dp, top = 10.dp, bottom = 2.dp),
+                            color = colors.muted,
+                            size = 12.sp,
+                        )
+                    }
+                    items(computerSessions, key = { "computer-${it.id}" }) { session ->
+                        DrawerRow(
+                            ControlSymbol.PHONE,
+                            session.title.ifBlank { stringResource(R.string.chat_new) },
+                            selected = session.id == openComputerSession,
+                            enabled = !busy,
+                            tag = R.string.chat_computer_conversation,
+                            onClick = { onOpenComputerSession(session.id) },
+                        )
+                    }
+                }
                 if (state.messages.isNotEmpty() || state.pending.isNotEmpty()) {
                     item {
-                        DrawerRow(ControlSymbol.CHAT, title, selected = true, onClick = onClose)
+                        DrawerRow(
+                            ControlSymbol.CHAT,
+                            title,
+                            selected = openComputerSession == null,
+                            tag = R.string.chat_phone_conversation,
+                            onClick = onClose,
+                        )
                     }
                 }
                 items(state.otherChats, key = { it.id }) { chat ->
@@ -433,13 +509,13 @@ private fun ChatDrawer(
                         ControlSymbol.CHAT,
                         chat.title.ifBlank { stringResource(R.string.chat_new) },
                         enabled = !busy,
+                        tag = R.string.chat_phone_conversation,
                         onClick = { onOpenChat(chat.id) },
                     )
                 }
             }
             DrawerRow(ControlSymbol.HOME, stringResource(R.string.campus_title), onClick = onOpenCampus)
             DrawerRow(ControlSymbol.PHONE, stringResource(R.string.screen_control_title), onClick = onPhoneControl)
-            DrawerRow(ControlSymbol.CHAT, stringResource(R.string.relay_sessions), enabled = !busy, onClick = onOpenComputerSessions)
             DrawerRow(ControlSymbol.LAYERS, stringResource(R.string.model_settings), enabled = !busy, onClick = onModelSettings)
         }
     }
@@ -451,6 +527,8 @@ private fun DrawerRow(
     title: String,
     selected: Boolean = false,
     enabled: Boolean = true,
+    /** 对话类型：手机对话或电脑对话。 */
+    tag: Int? = null,
     onClick: () -> Unit,
 ) {
     val colors = LocalEncoColors.current
@@ -466,7 +544,16 @@ private fun DrawerRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         ControlIcon(symbol, Modifier.size(17.dp), if (selected) colors.accent else colors.muted)
-        EncoText(title, color = if (enabled) colors.text else colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        EncoText(
+            title,
+            Modifier.weight(1f),
+            color = if (enabled) colors.text else colors.muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (tag != null) {
+            EncoText(stringResource(tag), size = 10.sp, color = colors.muted, maxLines = 1)
+        }
     }
 }
 
@@ -557,10 +644,19 @@ private fun VirtualTaskContents(task: PhoneTaskStatus) {
     }
 }
 
+/**
+ * 对话底部的输入栏：手机上的普通对话和转交到电脑的对话共用，两边看起来一致。
+ * 左侧的加号和相机、输入框、右侧的发送或停止按钮。
+ */
 @Composable
-private fun Composer(
-    state: ChatState,
+internal fun ChatComposer(
+    draft: String,
+    screenshot: Bitmap?,
+    generating: Boolean,
     taskRunning: Boolean,
+    phoneTurn: Boolean = false,
+    loading: Boolean = false,
+    modelConfigured: Boolean = true,
     computerExecution: Boolean,
     executionAvailable: Boolean,
     onEditDraft: (String) -> Unit,
@@ -568,13 +664,14 @@ private fun Composer(
     onStop: () -> Unit,
     onStopPhoneTask: () -> Unit,
     onPhoneControl: () -> Unit,
-    onModelSettings: () -> Unit,
+    onModelSettings: () -> Unit = {},
     onChoosePhoto: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = LocalEncoColors.current
-    val busy = taskRunning || state.generating || state.phoneTurn
+    val busy = taskRunning || generating || phoneTurn
     Row(
-        modifier = Modifier.fillMaxWidth().floatingSurface(RoundedCornerShape(30.dp)).padding(5.dp),
+        modifier = modifier.fillMaxWidth().floatingSurface(RoundedCornerShape(30.dp)).padding(5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
@@ -584,12 +681,12 @@ private fun Composer(
             stringResource(
                 when {
                     busy -> R.string.chat_working
-                    state.screenshot != null -> R.string.composer_photo_hint
+                    screenshot != null -> R.string.composer_photo_hint
                     else -> R.string.chat_placeholder
                 },
             )
         BasicTextField(
-            value = state.draft,
+            value = draft,
             onValueChange = onEditDraft,
             modifier = Modifier.weight(1f).semantics { contentDescription = hint }.padding(vertical = 11.dp),
             enabled = !busy,
@@ -598,7 +695,7 @@ private fun Composer(
             cursorBrush = SolidColor(colors.accent),
             decorationBox = { input ->
                 Box {
-                    if (state.draft.isEmpty()) EncoText(hint, size = 15.sp, color = colors.muted)
+                    if (draft.isEmpty()) EncoText(hint, size = 15.sp, color = colors.muted)
                     input()
                 }
             },
@@ -608,7 +705,7 @@ private fun Composer(
                 ChatIconButton(ControlSymbol.STOP, R.string.phone_task_stop, primary = true, floating = false, onClick = onStopPhoneTask)
             }
 
-            state.generating -> {
+            generating -> {
                 ChatIconButton(ControlSymbol.STOP, R.string.chat_stop, primary = true, floating = false, onClick = onStop)
             }
 
@@ -621,15 +718,26 @@ private fun Composer(
                     enabled =
                         !busy &&
                             if (computerExecution) {
-                                executionAvailable && state.draft.isNotBlank()
+                                executionAvailable && draft.isNotBlank()
                             } else {
-                                !state.loading && (state.draft.isNotBlank() || state.screenshot != null)
+                                !loading && (draft.isNotBlank() || screenshot != null)
                             },
-                    onClick = if (!computerExecution && state.model.isBlank()) onModelSettings else onSend,
+                    onClick = if (!computerExecution && !modelConfigured) onModelSettings else onSend,
                 )
             }
         }
     }
+}
+
+/** 聊天页里显示的一条电脑对话：与转交页用同一个组件。 */
+@Composable
+private fun ComputerConversation(
+    state: RelayState,
+    onRespond: (RelayInteraction, kotlinx.serialization.json.JsonObject) -> Unit,
+    onOlder: () -> Unit,
+    onSave: (RelayFile) -> Unit,
+) {
+    RelayConversation(state = state, modifier = Modifier.fillMaxSize(), onRespond = onRespond, onSave = onSave, onOlder = onOlder)
 }
 
 @Composable
@@ -649,8 +757,9 @@ internal fun ChatPage(content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
+/** 对话气泡：手机上的对话和转交到电脑的对话共用，两边看起来一致。 */
 @Composable
-private fun ChatBubble(
+internal fun ChatBubble(
     text: String,
     user: Boolean,
 ) {
@@ -665,7 +774,14 @@ private fun ChatBubble(
             } else {
                 Modifier.padding(horizontal = 3.dp)
             }
-        SelectionContainer(style) { EncoText(text, size = 15.sp) }
+        SelectionContainer(style) {
+            if (user) {
+                EncoText(text, size = 15.sp)
+            } else {
+                // 电脑和模型的回复常带加粗、列表和代码，按 Markdown 渲染
+                MarkdownText(text, color = colors.text)
+            }
+        }
     }
 }
 
@@ -680,6 +796,7 @@ internal fun ChatIconButton(
 ) {
     val colors = LocalEncoColors.current
     val description = stringResource(label)
+    val interaction = remember { MutableInteractionSource() }
     val color =
         if (primary && enabled) {
             colors.onAccent
@@ -699,8 +816,13 @@ internal fun ChatIconButton(
             Modifier
                 .size(44.dp)
                 .then(surface)
-                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-                .semantics { contentDescription = description },
+                .pressScale(scale = .92f, enabled = enabled, interaction = interaction)
+                .clickable(
+                    interactionSource = interaction,
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClick = onClick,
+                ).semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
         ControlIcon(symbol, Modifier.size(20.dp), color)

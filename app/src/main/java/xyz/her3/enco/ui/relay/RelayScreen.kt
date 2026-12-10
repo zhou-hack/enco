@@ -8,16 +8,21 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -41,6 +46,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -56,12 +62,22 @@ import xyz.her3.enco.R
 import xyz.her3.enco.core.protocol.encoJson
 import xyz.her3.enco.relay.RelayEvent
 import xyz.her3.enco.relay.RelayFile
+import xyz.her3.enco.relay.RelayMessage
 import xyz.her3.enco.relay.RelayQuestion
 import xyz.her3.enco.relay.RelayTask
+import xyz.her3.enco.ui.ComposerPhoto
+import xyz.her3.enco.ui.ControlIcon
+import xyz.her3.enco.ui.ControlSymbol
+import xyz.her3.enco.ui.chat.ChatBubble
+import xyz.her3.enco.ui.chat.ChatComposer
 import xyz.her3.enco.ui.chat.ChatExecutionMenu
+import xyz.her3.enco.ui.chat.ChatIconButton
 import xyz.her3.enco.ui.chat.ChatPage
+import xyz.her3.enco.ui.motion.appearScale
+import xyz.her3.enco.ui.motion.pressScale
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.LocalEncoColors
+import xyz.her3.enco.ui.theme.MarkdownText
 
 @Composable
 internal fun RelayScreen(
@@ -69,6 +85,8 @@ internal fun RelayScreen(
     active: Boolean,
     onPhoneExecution: () -> Unit,
     onBack: () -> Unit,
+    /** 为 true 时进入配对模式：即使已经绑定电脑，也直接打开扫码界面，用来重新连接电脑。 */
+    pairingMode: Boolean = false,
 ) {
     val state by model.state.collectAsState()
     var revokeDevice by remember { mutableStateOf<Boolean?>(null) }
@@ -90,7 +108,16 @@ internal fun RelayScreen(
             cameraPermission.launch(Manifest.permission.CAMERA)
         }
     }
+    // 从设置页进来重新连接电脑：直接打开相机
+    LaunchedEffect(pairingMode, active) {
+        if (pairingMode && active) startScan()
+    }
     val choose = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents(), model::attach)
+    // 相机按钮：选一张图片作为附件，与手机上的普通对话一致
+    val pickImage =
+        rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+            if (uri != null) model.attach(listOf(uri))
+        }
     val save =
         rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
             val file = pendingFile
@@ -127,7 +154,7 @@ internal fun RelayScreen(
         state.notice?.let {
             EncoText(stringResource(it), color = if (it == R.string.relay_saved_file) colors.text else colors.error)
         }
-        if (state.device == null && !state.loading) {
+        if ((state.device == null || pairingMode) && !state.loading) {
             if (scanning && state.pair == null) {
                 Column(
                     Modifier
@@ -201,66 +228,83 @@ internal fun RelayScreen(
                     }
                 }
             } else {
+                // 消息和任务过程按发生的时间排成一条对话流，和手机上的普通对话一致。
+                // 在 LazyColumn 之外计算：列表的内容 lambda 不是可组合作用域，不能调用 remember。
+                val flow =
+                    remember(state.messages, state.tasks) {
+                        buildList {
+                            state.messages.forEach { add(FlowItem.Message(it)) }
+                            state.tasks.forEach { add(FlowItem.Task(it)) }
+                        }.sortedWith(compareBy({ it.sortKey }, { it.order }))
+                    }
                 LazyColumn(
                     Modifier.weight(1f).fillMaxWidth(),
                     reverseLayout = true,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    contentPadding = PaddingValues(vertical = 13.dp),
                 ) {
-                    items(state.interactions.asReversed(), key = { "interaction-${it.event.id}" }) { interaction ->
-                        RelayInteractionCard(interaction, state.busy) { model.respond(interaction, it) }
-                    }
-                    item {
-                        RelayTaskDetails(state.tasks, state.events, state.busy) { file ->
-                            pendingFile = file
-                            save.launch(file.name)
-                        }
-                    }
-                    items(state.messages.asReversed(), key = { "message-${it.id}" }) { message ->
-                        RelayCard {
-                            EncoText(
-                                stringResource(if (message.role == "user") R.string.relay_user else R.string.relay_assistant),
-                                color = colors.muted,
-                                weight = FontWeight.Bold,
-                            )
-                            EncoText(message.content)
+                    items(flow.asReversed(), key = { it.key }) { item ->
+                        when (item) {
+                            is FlowItem.Message -> {
+                                ChatBubble(item.message.content, user = item.message.role == "user")
+                            }
+
+                            is FlowItem.Task -> {
+                                // 电脑处理这条消息的过程：状态、进度和结果文件。
+                                RelayTaskProcess(item.task, state.events[item.task.id].orEmpty(), state.busy) { file ->
+                                    pendingFile = file
+                                    save.launch(file.name)
+                                }
+                                // 电脑需要手机回答的提问和审批，紧跟着这个过程显示。
+                                state.interactions.filter { it.taskId == item.task.id }.forEach { interaction ->
+                                    RelayInteractionCard(interaction, state.busy) { model.respond(interaction, it) }
+                                }
+                            }
                         }
                     }
                     if (state.hasOlder) item { RelayAction(R.string.relay_older, !state.busy, onClick = model::older) }
                 }
             }
-            RelayField(
-                state.draft.prompt,
-                model::editPrompt,
-                if (session ==
-                    null
+            // 截图和附件显示在输入栏上方，与手机上的普通对话一致。
+            state.screenshot?.let { image ->
+                Box(Modifier.padding(bottom = 8.dp)) { ComposerPhoto(image, !state.busy, model::removeScreenshot) }
+            }
+            state.draft.attachments.forEach { attachment ->
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    R.string.relay_first_prompt
-                } else {
-                    R.string.relay_next_prompt
+                    ControlIcon(ControlSymbol.PLAN, Modifier.size(18.dp), colors.muted)
+                    EncoText(
+                        attachment.name,
+                        Modifier.weight(1f),
+                        size = 13.sp,
+                        color = colors.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    ChatIconButton(ControlSymbol.CLOSE, R.string.relay_remove_attachment_button, enabled = !state.busy) {
+                        model.removeAttachment(attachment.uri)
+                    }
+                }
+            }
+            ChatComposer(
+                draft = state.draft.prompt,
+                screenshot = state.screenshot,
+                generating = false,
+                taskRunning = state.busy,
+                computerExecution = true,
+                executionAvailable = true,
+                onEditDraft = model::editPrompt,
+                onSend = { if (state.retryConfirmationRequired) confirmRetry = true else model.submit(false) },
+                onStop = {},
+                onStopPhoneTask = {},
+                onPhoneControl = { choose.launch("*/*") },
+                onChoosePhoto = {
+                    pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 },
-                enabled = !state.busy,
             )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (session == null && state.screenshot != null) {
-                    RelayAction(stringResource(R.string.relay_remove_screenshot), !state.busy, onClick = model::removeScreenshot)
-                }
-                state.draft.attachments.forEach { attachment ->
-                    RelayAction(
-                        stringResource(R.string.relay_remove_attachment, attachment.name),
-                        !state.busy,
-                    ) { model.removeAttachment(attachment.uri) }
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                RelayAction(R.string.relay_attach, !state.busy) { choose.launch("*/*") }
-                RelayAction(
-                    if (session == null) R.string.relay_open else R.string.relay_send,
-                    !state.busy && state.draft.prompt.isNotBlank(),
-                    primary = true,
-                ) {
-                    if (state.retryConfirmationRequired) confirmRetry = true else model.submit(false)
-                }
-            }
         }
     }
     state.pair?.let { pair ->
@@ -297,42 +341,7 @@ internal fun RelayScreen(
 }
 
 @Composable
-private fun RelayTaskDetails(
-    tasks: List<RelayTask>,
-    events: Map<String, List<RelayEvent>>,
-    busy: Boolean,
-    onSave: (RelayFile) -> Unit,
-) {
-    if (tasks.isEmpty()) return
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    RelayCard {
-        val lastTask = tasks.last()
-        EncoText(stringResource(R.string.relay_task_status, stringResource(relayTaskStatus(lastTask.status))), weight = FontWeight.Bold)
-        RelayTaskResult(lastTask, events[lastTask.id].orEmpty(), busy, onSave)
-        RelayAction(if (expanded) R.string.relay_hide_tasks else R.string.relay_view_tasks) { expanded = !expanded }
-        if (expanded) {
-            tasks.asReversed().forEach { task ->
-                EncoText(stringResource(relayTaskStatus(task.status)), weight = FontWeight.Bold)
-                EncoText(task.prompt, maxLines = 4)
-                events[task.id].orEmpty().filter { it.type in setOf("progress", "tool_call", "tool_result") }.takeLast(8).forEach { event ->
-                    val label =
-                        when (event.type) {
-                            "tool_call" -> R.string.relay_tool_call
-                            "tool_result" -> R.string.relay_tool_result
-                            else -> R.string.relay_progress
-                        }
-                    val text = listOf("message", "text", "name", "result").firstNotNullOfOrNull(event::text)
-                    EncoText(listOfNotNull(stringResource(label), text).joinToString(" · "), maxLines = 4)
-                }
-                if (task.id != lastTask.id) RelayTaskResult(task, events[task.id].orEmpty(), busy, onSave)
-                task.files.filter { it.direction == "input" }.forEach { EncoText(stringResource(R.string.relay_input_file, it.name)) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RelayTaskResult(
+internal fun RelayTaskResult(
     task: RelayTask,
     events: List<RelayEvent>,
     busy: Boolean,
@@ -348,14 +357,21 @@ private fun RelayTaskResult(
             }
         EncoText(text, color = LocalEncoColors.current.error)
     }
-    task.files.filter { it.direction == "output" }.forEach { file ->
-        EncoText(stringResource(R.string.relay_file_info, file.name, file.size))
-        RelayAction(if (file.expired) R.string.relay_expired_file else R.string.relay_download, !busy && !file.expired) { onSave(file) }
-    }
+    RelayArtifacts(
+        files = task.files.filter { it.direction == "output" }.map { RelayArtifact(it.name, it.size, true, it.expired) },
+        edited = editedFiles(events),
+        busy = busy,
+        onSave = { index ->
+            task.files
+                .filter { it.direction == "output" }
+                .getOrNull(index)
+                ?.let(onSave)
+        },
+    )
 }
 
 @Composable
-private fun RelayInteractionCard(
+internal fun RelayInteractionCard(
     interaction: RelayInteraction,
     busy: Boolean,
     send: (kotlinx.serialization.json.JsonObject) -> Unit,
@@ -450,9 +466,9 @@ private fun RelayAnswer(
     }
 }
 
-private fun RelayEvent.text(key: String): String? = (payload[key] as? JsonPrimitive)?.contentOrNull
+internal fun RelayEvent.text(key: String): String? = (payload[key] as? JsonPrimitive)?.contentOrNull
 
-private fun relayTaskStatus(status: String): Int =
+internal fun relayTaskStatus(status: String): Int =
     when (status) {
         "pending" -> R.string.relay_pending
         "claimed" -> R.string.relay_claimed
@@ -464,7 +480,7 @@ private fun relayTaskStatus(status: String): Int =
     }
 
 @Composable
-private fun RelayCard(
+internal fun RelayCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
@@ -475,7 +491,7 @@ private fun RelayCard(
 }
 
 @Composable
-private fun RelayAction(
+internal fun RelayAction(
     label: Int,
     enabled: Boolean = true,
     primary: Boolean = false,
@@ -483,20 +499,26 @@ private fun RelayAction(
 ) = RelayAction(stringResource(label), enabled, primary, onClick)
 
 @Composable
-private fun RelayAction(
+internal fun RelayAction(
     label: String,
     enabled: Boolean = true,
     primary: Boolean = false,
     onClick: () -> Unit,
 ) {
     val colors = LocalEncoColors.current
+    val interaction = remember { MutableInteractionSource() }
     EncoText(
         label,
         Modifier
             .heightIn(min = 42.dp)
             .background(if (primary && enabled) colors.accent else colors.inset, RoundedCornerShape(10.dp))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .pressScale(enabled = enabled, interaction = interaction)
+            .clickable(
+                interactionSource = interaction,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ).padding(horizontal = 12.dp, vertical = 10.dp),
         color =
             if (!enabled) {
                 colors.muted
@@ -543,9 +565,80 @@ private fun RelayDialog(
     content: @Composable () -> Unit,
 ) {
     Dialog(onDismissRequest = dismiss) {
-        RelayCard(Modifier.verticalScroll(rememberScrollState())) {
+        RelayCard(Modifier.appearScale().verticalScroll(rememberScrollState())) {
             EncoText(stringResource(title), size = 18.sp, weight = FontWeight.Bold)
             content()
         }
+    }
+}
+
+/** 对话流中的一项：一条消息，或者电脑处理某条消息的过程。 */
+internal sealed interface FlowItem {
+    /** 排序用的时间；服务端按统一格式输出 UTC 时间，可以直接按文字比较。 */
+    val sortKey: String
+
+    /** 时间相同时的先后：消息排在同一时间创建的任务之前。 */
+    val order: Int
+    val key: String
+
+    data class Message(
+        val message: RelayMessage,
+    ) : FlowItem {
+        override val sortKey get() = message.createdAt ?: ""
+        override val order get() = 0
+        override val key get() = "message-${message.id}"
+    }
+
+    data class Task(
+        val task: RelayTask,
+    ) : FlowItem {
+        override val sortKey get() = task.createdAt ?: ""
+        override val order get() = 1
+        override val key get() = "task-${task.id}"
+    }
+}
+
+/** 电脑处理一条消息的过程：当前状态、进度、结果和可下载的文件。 */
+@Composable
+internal fun RelayTaskProcess(
+    task: RelayTask,
+    events: List<RelayEvent>,
+    busy: Boolean,
+    onSave: (RelayFile) -> Unit,
+) {
+    val colors = LocalEncoColors.current
+    Column(Modifier.fillMaxWidth().padding(horizontal = 3.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        EncoText(
+            stringResource(R.string.relay_task_status, stringResource(relayTaskStatus(task.status))),
+            size = 13.sp,
+            weight = FontWeight.SemiBold,
+            color = if (task.status == "failed") colors.error else colors.muted,
+        )
+        // 随这条消息一起发给电脑的附件
+        task.files.filter { it.direction == "input" }.forEach { file ->
+            EncoText(stringResource(R.string.relay_input_file, file.name), size = 13.sp, color = colors.muted)
+        }
+        // 进行中的任务把电脑陆续发来的文字片段拼起来显示，回复随着生成逐步出现
+        if (task.active) {
+            val streamed = events.filter { it.type == "message_delta" }.mapNotNull { it.text("text") }.joinToString("")
+            if (streamed.isNotBlank()) {
+                MarkdownText(streamed, color = colors.text)
+            }
+        }
+        // 进行中的任务显示最近的进度；已结束的任务只显示结果
+        val progress = events.filter { it.type in setOf("progress", "tool_call", "tool_result") }
+        if (task.active) {
+            progress.takeLast(3).forEach { event ->
+                val label =
+                    when (event.type) {
+                        "tool_call" -> R.string.relay_tool_call
+                        "tool_result" -> R.string.relay_tool_result
+                        else -> R.string.relay_progress
+                    }
+                val text = listOf("message", "text", "name", "result").firstNotNullOfOrNull(event::text)
+                EncoText(listOfNotNull(stringResource(label), text).joinToString(" · "), size = 13.sp, color = colors.muted, maxLines = 2)
+            }
+        }
+        RelayTaskResult(task, events, busy, onSave)
     }
 }
