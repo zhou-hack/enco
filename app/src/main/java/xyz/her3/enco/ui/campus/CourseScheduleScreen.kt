@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -82,6 +83,7 @@ import xyz.her3.enco.ui.ControlIcon
 import xyz.her3.enco.ui.ControlSymbol
 import xyz.her3.enco.ui.EncoContentPage
 import xyz.her3.enco.ui.chat.ChatIconButton
+import xyz.her3.enco.ui.motion.pressScale
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.LocalEncoColors
 import java.time.DayOfWeek
@@ -105,6 +107,7 @@ internal fun CourseScheduleScreen(
     onUndo: () -> Unit,
     onRetry: () -> Unit,
     onOpenCard: (CampusCard) -> Unit,
+    onOpenLocation: (CampusCard) -> Unit,
     onMoveCourse: (CampusCard, Int, CoursePeriodRef?) -> Unit,
     onDeleteCourse: (CampusCard) -> Unit,
 ) {
@@ -334,7 +337,10 @@ internal fun CourseScheduleScreen(
             saving = schedule.savingCourses,
             currentCourse = currentCourse,
             onSelectCourse = editor::selectCourse,
-            onOpenCard = onOpenCard,
+            onOpenCard = { card ->
+                val course = card.content as CampusCardContent.Course
+                if (course.room.isBlank()) onOpenCard(card) else onOpenLocation(card)
+            },
             onMoveCourse = onMoveCourse,
             onDeleteCourse = onDeleteCourse,
         )
@@ -564,8 +570,13 @@ private fun WeekGrid(
                             .alpha(if (drag?.block == block) .35f else 1f),
                         block,
                         days[block.weekday - 1],
-                        showRoom = blockHeight >= 52.dp * fontScale && block.lanes == 1,
-                        titleLines = if (blockHeight >= 34.dp * fontScale) 2 else 1,
+                        showRoom = blockHeight >= 34.dp * fontScale,
+                        titleLines =
+                            when {
+                                blockHeight >= 65.dp * fontScale -> 3
+                                blockHeight >= 49.dp * fontScale -> 2
+                                else -> 1
+                            },
                         dragGesture = gesture,
                         browsing = selected == null,
                         pendingSelection = selected?.contains(block.card.id)?.takeIf { block.card.id in previewIds },
@@ -666,7 +677,7 @@ private fun CourseBlock(
         } == true
     val currentOutline = Color.Black.copy(alpha = .32f).compositeOver(foreground)
     val description = stringResource(R.string.schedule_course_description, block.card.title, courseScheduleLabel(course, day), course.room)
-    val shape = RoundedCornerShape(6.dp)
+    val shape = RoundedCornerShape(7.dp)
     val interaction =
         if (pendingSelection == null) {
             (if (isCurrent) Modifier.border(2.dp, currentOutline, shape) else Modifier)
@@ -681,22 +692,28 @@ private fun CourseBlock(
         modifier
             .alpha(if (pendingSelection == false) .4f else 1f)
             .clip(shape)
-            .background(surface)
-            .then(interaction)
+            .background(surface.copy(alpha = if (isCurrent) 1f else .58f).compositeOver(colors.panel))
+            .drawBehind {
+                val stripe = 2.dp.toPx()
+                drawLine(foreground.copy(alpha = .75f), Offset(stripe / 2, 0f), Offset(stripe / 2, size.height), stripe)
+            }.then(interaction)
             .semantics { contentDescription = description }
-            .padding(horizontal = 3.dp, vertical = 3.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+            .padding(start = 5.dp, end = 2.dp, top = 3.dp, bottom = 3.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
     ) {
+        val room = classroomCode(course.room) ?: course.room.trim()
+        val hasRoom = showRoom && room.isNotEmpty()
         EncoText(
             block.card.title,
-            color = foreground,
+            modifier = if (hasRoom) Modifier.weight(1f, fill = false) else Modifier,
+            color = colors.text,
             size = 10.sp,
             weight = FontWeight.Bold,
-            maxLines = titleLines,
+            maxLines = if (hasRoom) titleLines else titleLines.coerceAtLeast(2),
             overflow = TextOverflow.Ellipsis,
         )
-        if (showRoom && course.room.isNotBlank()) {
-            EncoText(course.room, color = foreground, size = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (hasRoom) {
+            EncoText(room, color = foreground, size = 9.sp, weight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -708,11 +725,17 @@ internal fun ScheduleAction(
     onClick: () -> Unit,
 ) {
     val colors = LocalEncoColors.current
+    val interaction = remember { MutableInteractionSource() }
     Box(
         Modifier
             .clip(RoundedCornerShape(10.dp))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .heightIn(min = 44.dp)
+            .pressScale(enabled = enabled, interaction = interaction)
+            .clickable(
+                interactionSource = interaction,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ).heightIn(min = 44.dp)
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center,
     ) {

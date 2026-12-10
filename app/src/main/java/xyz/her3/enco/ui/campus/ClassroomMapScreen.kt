@@ -1,0 +1,113 @@
+package xyz.her3.enco.ui.campus
+
+import android.content.Context
+import android.net.Uri
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import xyz.her3.enco.R
+import xyz.her3.enco.ui.ControlSymbol
+import xyz.her3.enco.ui.chat.ChatIconButton
+import xyz.her3.enco.ui.theme.EncoText
+import xyz.her3.enco.ui.theme.LocalEncoColors
+import java.io.ByteArrayInputStream
+
+@Composable
+internal fun ClassroomMapScreen(
+    title: String?,
+    room: String,
+    onBack: () -> Unit,
+    onDetails: (() -> Unit)?,
+) {
+    val colors = LocalEncoColors.current
+    val url =
+        Uri
+            .parse("https://$MAP_HOST/classroom/index.html")
+            .buildUpon()
+            .appendQueryParameter("room", classroomCode(room) ?: room.trim())
+            .build()
+            .toString()
+    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            ChatIconButton(ControlSymbol.BACK, R.string.schedule_location_back, floating = false, onClick = onBack)
+            Column(Modifier.weight(1f)) {
+                EncoText(stringResource(R.string.schedule_location_title), size = 20.sp, weight = FontWeight.Bold)
+                if (!title.isNullOrBlank()) EncoText(title, size = 12.sp, color = colors.muted)
+            }
+            if (onDetails != null) ScheduleAction(R.string.schedule_location_details, onClick = onDetails)
+        }
+        AndroidView(
+            factory = { context ->
+                WebView(context).apply {
+                    settings.javaScriptEnabled = true
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
+                    webViewClient = ClassroomWebClient(context.applicationContext)
+                    loadUrl(url)
+                }
+            },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            update = { view -> if (view.url != url && view.originalUrl != url) view.loadUrl(url) },
+            onRelease = { view ->
+                view.stopLoading()
+                view.destroy()
+            },
+        )
+    }
+}
+
+private const val MAP_HOST = "enco-map.invalid"
+
+private class ClassroomWebClient(
+    private val context: Context,
+) : WebViewClient() {
+    override fun shouldOverrideUrlLoading(
+        view: WebView,
+        request: WebResourceRequest,
+    ): Boolean = true
+
+    override fun shouldInterceptRequest(
+        view: WebView,
+        request: WebResourceRequest,
+    ): WebResourceResponse {
+        val url = request.url
+        if (url.scheme == "https" && url.host == MAP_HOST && request.method == "GET") {
+            when (url.path) {
+                "/classroom/index.html" -> return asset("classroom/index.html", "text/html")
+                "/classroom/map.css" -> return asset("classroom/map.css", "text/css")
+                "/classroom/map.js" -> return asset("classroom/map.js", "text/javascript")
+                "/classroom/ground.jpg" -> return asset("classroom/ground.jpg", "image/jpeg")
+                "/classroom/ground-sat.jpg" -> return asset("classroom/ground-sat.jpg", "image/jpeg")
+                "/classroom-map.json" -> return asset("classroom-map.json", "application/json")
+            }
+        }
+        return WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(byteArrayOf()))
+    }
+
+    private fun asset(
+        path: String,
+        mime: String,
+    ): WebResourceResponse = WebResourceResponse(mime, "UTF-8", context.assets.open(path))
+}

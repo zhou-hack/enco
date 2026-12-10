@@ -49,13 +49,16 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import xyz.her3.enco.R
 import xyz.her3.enco.campus.CampusReminders
 import xyz.her3.enco.core.agent.PhoneTaskRequest
 import xyz.her3.enco.core.agent.VoiceAction
 import xyz.her3.enco.core.api.StageKind
 import xyz.her3.enco.core.campus.CampusCard
+import xyz.her3.enco.core.campus.CampusCardContent
 import xyz.her3.enco.core.campus.CampusCardScope
 import xyz.her3.enco.device.a11y.AccessibilityDevice
 import xyz.her3.enco.device.a11y.ScreenCaptureAccessibilityService
@@ -76,8 +79,11 @@ import xyz.her3.enco.ui.campus.CampusBoardViewModel
 import xyz.her3.enco.ui.campus.CampusCardDetailScreen
 import xyz.her3.enco.ui.campus.CampusEditPreview
 import xyz.her3.enco.ui.campus.CampusQueryDialog
+import xyz.her3.enco.ui.campus.ClassroomMapScreen
 import xyz.her3.enco.ui.campus.CourseScheduleScreen
 import xyz.her3.enco.ui.campus.CourseScheduleViewModel
+import xyz.her3.enco.ui.campus.classroomCode
+import xyz.her3.enco.ui.campus.classroomKey
 import xyz.her3.enco.ui.chat.ChatScreen
 import xyz.her3.enco.ui.chat.ChatViewModel
 import xyz.her3.enco.ui.confirm.PhoneTaskLaunchHelpDialog
@@ -102,6 +108,17 @@ class MainActivity : ComponentActivity() {
     private var openedReminder by mutableStateOf<EncoTab?>(null)
     private val chat by viewModels<ChatViewModel>()
     private val relay by viewModels<RelayViewModel>()
+
+    private val mappedClassrooms by lazy {
+        assets.open("classroom-rooms.txt").bufferedReader().useLines { lines ->
+            lines
+                .filter(String::isNotBlank)
+                .groupingBy(::classroomKey)
+                .eachCount()
+                .filterValues { it == 1 }
+                .keys
+        }
+    }
     private val campus by viewModels<CampusBoardViewModel>()
     private val scheduleEditor by viewModels<CourseScheduleViewModel>()
     private val transcription by viewModels<TranscriptionSettingsViewModel>()
@@ -132,6 +149,8 @@ class MainActivity : ComponentActivity() {
                 var phoneBack by rememberSaveable { mutableStateOf(Page.CHAT) }
                 var detailBack by rememberSaveable { mutableStateOf(Page.CAMPUS) }
                 var detailId by rememberSaveable { mutableStateOf<String?>(null) }
+                var classroomId by rememberSaveable { mutableStateOf<String?>(null) }
+                var classroomRequest by remember { mutableStateOf<CampusCard?>(null) }
                 var commandOpen by rememberSaveable { mutableStateOf(false) }
                 var campusDraft by rememberSaveable { mutableStateOf("") }
                 var courseDraft by rememberSaveable { mutableStateOf("") }
@@ -141,6 +160,31 @@ class MainActivity : ComponentActivity() {
                 var waitingForAppListPermission by rememberSaveable { mutableStateOf<ApprovedTask?>(null) }
                 val state by chat.state.collectAsState()
                 val relayState by relay.state.collectAsState()
+                LaunchedEffect(page, classroomRequest) {
+                    val card = classroomRequest ?: return@LaunchedEffect
+                    if (page != Page.COURSE) {
+                        classroomRequest = null
+                        return@LaunchedEffect
+                    }
+                    val room = (card.content as CampusCardContent.Course).room
+                    val found =
+                        withContext(Dispatchers.IO) {
+                            try {
+                                classroomKey(classroomCode(room) ?: room) in mappedClassrooms
+                            } catch (error: java.io.IOException) {
+                                android.util.Log.w("enco.campus", "读取教室索引失败", error)
+                                false
+                            }
+                        }
+                    classroomRequest = null
+                    if (found) {
+                        commandOpen = false
+                        classroomId = card.id
+                        page = Page.CLASSROOM
+                    } else {
+                        Toast.makeText(this@MainActivity, R.string.schedule_location_not_found, Toast.LENGTH_SHORT).show()
+                    }
+                }
                 LaunchedEffect(page, pairingFromChat, relayState.device) {
                     if (page == Page.RELAY && pairingFromChat && relayState.device != null) {
                         pairingFromChat = false
@@ -227,6 +271,7 @@ class MainActivity : ComponentActivity() {
                             Page.TRANSCRIPTION -> Page.SETTINGS
                             Page.PHONE -> phoneBack
                             Page.DETAIL -> detailBack
+                            Page.CLASSROOM -> Page.COURSE
                             else -> Page.CAMPUS
                         }
                 }
@@ -414,7 +459,11 @@ class MainActivity : ComponentActivity() {
                                     onText = campus::submitCourse,
                                     onUndo = campus::undo,
                                     onRetry = campus::retryLoad,
-                                    onOpenCard = openDetail,
+                                    onOpenCard = { card ->
+                                        val course = card.content as CampusCardContent.Course
+                                        if (course.room.isBlank()) openDetail(card) else classroomRequest = card
+                                    },
+                                    onOpenLocation = { classroomRequest = it },
                                     onMoveCourse = campus::moveCourse,
                                     onDeleteCourse = campus::deleteCourse,
                                 )
@@ -437,6 +486,16 @@ class MainActivity : ComponentActivity() {
                                         phoneBack = Page.SETTINGS
                                         page = Page.PHONE
                                     },
+                                )
+                            }
+
+                            Page.CLASSROOM -> {
+                                val card = board.cards.firstOrNull { it.id == classroomId }
+                                ClassroomMapScreen(
+                                    title = card?.title,
+                                    room = (card?.content as? CampusCardContent.Course)?.room.orEmpty(),
+                                    onBack = back,
+                                    onDetails = card?.let { { openDetail(it) } },
                                 )
                             }
 
@@ -1005,6 +1064,7 @@ class MainActivity : ComponentActivity() {
         CHAT(EncoTab.CHAT),
         SETTINGS(EncoTab.SETTINGS),
         DETAIL,
+        CLASSROOM,
         RELAY,
         MODELS,
         TRANSCRIPTION,

@@ -39,6 +39,7 @@ import xyz.her3.enco.core.campus.validatedCoursePeriods
 import xyz.her3.enco.ui.ControlIcon
 import xyz.her3.enco.ui.ControlSymbol
 import xyz.her3.enco.ui.chat.ChatIconButton
+import xyz.her3.enco.ui.motion.appearScale
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.LocalEncoColors
 
@@ -169,7 +170,11 @@ private fun ScheduleDialog(
     val colors = LocalEncoColors.current
     Dialog(onDismissRequest = onClose) {
         Column(
-            Modifier.fillMaxWidth().background(colors.panel, RoundedCornerShape(23.dp)).padding(15.dp),
+            Modifier
+                .appearScale()
+                .fillMaxWidth()
+                .background(colors.panel, RoundedCornerShape(23.dp))
+                .padding(15.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             content()

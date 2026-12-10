@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'">
+  <title>校园地图</title>
+  <link rel="stylesheet" href="map.css">
+  <script src="map.js" defer></script>
+</head>
+<body>
+  <canvas aria-label="可旋转缩放的三维校园地图"></canvas>
+  <div id="labels" aria-hidden="true"></div>
+  <div class="map-controls">
+    <div id="floors" aria-label="选择楼层" hidden></div>
+    <nav aria-label="地图视图">
+      <button id="overview" aria-pressed="true">鸟瞰</button>
+      <button id="levels" aria-pressed="false">楼层</button>
+      <button id="door" aria-pressed="false">教室门口</button>
+    </nav>
+  </div>
+  <div class="map-info" aria-live="polite">
+    <div class="map-info-heading">
+      <strong id="room"></strong>
+      <button id="imagery" aria-label="卫星底图" aria-pressed="true">卫星</button>
+    </div>
+    <span id="status">正在读取校园地图…</span>
+    <span id="bridge"><i></i>风雨长廊 · B-1 食堂 ↔ A-1 教学楼</span>
+  </div>
+</body>
+</html>
