@@ -63,6 +63,10 @@ import xyz.her3.enco.core.campus.CampusCardScope
 import xyz.her3.enco.device.a11y.AccessibilityDevice
 import xyz.her3.enco.device.a11y.ScreenCaptureAccessibilityService
 import xyz.her3.enco.device.a11y.ScreenshotAccessibilityRecovery
+import xyz.her3.enco.device.demo.DemoRecordService
+import xyz.her3.enco.device.demo.DemoRecorder
+import xyz.her3.enco.device.demo.DemoRecordingState
+import xyz.her3.enco.device.demo.DemoReviewOutcome
 import xyz.her3.enco.device.overlay.PhoneTaskOverlayService
 import xyz.her3.enco.device.service.INSTALLED_APP_PERMISSION
 import xyz.her3.enco.device.service.PhoneTaskService
@@ -89,6 +93,8 @@ import xyz.her3.enco.ui.chat.ChatScreen
 import xyz.her3.enco.ui.chat.ChatViewModel
 import xyz.her3.enco.ui.confirm.PhoneTaskLaunchHelpDialog
 import xyz.her3.enco.ui.confirm.PhoneTaskPermissionDialog
+import xyz.her3.enco.ui.demo.DemoPickScreen
+import xyz.her3.enco.ui.demo.DemoReviewScreen
 import xyz.her3.enco.ui.relay.RelayScreen
 import xyz.her3.enco.ui.relay.RelayViewModel
 import xyz.her3.enco.ui.screen.ScreenControlService
@@ -129,6 +135,9 @@ class MainActivity : ComponentActivity() {
     private var privilegedTransport by mutableStateOf(PrivilegedTransport.AUTO)
     private var recoverAccessibility by mutableStateOf(false)
     private var redactBeforeSend by mutableStateOf(true)
+
+    /** 待打开的示教确认页及其结果，null 表示没有待处理。 */
+    private var pendingDemoReview by mutableStateOf<DemoReviewOutcome?>(null)
     private var accessibilityRecoveryGranted by mutableStateOf(false)
     private var screenPreview by mutableStateOf<String?>(null)
 
@@ -154,6 +163,7 @@ class MainActivity : ComponentActivity() {
                 var detailBack by rememberSaveable { mutableStateOf(Page.CAMPUS) }
                 var detailId by rememberSaveable { mutableStateOf<String?>(null) }
                 var classroomId by rememberSaveable { mutableStateOf<String?>(null) }
+                var demoOutcome by remember { mutableStateOf(DemoReviewOutcome.REVIEW) }
                 var classroomRequest by remember { mutableStateOf<CampusCard?>(null) }
                 var commandOpen by rememberSaveable { mutableStateOf(false) }
                 var campusDraft by rememberSaveable { mutableStateOf("") }
@@ -243,6 +253,13 @@ class MainActivity : ComponentActivity() {
                         openedScreenshot = false
                     }
                 }
+                LaunchedEffect(pendingDemoReview) {
+                    pendingDemoReview?.let { outcome ->
+                        demoOutcome = outcome
+                        page = Page.DEMO_REVIEW
+                        pendingDemoReview = null
+                    }
+                }
                 LaunchedEffect(openedResult) {
                     openedResult?.let { taskId ->
                         page = Page.CHAT
@@ -288,6 +305,8 @@ class MainActivity : ComponentActivity() {
                             Page.MODELS -> settingsBack
                             Page.TRANSCRIPTION -> Page.SETTINGS
                             Page.PHONE -> phoneBack
+                            Page.DEMO_REVIEW -> Page.SETTINGS
+                            Page.DEMO_PICK -> Page.SETTINGS
                             Page.DETAIL -> detailBack
                             Page.CLASSROOM -> Page.COURSE
                             else -> Page.CAMPUS
@@ -507,6 +526,7 @@ class MainActivity : ComponentActivity() {
                                         redactBeforeSend = enabled
                                         phoneControlSettings.redactBeforeSend = enabled
                                     },
+                                    onDemo = { page = Page.DEMO_PICK },
                                     onUnbindComputer = { relay.unlink(wholeDevice = false) },
                                     onReconnectComputer = {
                                         relayPairingMode = true
@@ -681,6 +701,21 @@ class MainActivity : ComponentActivity() {
                                             if (page == Page.TRANSCRIPTION) page = Page.SETTINGS
                                         }
                                     },
+                                )
+                            }
+
+                            Page.DEMO_REVIEW -> {
+                                DemoReviewScreen(
+                                    outcome = demoOutcome,
+                                    onDone = { page = Page.SETTINGS },
+                                )
+                            }
+
+                            Page.DEMO_PICK -> {
+                                val accessibility by ScreenCaptureAccessibilityService.service.collectAsState()
+                                DemoPickScreen(
+                                    canRecord = accessibility?.controlAvailable() == true && DemoRecordService.canStart(),
+                                    canListApps = !needsInstalledAppPermission(),
                                 )
                             }
 
@@ -863,6 +898,13 @@ class MainActivity : ComponentActivity() {
         approved: ApprovedTask,
         taskId: String,
     ): Boolean {
+        // 示教录制和手机任务都要占用无障碍服务，不能同时进行。
+        if (DemoRecorder.state.value is DemoRecordingState.Recording ||
+            DemoRecorder.state.value is DemoRecordingState.Paused
+        ) {
+            Toast.makeText(this, R.string.demo_block_phone_task, Toast.LENGTH_LONG).show()
+            return false
+        }
         val goal = approved.automaticGoal ?: approved.request.goal
         try {
             stopService(Intent(this, ScreenControlService::class.java))
@@ -917,6 +959,12 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         preferHighRefreshRate()
         activityResumed = true
+        // 用户在示教录制途中回到 enco：录制结束，进入步骤确认页。
+        if (DemoRecorder.state.value is DemoRecordingState.Recording ||
+            DemoRecorder.state.value is DemoRecordingState.Paused
+        ) {
+            DemoRecordService.finish(this)
+        }
         acceptScreenshot()
         refreshPermissionState()
         PhoneTaskOverlayService.startIfAllowed(this)
@@ -950,6 +998,15 @@ class MainActivity : ComponentActivity() {
             CampusReminders.ACTION_OPEN_COURSE -> openedReminder = EncoTab.COURSE
         }
         if (activityResumed && intent.action == ACTION_SCREENSHOT) acceptScreenshot()
+        if (intent.getBooleanExtra(SHOW_DEMO_REVIEW, false)) {
+            intent.removeExtra(SHOW_DEMO_REVIEW)
+            pendingDemoReview =
+                intent.getStringExtra(DEMO_REVIEW_OUTCOME)?.let { name ->
+                    DemoReviewOutcome.entries.firstOrNull { it.name == name }
+                } ?: DemoReviewOutcome.REVIEW
+            intent.removeExtra(DEMO_REVIEW_OUTCOME)
+            return
+        }
         val taskId = intent.getStringExtra(RESULT_TASK_ID) ?: return
         val current = PhoneTaskService.status.value
         if (current.taskId == taskId && !current.running) openedResult = taskId
@@ -1128,6 +1185,8 @@ class MainActivity : ComponentActivity() {
         MODELS,
         TRANSCRIPTION,
         PHONE,
+        DEMO_REVIEW,
+        DEMO_PICK,
     }
 
     private data class ApprovedTask(
@@ -1138,6 +1197,8 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val RESULT_TASK_ID = "result_task_id"
+        private const val SHOW_DEMO_REVIEW = "show_demo_review"
+        private const val DEMO_REVIEW_OUTCOME = "demo_review_outcome"
         private const val ACTION_SCREENSHOT = "xyz.her3.enco.action.SCREENSHOT_CHAT"
         private const val SCREENSHOT_CHANNEL = "screenshot_chat"
         private const val SCREENSHOT_NOTIFICATION = 4
@@ -1223,6 +1284,23 @@ class MainActivity : ComponentActivity() {
                 )
             } catch (error: RuntimeException) {
                 Log.w("enco.ui", "无法打开手机任务结果", error)
+            }
+        }
+
+        /** 示教录制结束后回到 enco，打开步骤确认页。 */
+        internal fun showDemoReview(
+            context: Context,
+            outcome: DemoReviewOutcome = DemoReviewOutcome.REVIEW,
+        ) {
+            try {
+                context.startActivity(
+                    Intent(context, MainActivity::class.java)
+                        .putExtra(SHOW_DEMO_REVIEW, true)
+                        .putExtra(DEMO_REVIEW_OUTCOME, outcome.name)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                )
+            } catch (error: RuntimeException) {
+                Log.w("enco.ui", "无法打开示教确认页", error)
             }
         }
     }

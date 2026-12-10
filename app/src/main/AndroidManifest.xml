@@ -88,6 +88,14 @@
                 android:value="Persistent screenshot shortcut and visible status controls for user-approved phone tasks" />
         </service>
         <service
+            android:name=".device.demo.DemoRecordService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-initiated demonstration recording that turns the user's own app navigation into a reusable skill" />
+        </service>
+        <service
             android:name=".device.a11y.ScreenCaptureAccessibilityService"
             android:exported="true"
             android:label="@string/screen_capture_accessibility_title"

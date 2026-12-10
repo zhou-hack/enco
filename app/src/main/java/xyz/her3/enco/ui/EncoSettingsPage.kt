@@ -49,6 +49,7 @@ internal fun EncoSettingsPage(
     onReconnectComputer: () -> Unit,
     redactBeforeSend: Boolean,
     onToggleRedaction: (Boolean) -> Unit,
+    onDemo: () -> Unit,
 ) {
     var confirmUnbind by remember { mutableStateOf(false) }
     val colors = LocalEncoColors.current
@@ -88,6 +89,12 @@ internal fun EncoSettingsPage(
                         weight = FontWeight.SemiBold,
                     )
                 },
+            )
+            SettingsEntry(
+                title = stringResource(R.string.demo_entry),
+                detail = stringResource(R.string.demo_entry_hint),
+                symbol = ControlSymbol.PLAN,
+                onOpen = onDemo,
             )
             SettingsEntry(
                 title = stringResource(R.string.relay_sessions),

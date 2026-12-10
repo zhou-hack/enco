@@ -42,6 +42,7 @@ import xyz.her3.enco.core.api.Action
 import xyz.her3.enco.core.api.Observation
 import xyz.her3.enco.core.api.Screenshot
 import xyz.her3.enco.core.api.StageKind
+import xyz.her3.enco.core.demo.SkillSelector
 import xyz.her3.enco.core.guard.AppActionDecision
 import xyz.her3.enco.core.guard.AppActionGuard
 import xyz.her3.enco.core.perception.ElementRelocator
@@ -50,11 +51,12 @@ import xyz.her3.enco.device.overlay.PhoneTaskOverlayService
 import xyz.her3.enco.device.shizuku.ShizukuConnection
 import xyz.her3.enco.device.stage.PhoneControlDevice
 import xyz.her3.enco.device.stage.PhoneControlRouter
-import xyz.her3.enco.device.stage.redactScreenshots
 import xyz.her3.enco.device.stage.PhoneControlSettings
+import xyz.her3.enco.device.stage.redactScreenshots
 import xyz.her3.enco.llm.ChatClient
 import xyz.her3.enco.llm.ChatLlmClient
 import xyz.her3.enco.llm.ModelSettingsStore
+import xyz.her3.enco.memory.SkillStore
 import xyz.her3.enco.ui.MainActivity
 
 internal data class PhoneTaskStatus(
@@ -202,6 +204,8 @@ class PhoneTaskService : Service() {
                     }
                 }
                 var launchFailed = false
+                val skillGuides = SkillSelector.select(goal, apps.keys, SkillStore(this@PhoneTaskService).skills.value)
+                if (skillGuides.isNotEmpty()) record("skills", "matched:${skillGuides.size}", System.nanoTime())
                 val taskResult =
                     AppOperator(
                         model = model,
@@ -214,6 +218,7 @@ class PhoneTaskService : Service() {
                         requireExternalConfirmation = strictExternalActions || !device.usesShizuku,
                         observeDispatchedAction = !device.usesShizuku,
                         alwaysIncludeScreenshot = true,
+                        skillGuides = skillGuides,
                     ).run(
                         goal = goal,
                         apps = apps,

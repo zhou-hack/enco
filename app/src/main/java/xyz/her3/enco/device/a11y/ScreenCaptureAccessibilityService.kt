@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import xyz.her3.enco.device.containsEncoWindow
+import xyz.her3.enco.device.demo.DemoRecorder
+import xyz.her3.enco.device.demo.DemoRecordingState
 import xyz.her3.enco.device.overlay.PhoneTaskOverlayService
 import xyz.her3.enco.device.readMainScreenNodes
 import xyz.her3.enco.device.shell.ShellFrame
@@ -48,7 +50,36 @@ class ScreenCaptureAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event != null && event.packageName?.toString() != packageName) lastUiEvent = SystemClock.uptimeMillis()
+        if (event == null) return
+        if (event.packageName?.toString() != packageName) lastUiEvent = SystemClock.uptimeMillis()
+        forwardToRecorder(event)
+    }
+
+    /** 录制示教时把事件交给录制器。没有在录制时不做任何额外工作。 */
+    private fun forwardToRecorder(event: AccessibilityEvent) {
+        if (DemoRecorder.state.value !is DemoRecordingState.Recording &&
+            DemoRecorder.state.value !is DemoRecordingState.Paused
+        ) {
+            return
+        }
+        val root = recorderRoot() ?: return
+        try {
+            DemoRecorder.onEvent(event, root)
+        } catch (error: RuntimeException) {
+            Log.w("enco.demo", "示教录制处理事件失败：${error.javaClass.simpleName}")
+        } finally {
+            root.recycle()
+        }
+    }
+
+    /** 录制时读取当前应用窗口的根节点；enco 在前台时返回 null。 */
+    private fun recorderRoot(): AccessibilityNodeInfo? {
+        val root = rootInActiveWindow ?: return null
+        if (root.packageName?.toString() == packageName) {
+            root.recycle()
+            return null
+        }
+        return root
     }
 
     override fun onInterrupt() = Unit

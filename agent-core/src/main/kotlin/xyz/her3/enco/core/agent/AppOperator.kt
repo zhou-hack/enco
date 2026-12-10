@@ -22,6 +22,7 @@ import xyz.her3.enco.core.api.LlmPart
 import xyz.her3.enco.core.api.LlmRole
 import xyz.her3.enco.core.api.Observation
 import xyz.her3.enco.core.api.Screenshot
+import xyz.her3.enco.core.demo.SkillGuide
 import xyz.her3.enco.core.guard.AppActionDecision
 import xyz.her3.enco.core.guard.AppActionGuard
 import xyz.her3.enco.core.privacy.PrivacyRedactor
@@ -57,6 +58,8 @@ class AppOperator(
     private val requireExternalConfirmation: Boolean = false,
     private val observeDispatchedAction: Boolean = false,
     private val alwaysIncludeScreenshot: Boolean = false,
+    /** 用户示教保存的技能，作为参考路径提供给模型。 */
+    private val skillGuides: List<SkillGuide> = emptyList(),
 ) {
     private var diagnosticStep = 0
     private var activePlan: AppPlan? = null
@@ -715,6 +718,7 @@ class AppOperator(
                 put("package", screen.packageName)
                 put("approved_apps", encoJson.encodeToJsonElement(apps))
                 activePlan?.let { put("plan", encoJson.encodeToJsonElement(it)) }
+                if (skillGuides.isNotEmpty()) put("skill_guides", encoJson.encodeToJsonElement(skillGuides))
                 put("screen_data", JsonArray(elements.map { encoJson.encodeToJsonElement(it) }))
                 lastActionOutcome?.let { put("last_action_outcome", encoJson.encodeToJsonElement(it)) }
                 if (workingNotes.isNotEmpty()) put("working_notes", workingNotes)

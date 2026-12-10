@@ -13,6 +13,7 @@
 | 控制路由与本机无线调试 | `app/src/main/java/xyz/her3/enco/device/stage/` | 7.1、7.2 |
 | `DeviceController` 实现与舞台 | `app/src/main/java/xyz/her3/enco/device/stage/` | 7.1、7.3 |
 | 快捷悬浮球与任务状态 | `app/src/main/java/xyz/her3/enco/device/overlay/` | 7.3、7.4 |
+| 示教录制（前台服务与事件录制器） | `app/src/main/java/xyz/her3/enco/device/demo/`、`app/src/main/java/xyz/her3/enco/ui/demo/` | 9.2 |
 | 语音 | `app/src/main/java/xyz/her3/enco/device/voice/` | 7.5 |
 | 通知监听、前台服务 | `app/src/main/java/xyz/her3/enco/device/service/` | 10 |
 | 界面 | `app/src/main/java/xyz/her3/enco/ui/`（`settings/model/` 和 `confirm/` 见 [brain.md](brain.md)） | 4.1 |
