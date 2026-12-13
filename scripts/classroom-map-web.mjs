@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { addEntrances } from './classroom-entrances.mjs';
 
 const canvas = document.querySelector('canvas');
 const overview = document.getElementById('overview');
@@ -12,7 +13,11 @@ const status = document.getElementById('status');
 const bridgeLabel = document.getElementById('bridge');
 const mapLabels = document.getElementById('labels');
 const imageryButton = document.getElementById('imagery');
-const room = new URLSearchParams(location.search).get('room') ?? '';
+const params = new URLSearchParams(location.search);
+const gate = document.getElementById('gate');
+gate.textContent = params.get('gate');
+gate.hidden = !gate.textContent;
+const room = params.get('room') ?? '';
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const dark = matchMedia('(prefers-color-scheme: dark)').matches;
 const colors = dark
@@ -42,42 +47,124 @@ function addVolume(group, rings, base, height, color, edgeColor) {
     group.add(mesh);
 }
 
-function addFacade(group, building, color, edgeColor) {
-    const bands = [];
-    const windows = [];
-    for (const block of building.blocks) {
-        const rings = [block.poly, ...block.holes];
-        addVolume(group, rings, block.y0, block.h, color, edgeColor);
-        for (const ring of rings) {
-            for (let index = 0; index < ring.length; index++) {
-                const [east, south] = ring[index];
-                const [endEast, endSouth] = ring[(index + 1) % ring.length];
-                const width = Math.hypot(endEast - east, endSouth - south);
-                if (width < 2) continue;
-                const bays = Math.max(1, Math.floor(width / 3.9));
-                const wall = (position, height) => [east + (endEast - east) * position, height, south + (endSouth - south) * position];
-                for (let level = 0; level < block.floors; level++) {
-                    const bottom = block.y0 + level * block.h / block.floors;
-                    const floorHeight = block.h / block.floors;
-                    if (level > 0) bands.push(...wall(0, bottom), ...wall(1, bottom));
-                    for (let bay = 0; bay < bays; bay++) {
-                        const left = (bay + .25) / bays;
-                        const right = (bay + .75) / bays;
-                        const sill = bottom + floorHeight * .34;
-                        const head = bottom + floorHeight * .78;
-                        windows.push(...wall(left, sill), ...wall(right, sill), ...wall(right, head),
-                            ...wall(left, sill), ...wall(right, head), ...wall(left, head));
-                    }
-                }
+// 一张贴图覆盖一个开间的全高，顶部留出纯色屋面。远处的窗格由 mipmap 合并。
+function facadeTexture(style, floors, groundRatio) {
+    const sheet = document.createElement('canvas');
+    const roof = 32;
+    const height = floors * 96;
+    sheet.width = 128;
+    sheet.height = height + roof;
+    const ctx = sheet.getContext('2d');
+    const teaching = style === 'teaching';
+    const bridge = style === 'bridge';
+    const arcade = style === 'arcade' || bridge;
+    const stone = teaching ? '#ebd3a4' : arcade ? '#ecd4bc' : '#d8cbb6';
+    const rect = (color, x, y, w, h) => {
+        ctx.fillStyle = color;
+        ctx.fillRect(x, y, w, h);
+    };
+    rect(bridge ? (dark ? '#ffb45e' : '#d88631') : teaching ? '#cfbfa6' : '#b5b2ac', 0, 0, 128, roof);
+    const baseHeight = height * groundRatio;
+    const upperHeight = (height - baseHeight) / Math.max(1, floors - 1);
+    for (let level = 0; level < floors; level++) {
+        const base = level === 0;
+        const crown = level === floors - 1;
+        const rowHeight = base ? baseHeight : upperHeight;
+        ctx.save();
+        ctx.translate(0, roof + (floors - 1 - level) * upperHeight);
+        ctx.scale(1, rowHeight / 96);
+        rect(bridge ? '#e29845' : base ? '#ac8776' : stone, 0, 0, 128, 96);
+        for (let row = 0; row < 6; row++) {
+            rect('#58392830', 0, row * 16, 128, 1);
+            for (let x = row % 2 * 16; x < 128; x += 32) rect('#58392824', x, row * 16, 1, 16);
+        }
+        rect('#66473154', 5, 0, 3, 96);
+        rect('#fff4d98c', 120, 0, 3, 96);
+
+        const arch = base || crown || arcade;
+        const wide = base || arcade;
+        const sill = base ? 96 : 77;
+        const top = crown ? 19 : 14;
+        const width = wide ? 78 : 34;
+        if (dark && !bridge) rect('#14274894', 0, 0, 128, 96);
+        for (const x of wide ? [25] : [21, 73]) {
+            const lit = dark && (wide || (level + x) % 3 === 0);
+            const glass = ctx.createLinearGradient(0, top, 0, sill);
+            glass.addColorStop(0, lit ? '#ffe5a8' : dark ? '#506681' : '#93b5c8');
+            glass.addColorStop(1, lit ? '#bd743a' : dark ? '#152238' : '#29465c');
+            function opening(inset, fill) {
+                const left = x + inset, right = x + width - inset, y = top + inset;
+                ctx.fillStyle = fill;
+                ctx.beginPath();
+                ctx.moveTo(left, sill);
+                if (arch) ctx.ellipse(x + width / 2, top + 18, width / 2 - inset, 18 - inset, 0, Math.PI, 2 * Math.PI);
+                else ctx.lineTo(left, y);
+                ctx.lineTo(right, arch ? top + 18 : y);
+                ctx.lineTo(right, sill);
+                ctx.fill();
+            }
+            opening(-4, dark ? '#9499a8' : '#fff0ce');
+            opening(0, '#594b41');
+            opening(3, glass);
+            rect('#413e39', x + width / 2 - 1, top + 3, 2, sill - top - 3);
+            rect('#413e39', x, top + 21, width, 2);
+            if (!base) {
+                rect('#76583c88', x - 6, sill, width + 12, 6);
+                rect(dark ? '#989ca9' : '#fff0ce', x - 6, sill, width + 12, 3);
             }
         }
+        rect('#60452f99', 0, 0, 128, crown ? 12 : 6);
+        rect(dark ? '#abadb8' : '#fff1cd', 0, 0, 128, crown ? 7 : 3);
+        ctx.restore();
     }
-    const bandGeometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(bands, 3));
-    group.add(new THREE.LineSegments(bandGeometry, new THREE.LineBasicMaterial({ color: edgeColor, transparent: true, opacity: .45 })));
-    const glassGeometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(windows, 3));
-    group.add(new THREE.Mesh(glassGeometry, new THREE.MeshBasicMaterial({
-        color: dark ? 0x87a1b6 : 0x577083, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
-    })));
+    const map = new THREE.CanvasTexture(sheet);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.wrapS = THREE.RepeatWrapping;
+    map.anisotropy = 2;
+    return { map, wallTop: height / sheet.height };
+}
+
+function facadeStyle(building) {
+    if (building.id === 'A-1') return 'teaching';
+    if (building.id === '廊桥') return 'bridge';
+    if (building.id === 'B-1' || building.id === '入口厅') return 'arcade';
+    if (building.id.startsWith('B-') || building.id === '连廊') return 'dorm';
+    return null;
+}
+
+function addFacades(group, buildings) {
+    const batches = new Map();
+    for (const building of buildings) {
+        const style = facadeStyle(building);
+        for (const block of building.blocks) {
+            const groundRatio = block.y0 || !building.gf ? 1 / block.floors : Math.min(1, building.gf / block.h);
+            const key = `${style}/${block.floors}/${groundRatio}`;
+            if (!batches.has(key)) {
+                batches.set(key, { ...facadeTexture(style, block.floors, groundRatio), pieces: [] });
+            }
+            const { pieces, wallTop } = batches.get(key);
+            const roof = new THREE.Vector2(.5, (1 + wallTop) / 2);
+            // 沿实际墙段分配整数个开间，窄柱只取墙边的石材，避免转角出现半扇窗。
+            const UVGenerator = {
+                generateTopUV: () => [roof, roof, roof],
+                generateSideWallUV(_, vertices, a, b) {
+                    const length = Math.hypot(vertices[a * 3] - vertices[b * 3], vertices[a * 3 + 1] - vertices[b * 3 + 1]);
+                    const bays = length < 2.2 ? 0 : Math.max(1, Math.round(length / 4.6));
+                    return [new THREE.Vector2(0, 0), new THREE.Vector2(bays, 0),
+                        new THREE.Vector2(bays, wallTop), new THREE.Vector2(0, wallTop)];
+                },
+            };
+            const geometry = new THREE.ExtrudeGeometry(shapeFrom([block.poly, ...block.holes]), {
+                depth: block.h, bevelEnabled: false, UVGenerator,
+            });
+            pieces.push(geometry.rotateX(-Math.PI / 2).translate(0, block.y0, 0));
+        }
+    }
+    for (const { map, pieces } of batches.values()) {
+        const material = new THREE.MeshLambertMaterial({ map, color: dark ? 0xcad4ec : 0xffffff });
+        group.add(new THREE.Mesh(mergeGeometries(pieces), material));
+        pieces.forEach(piece => piece.dispose());
+    }
 }
 
 function addLines(group, lines, color, close = false) {
@@ -215,18 +302,15 @@ async function start() {
         needsRender = true;
     });
 
-    function updateGround(view) {
-        // 只设定目标值，实际过渡在渲染循环里按帧完成。
-        softenTarget = view !== 'overview' ? 1 : 0;
-    }
+    addFacades(teaching, [teachingBuilding]);
+    addEntrances(teaching, campus, dark, params);
+    addFacades(campus, map.buildings.filter(building => building !== teachingBuilding && facadeStyle(building)));
     for (const building of map.buildings) {
         const isTeaching = building.id === 'A-1';
         const isBridge = building.id === '廊桥';
-        if (isTeaching || building.id.startsWith('B-')) {
-            addFacade(isTeaching ? teaching : campus, building, isTeaching ? (dark ? 0x879bb9 : 0xd8cbb4) : colors.house, colors.line);
-        } else {
+        if (!facadeStyle(building)) {
             for (const block of building.blocks) {
-                addVolume(campus, [block.poly, ...block.holes], block.y0, block.h, isBridge ? colors.bridge : colors.house, isBridge ? colors.bridge : colors.line);
+                addVolume(campus, [block.poly, ...block.holes], block.y0, block.h, colors.house, colors.line);
             }
         }
         if (isTeaching || building.id === 'B-1' || isBridge) {
@@ -322,7 +406,7 @@ async function start() {
         const visibleFloor = mode === 'door' ? target?.floor.number : selected;
         const occupied = [];
         for (const item of labels) {
-            const visible = mode === 'overview' ? item.floor === null : !explosion && item.floor === visibleFloor;
+            const visible = mode === 'overview' ? item.floor === null : mode !== 'gate' && !explosion && item.floor === visibleFloor;
             if (!visible) {
                 if (!item.label.hidden) item.label.hidden = true;
                 continue;
@@ -384,7 +468,8 @@ async function start() {
     }
 
     function setView(next) {
-        const unfold = mode === 'overview' && next === 'levels' && !reducedMotion.matches;
+        const exterior = next === 'overview' || next === 'gate';
+        const unfold = (mode === 'overview' || mode === 'gate') && next === 'levels' && !reducedMotion.matches;
         explosion = unfold ? { start: performance.now() } : null;
         for (const { slice, group } of floors) {
             slice.position.y = 0;
@@ -394,22 +479,26 @@ async function start() {
         mode = next;
         needsRender = true;
         for (const buildings of [teaching, campus]) {
-            buildings.visible = next === 'overview' || unfold;
+            buildings.visible = exterior || unfold;
             buildings.scale.y = 1;
             buildings.position.y = 0;
         }
         // 进入楼层时从一开始就用模糊底图：底图的变化落在画面变模糊的过渡里，
         // 动画过程中不再换图，结束时也就不会突然变暗。
-        updateGround(next);
-        stack.visible = next !== 'overview';
+        softenTarget = exterior ? 0 : 1;
+        stack.visible = !exterior;
         bridgeLabel.hidden = !bridge;
-        imageryButton.hidden = next !== 'overview';
+        imageryButton.hidden = !exterior;
         floorButtons.hidden = next !== 'levels';
-        for (const [button, id] of [[overview, 'overview'], [levels, 'levels'], [door, 'door']]) {
-            button.setAttribute('aria-pressed', String(next === id));
+        for (const button of [overview, gate, levels, door]) {
+            button.setAttribute('aria-pressed', String(next === button.id));
         }
         status.textContent = address;
         if (next === 'overview') moveCamera(new THREE.Vector3(487, 14, 415), [148, 155, 178]);
+        if (next === 'gate') {
+            const distance = Math.max(78, 26 / Math.max(camera.aspect, .32));
+            moveCamera(new THREE.Vector3(520.5, 20, 500.5), [0, 3, distance], false);
+        }
         if (next === 'levels') {
             showSelectedFloor();
             const distance = 125 / (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * Math.min(camera.aspect, 1));
@@ -449,6 +538,7 @@ async function start() {
     }
 
     overview.addEventListener('click', () => switchView('overview'));
+    gate.addEventListener('click', () => switchView('gate'));
     levels.addEventListener('click', () => switchView('levels'));
     door.disabled = !target;
     if (target) door.addEventListener('click', () => switchView('door'));
@@ -552,5 +642,5 @@ async function start() {
 start().catch(error => {
     console.error(error);
     status.textContent = '校园地图加载失败';
-    [overview, levels, door].forEach(button => { button.disabled = true; });
+    [overview, gate, levels, door].forEach(button => { button.disabled = true; });
 });
