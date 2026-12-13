@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { addEntrances, entranceX, entranceZ, teachingExterior } from './classroom-entrances.mjs';
+import { addEntrances, teachingExterior } from './classroom-entrances.mjs';
 
 const canvas = document.querySelector('canvas');
 const overview = document.getElementById('overview');
@@ -14,9 +14,6 @@ const bridgeLabel = document.getElementById('bridge');
 const mapLabels = document.getElementById('labels');
 const imageryButton = document.getElementById('imagery');
 const params = new URLSearchParams(location.search);
-const gate = document.getElementById('gate');
-gate.textContent = params.get('gate');
-gate.hidden = !gate.textContent;
 const room = params.get('room') ?? '';
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const dark = matchMedia('(prefers-color-scheme: dark)').matches;
@@ -230,6 +227,7 @@ async function start() {
     const teachingBuilding = map.buildings.find(building => building.id === 'A-1');
     const buildingHeight = Math.max(...teachingBuilding.blocks.map(block => block.y0 + block.h));
     const bridge = map.bridge;
+    const bridgeFloor = 2;
     const matches = map.floors.flatMap(floor => floor.rooms.filter(entry => key(entry.code) === key(room)).map(entry => ({ floor, entry })));
     const target = matches.length === 1 ? matches[0] : null;
     const address = target
@@ -314,7 +312,7 @@ async function start() {
 
     addFacades(teaching, [teachingExterior(teachingBuilding)]);
     addEntrances(teaching, campus, dark, params);
-    // 风雨长廊外观贴地，楼层连通判断仍用原始标高。
+    // 风雨长廊外观贴地，楼层是否连通由入口所在楼层决定。
     const exteriorBuildings = map.buildings.map(building => building.id === '廊桥' ? {
         ...building,
         blocks: building.blocks.map(block => ({ ...block, y0: ground.position.y })),
@@ -335,9 +333,8 @@ async function start() {
             if (isBridge) label.label.classList.add('bridge-label');
         }
     }
-    let marker;
     if (target) {
-        marker = new THREE.Mesh(new THREE.SphereGeometry(2.5, 14, 10), new THREE.MeshBasicMaterial({ color: doorColor }));
+        const marker = new THREE.Mesh(new THREE.SphereGeometry(2.5, 14, 10), new THREE.MeshBasicMaterial({ color: doorColor }));
         marker.position.set(target.entry.door[0], 32, target.entry.door[1]);
         teaching.add(marker);
     }
@@ -389,7 +386,7 @@ async function start() {
         if (bridge) {
             const [, north, right, south] = bridge.bbox;
             const centerSouth = (north + south) / 2;
-            const connects = bridge.blocks.some(block => floor.base >= block.y0 && floor.base < block.y0 + block.h);
+            const connects = floor.number === bridgeFloor;
             if (connects) {
                 for (const block of bridge.blocks) addVolume(group, [block.poly, ...block.holes], floor.base + .9, .8, colors.bridge, colors.bridge);
             }
@@ -422,7 +419,7 @@ async function start() {
         const visibleFloor = mode === 'door' ? target?.floor.number : selected;
         const occupied = [];
         for (const item of labels) {
-            const visible = mode === 'overview' ? item.floor === null : mode !== 'gate' && !explosion && item.floor === visibleFloor;
+            const visible = mode === 'overview' ? item.floor === null : !explosion && item.floor === visibleFloor;
             if (!visible) {
                 if (!item.label.hidden) item.label.hidden = true;
                 continue;
@@ -442,6 +439,7 @@ async function start() {
         }
     }
     function showSelectedFloor() {
+        bridgeLabel.hidden = !bridge || selected !== bridgeFloor;
         for (const { floor, group } of floors) {
             group.visible = !explosion && floor.number === selected;
         }
@@ -484,8 +482,8 @@ async function start() {
     }
 
     function setView(next) {
-        const exterior = next === 'overview' || next === 'gate';
-        const unfold = (mode === 'overview' || mode === 'gate') && next === 'levels' && !reducedMotion.matches;
+        const exterior = next === 'overview';
+        const unfold = mode === 'overview' && next === 'levels' && !reducedMotion.matches;
         explosion = unfold ? { start: performance.now() } : null;
         for (const { slice, group } of floors) {
             slice.position.y = 0;
@@ -493,8 +491,6 @@ async function start() {
             group.position.y = 0;
         }
         mode = next;
-        scene.background.set(next === 'gate' ? (dark ? 0x263c58 : 0xb9daf6) : colors.ground);
-        if (marker && !unfold) marker.visible = next === 'overview';
         needsRender = true;
         for (const buildings of [teaching, campus]) {
             buildings.visible = exterior || unfold;
@@ -505,18 +501,14 @@ async function start() {
         // 动画过程中不再换图，结束时也就不会突然变暗。
         softenTarget = exterior ? 0 : 1;
         stack.visible = !exterior;
-        bridgeLabel.hidden = !bridge;
+        bridgeLabel.hidden = !bridge || (next === 'door' && target?.floor.number !== bridgeFloor);
         imageryButton.hidden = !exterior;
         floorButtons.hidden = next !== 'levels';
-        for (const button of [overview, gate, levels, door]) {
+        for (const button of [overview, levels, door]) {
             button.setAttribute('aria-pressed', String(next === button.id));
         }
         status.textContent = address;
         if (next === 'overview') moveCamera(new THREE.Vector3(487, 14, 415), [148, 155, 178]);
-        if (next === 'gate') {
-            const distance = Math.max(86, 29 / Math.max(camera.aspect, .32));
-            moveCamera(new THREE.Vector3(entranceX, 21, entranceZ), [0, 3, distance], false);
-        }
         if (next === 'levels') {
             showSelectedFloor();
             const distance = 125 / (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * Math.min(camera.aspect, 1));
@@ -556,7 +548,6 @@ async function start() {
     }
 
     overview.addEventListener('click', () => switchView('overview'));
-    gate.addEventListener('click', () => switchView('gate'));
     levels.addEventListener('click', () => switchView('levels'));
     door.disabled = !target;
     if (target) door.addEventListener('click', () => switchView('door'));
@@ -660,5 +651,5 @@ async function start() {
 start().catch(error => {
     console.error(error);
     status.textContent = '校园地图加载失败';
-    [overview, gate, levels, door].forEach(button => { button.disabled = true; });
+    [overview, levels, door].forEach(button => { button.disabled = true; });
 });

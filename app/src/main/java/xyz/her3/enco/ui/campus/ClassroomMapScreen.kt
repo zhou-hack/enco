@@ -44,7 +44,6 @@ internal fun ClassroomMapScreen(
             .buildUpon()
             .appendQueryParameter("room", classroomCode(room) ?: room.trim())
             .appendQueryParameter("school", stringResource(R.string.campus_gate_name))
-            .appendQueryParameter("gate", stringResource(R.string.campus_gate_view))
             .appendQueryParameter("motto", stringResource(R.string.campus_gate_motto))
             .build()
             .toString()

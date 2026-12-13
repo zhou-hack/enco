@@ -446,7 +446,6 @@
     <string name="schedule_course_description">%1$s，%2$s，%3$s</string>
     <string name="schedule_location_title">校园地图</string>
     <string name="campus_gate_name">福州软件职业技术学院</string>
-    <string name="campus_gate_view">正门</string>
     <string name="campus_gate_motto">厚德笃行 · 励学强技</string>
     <string name="schedule_location_back">返回课表</string>
     <string name="schedule_location_details">课程详情</string>

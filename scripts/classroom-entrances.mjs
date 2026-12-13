@@ -55,8 +55,8 @@ function plaque(parent, text, x, y, z, width, height, background = '#593529') {
 const limestone = 0xf4e3c3;
 const rose = 0xb98f80;
 const trim = 0x674326;
-export const entranceX = 520.5;
-export const entranceZ = 505.5;
+const entranceX = 520.5;
+const entranceZ = 505.5;
 
 // 南立面单独按 FSVC999 的门楼、翼楼和三对塔楼组织，只用于外观，不改变室内楼层。
 const towers = [
