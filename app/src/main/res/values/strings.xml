@@ -129,11 +129,6 @@
     <string name="composer_photo_send_notice">发送后由已配置的模型识别，可提问或整理进看板。</string>
     <string name="privacy_redacted_notice">发送前已在本机遮盖 %1$d 处手机号、证件号或验证码。</string>
     <string name="privacy_photo_unredacted">相册图片无法自动定位敏感内容，发送前请自行确认。</string>
-    <string name="privacy_settings">发送前遮盖敏感内容</string>
-    <string name="privacy_settings_hint_on">手机任务和悬浮球截取的屏幕会遮盖手机号、证件号、验证码和密码框。从相册选的图片无法自动遮盖。</string>
-    <string name="privacy_settings_hint_off">已关闭。截图和图片会原样发给你配置的模型。</string>
-    <string name="privacy_switch_on">已开启</string>
-    <string name="privacy_switch_off">已关闭</string>
     <string name="privacy_capture_unchecked">没能读取屏幕上的控件，这张截图没有经过遮盖检查，内容会原样发给模型。</string>
     <string name="demo_entry">示教一个技能</string>
     <string name="demo_entry_hint">你操作一遍，enco 记住步骤，下次照着做</string>

@@ -47,8 +47,6 @@ internal fun EncoSettingsPage(
     computer: String?,
     onUnbindComputer: () -> Unit,
     onReconnectComputer: () -> Unit,
-    redactBeforeSend: Boolean,
-    onToggleRedaction: (Boolean) -> Unit,
     onDemo: () -> Unit,
 ) {
     var confirmUnbind by remember { mutableStateOf(false) }
@@ -73,22 +71,6 @@ internal fun EncoSettingsPage(
                 detail = stringResource(R.string.enco_settings_phone_hint),
                 symbol = ControlSymbol.PHONE,
                 onOpen = onPhone,
-            )
-            SettingsEntry(
-                title = stringResource(R.string.privacy_settings),
-                detail =
-                    stringResource(
-                        if (redactBeforeSend) R.string.privacy_settings_hint_on else R.string.privacy_settings_hint_off,
-                    ),
-                symbol = ControlSymbol.CHECK,
-                onOpen = { onToggleRedaction(!redactBeforeSend) },
-                trailing = {
-                    EncoText(
-                        stringResource(if (redactBeforeSend) R.string.privacy_switch_on else R.string.privacy_switch_off),
-                        color = if (redactBeforeSend) colors.positive else colors.muted,
-                        weight = FontWeight.SemiBold,
-                    )
-                },
             )
             SettingsEntry(
                 title = stringResource(R.string.demo_entry),
@@ -188,7 +170,6 @@ private fun SettingsEntry(
     detail: String,
     symbol: ControlSymbol,
     onOpen: () -> Unit,
-    trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalEncoColors.current
     val interaction = remember { MutableInteractionSource() }
@@ -216,6 +197,6 @@ private fun SettingsEntry(
             EncoText(title, weight = FontWeight.SemiBold, size = 16.sp)
             EncoText(detail, color = colors.muted, size = 12.sp)
         }
-        if (trailing != null) trailing() else ControlIcon(ControlSymbol.NEXT, Modifier.size(16.dp), colors.muted)
+        ControlIcon(ControlSymbol.NEXT, Modifier.size(16.dp), colors.muted)
     }
 }

@@ -135,7 +135,6 @@ class MainActivity : ComponentActivity() {
     private var legacyPhoneControl by mutableStateOf(false)
     private var privilegedTransport by mutableStateOf(PrivilegedTransport.AUTO)
     private var recoverAccessibility by mutableStateOf(false)
-    private var redactBeforeSend by mutableStateOf(true)
 
     /** 待打开的示教确认页及其结果，null 表示没有待处理。 */
     private var pendingDemoReview by mutableStateOf<DemoReviewOutcome?>(null)
@@ -148,7 +147,6 @@ class MainActivity : ComponentActivity() {
         legacyPhoneControl = phoneControlSettings.legacyMode
         privilegedTransport = phoneControlSettings.privilegedTransport
         recoverAccessibility = phoneControlSettings.recoverAccessibility
-        redactBeforeSend = phoneControlSettings.redactBeforeSend
         ScreenshotAccessibilityRecovery.start(this)
         enableEdgeToEdge()
         val systemBars = WindowCompat.getInsetsController(window, window.decorView)
@@ -501,11 +499,6 @@ class MainActivity : ComponentActivity() {
                                         page = Page.PHONE
                                     },
                                     computer = relayState.device,
-                                    redactBeforeSend = redactBeforeSend,
-                                    onToggleRedaction = { enabled ->
-                                        redactBeforeSend = enabled
-                                        phoneControlSettings.redactBeforeSend = enabled
-                                    },
                                     onDemo = { page = Page.DEMO_PICK },
                                     onUnbindComputer = { relay.unlink(wholeDevice = false) },
                                     onReconnectComputer = {
