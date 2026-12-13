@@ -123,6 +123,7 @@ const floorTilt = Math.atan(Math.hypot(.25, .55));
 const overviewPolarLimit = Math.PI * .49;
 // 选中层升起后停在楼顶上方这段距离处。
 const pullOutGap = 6;
+const unfoldDuration = 920;
 
 async function start() {
     roomLabel.textContent = room;
@@ -323,7 +324,7 @@ async function start() {
         for (const item of labels) {
             const visible = mode === 'overview' ? item.floor === null : !explosion && item.floor === visibleFloor;
             if (!visible) {
-                item.label.hidden = true;
+                if (!item.label.hidden) item.label.hidden = true;
                 continue;
             }
             projected.copy(item.position);
@@ -376,8 +377,8 @@ async function start() {
         controls.minPolarAngle = 0;
         controls.maxPolarAngle = overviewPolarLimit;
         transition = {
-            time: performance.now() + (explosion ? 300 : 0),
-            duration: explosion ? 620 : 480,
+            time: explosion?.start ?? performance.now(),
+            duration: explosion ? unfoldDuration : 480,
             from: camera.position.clone(), focus: controls.target.clone(), to: destination, center,
         };
     }
@@ -385,16 +386,18 @@ async function start() {
     function setView(next) {
         const unfold = mode === 'overview' && next === 'levels' && !reducedMotion.matches;
         explosion = unfold ? { start: performance.now() } : null;
-        for (const { floor, slice, group } of floors) {
+        for (const { slice, group } of floors) {
             slice.position.y = 0;
-            // 鸟瞰下的教学楼全程保留；薄片只在升出楼顶后才显示，避免与楼体重叠。
             slice.visible = false;
             group.position.y = 0;
         }
         mode = next;
         needsRender = true;
-        teaching.visible = next === 'overview';
-        campus.visible = next === 'overview' || unfold;
+        for (const buildings of [teaching, campus]) {
+            buildings.visible = next === 'overview' || unfold;
+            buildings.scale.y = 1;
+            buildings.position.y = 0;
+        }
         // 进入楼层时从一开始就用模糊底图：底图的变化落在画面变模糊的过渡里，
         // 动画过程中不再换图，结束时也就不会突然变暗。
         updateGround(next);
@@ -470,7 +473,7 @@ async function start() {
         const unfolding = explosion != null;
         // 地面在清晰和模糊之间按帧过渡：每帧向目标值靠近，过渡期间持续重绘。
         const softenNow = material.uniforms.soften.value;
-        if (Math.abs(softenNow - softenTarget) > .002) {
+        if (!reducedMotion.matches && Math.abs(softenNow - softenTarget) > .002) {
             material.uniforms.soften.value += (softenTarget - softenNow) * .08;
             material.uniforms.tint.value.lerpColors(white, softenedTint, material.uniforms.soften.value);
             needsRender = true;
@@ -481,26 +484,30 @@ async function start() {
         }
         if (explosion) {
             const elapsed = Math.max(0, time - explosion.start);
-            const settle = THREE.MathUtils.smoothstep(elapsed, 540, 920);
+            const settle = THREE.MathUtils.smoothstep(elapsed, 480, unfoldDuration);
+            const retract = THREE.MathUtils.smoothstep(elapsed, 320, 740);
+            // 楼层升出后，周围楼体逐渐收至地面下，避免最后一帧整片消失。
+            for (const buildings of [teaching, campus]) {
+                buildings.visible = retract < 1;
+                buildings.scale.y = 1 - retract;
+                buildings.position.y = -retract;
+            }
+            const revealPlan = THREE.MathUtils.smoothstep(elapsed, 380, 540);
             for (const { floor, slice, group } of floors) {
                 const active = floor.number === selected;
                 // 只有选中的那一层从完整的楼体里升到楼顶上方，其余楼层保持不动。
-                const progress = THREE.MathUtils.clamp(elapsed / 585, 0, 1);
+                const progress = THREE.MathUtils.clamp(elapsed / 480, 0, 1);
                 const lift = (buildingHeight - floor.base + pullOutGap) * (1 - (1 - progress) ** 3);
-                slice.position.y = lift;
+                slice.position.y = lift * (1 - settle);
                 // 薄片的底边还在楼体里时不显示；整层离开楼顶后，按底边高出楼顶的比例淡入。
                 const revealed = THREE.MathUtils.clamp((floor.base + lift - buildingHeight) / pullOutGap, 0, 1);
-                slice.visible = active && revealed > 0 && elapsed < 540;
-                slice.material.opacity = revealed;
-                group.visible = active && elapsed >= 540;
-                group.position.y = active ? lift * (1 - settle) : 0;
+                slice.visible = active && revealed > 0 && revealPlan < 1;
+                slice.material.opacity = revealed * (1 - revealPlan);
+                group.visible = active && revealPlan > 0;
+                group.position.y = active ? slice.position.y : 0;
             }
-            if (elapsed >= 920) {
+            if (elapsed >= unfoldDuration) {
                 explosion = null;
-                campus.visible = false;
-                updateGround(mode);
-                for (const { slice } of floors) slice.visible = false;
-                showSelectedFloor();
                 fadeScene();
             }
         }
@@ -512,8 +519,11 @@ async function start() {
             if (progress === 1) finishCameraMove();
         }
         if (controls.update() || moving || unfolding || needsRender) {
-            if (mode === 'levels' && !explosion) {
-                const halfHeight = controls.getDistance() * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+            const distance = controls.getDistance();
+            const halfHeight = distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+            const blend = explosion ? THREE.MathUtils.smoothstep(time - explosion.start, 320, unfoldDuration) : 1;
+            let activeCamera = camera;
+            if (mode === 'levels' && blend > 0) {
                 floorCamera.left = -halfHeight * camera.aspect;
                 floorCamera.right = halfHeight * camera.aspect;
                 floorCamera.top = halfHeight;
@@ -521,12 +531,19 @@ async function start() {
                 floorCamera.position.copy(camera.position);
                 floorCamera.quaternion.copy(camera.quaternion);
                 floorCamera.updateProjectionMatrix();
-                renderer.render(scene, floorCamera);
-                renderLabels(floorCamera, canvas.clientHeight / (halfHeight * 2));
-            } else {
-                renderer.render(scene, camera);
-                renderLabels(camera, canvas.clientHeight / (2 * controls.getDistance() * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))));
+                if (blend < 1) {
+                    // 将焦点处的透视齐次坐标 w 归一到 1，混合投影时焦平面的尺寸保持不变。
+                    const projection = floorCamera.projectionMatrix;
+                    const perspective = camera.projectionMatrix.elements;
+                    for (let i = 0; i < 16; i++) {
+                        projection.elements[i] = THREE.MathUtils.lerp(perspective[i] / distance, projection.elements[i], blend);
+                    }
+                    floorCamera.projectionMatrixInverse.copy(projection).invert();
+                }
+                activeCamera = floorCamera;
             }
+            renderer.render(scene, activeCamera);
+            renderLabels(activeCamera, canvas.clientHeight / (2 * halfHeight));
             needsRender = false;
         }
     });
