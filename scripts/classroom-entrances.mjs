@@ -29,13 +29,13 @@ function masonry(parent, dark) {
     return { place, box, finish };
 }
 
-function plaque(parent, text, x, y, z, width, height) {
+function plaque(parent, text, x, y, z, width, height, background = '#593529') {
     if (!text) return;
     const canvas = document.createElement('canvas');
     canvas.width = 768;
     canvas.height = 96;
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#593529';
+    ctx.fillStyle = background;
     ctx.fillRect(0, 0, 768, 96);
     ctx.strokeStyle = '#d4ab65';
     ctx.lineWidth = 3;
@@ -52,63 +52,200 @@ function plaque(parent, text, x, y, z, width, height) {
     parent.add(sign);
 }
 
-const limestone = 0xf3dfb9;
-const rose = 0xb08070;
-const trim = 0x835631;
+const limestone = 0xf4e3c3;
+const rose = 0xb98f80;
+const trim = 0x674326;
+export const entranceX = 520.5;
+export const entranceZ = 505.5;
+
+// 南立面单独按 FSVC999 的门楼、翼楼和三对塔楼组织，只用于外观，不改变室内楼层。
+const towers = [
+    { offset: 13.7, width: 13.4, depth: 21.5, front: -2.9, floors: 7 },
+    { offset: 35, width: 12.2, depth: 16.8, front: -5.8, floors: 6 },
+    { offset: 77, width: 19.6, depth: 18, front: -3.5, floors: 7 },
+];
+const towerHeight = floors => 5.6 + (floors - 1) * 3.8;
+
+export function teachingExterior(building) {
+    const blocks = building.blocks.filter(block => !block.poly.every(([, z]) => z >= 468.5));
+    function volume(x, front, width, depth, floors, h) {
+        const west = entranceX + x - width / 2;
+        const east = west + width;
+        const south = entranceZ + front;
+        const north = south - depth;
+        blocks.push({
+            poly: [[west, north], [east, north], [east, south], [west, south]],
+            holes: [], y0: 0, floors, h,
+        });
+    }
+    volume(0, -8.5, 165, 28.5, 5, 22.2);
+    volume(0, 0, 14, 21, 6, towerHeight(6));
+    for (const { offset, width, depth, front, floors } of towers) {
+        for (const side of [-1, 1]) volume(offset * side, front, width, depth, floors, towerHeight(floors));
+    }
+    return { ...building, blocks };
+}
+
+function towerCrown(masonry, tower, side) {
+    const { place, box } = masonry;
+    const { offset, width, depth, front, floors } = tower;
+    const x = side * offset, y = towerHeight(floors), z = front - depth / 2;
+    box(limestone, x, y + .48, z, width + .38, 1.1, depth + .38);
+    box(0xd5bb91, x, y - .55, z, width + .85, .44, depth + .85);
+    for (const dir of [-1, 1]) {
+        const nx = Math.round(width / 2.65), nz = Math.round(depth / 2.65);
+        for (let i = 0; i <= nx; i++) {
+            box(limestone, x + (i / nx - .5) * width, y + 1.82, z + dir * depth / 2, 1.3, 1.6, 1.3);
+        }
+        for (let i = 1; i < nz; i++) {
+            box(limestone, x + dir * width / 2, y + 1.82, z + (i / nz - .5) * depth, 1.3, 1.6, 1.3);
+        }
+        box(limestone, x + dir * (width / 2 - .23), y / 2, front + .11, .54, y, .26);
+    }
+    place(new THREE.CylinderGeometry(1.6, 1.75, 3.4, 16), limestone, x, y + 2.7, z);
+    const dome = new THREE.SphereGeometry(1.9, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+    place(dome.scale(1, 1.15, 1), 0x986253, x, y + 4.4, z);
+    place(new THREE.CylinderGeometry(.08, .1, 1.5, 6), trim, x, y + 7.26, z);
+    place(new THREE.SphereGeometry(.24, 8, 6), 0xe3b345, x, y + 8.1, z);
+}
+
+function towerFlags(gate, stone) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 300;
+    canvas.height = 200;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#de2910';
+    ctx.fillRect(0, 0, 300, 200);
+    ctx.fillStyle = '#ffde00';
+    for (const [x, y] of [[50, 50], [100, 20], [120, 40], [120, 70], [100, 90]]) {
+        const angle = x === 50 ? -Math.PI / 2 : Math.atan2(50 - y, 50 - x);
+        ctx.beginPath();
+        for (let i = 0; i < 10; i++) {
+            const r = (x === 50 ? 30 : 10) * (i % 2 ? .382 : 1);
+            const a = angle + i * Math.PI / 5;
+            ctx.lineTo(x + r * Math.cos(a), y + r * Math.sin(a));
+        }
+        ctx.fill();
+    }
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    const fabric = new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide });
+    const tower = towers[0];
+    const y = towerHeight(tower.floors) + 1;
+    const z = tower.front - tower.depth / 2;
+    const cloth = new THREE.PlaneGeometry(3.6, 2.4, 12, 1).translate(1.8, 0, 0);
+    const vertices = cloth.attributes.position;
+    for (let i = 0; i < vertices.count; i++) {
+        const x = vertices.getX(i);
+        vertices.setZ(i, .09 * x * Math.sin(x * 2.5));
+    }
+    for (const x of [-tower.offset, tower.offset]) {
+        stone.place(new THREE.CylinderGeometry(.095, .12, 11, 8), 0xe4dac7, x, y + 5.5, z);
+        const flag = new THREE.Mesh(cloth, fabric);
+        flag.position.set(x + .1, y + 9.55, z);
+        gate.add(flag);
+    }
+}
+
+function entrancePlaza({ box }) {
+    box(0xcfc6b6, 0, -.19, 8, 88, .34, 25);
+    box(0xd7cebf, 0, -.18, 35, 34, .28, 29);
+    for (const side of [-1, 1]) {
+        box(0xb08268, side * 15.5, -.011, 25, .85, .022, 49);
+        box(0x728b4d, side * 30.5, .02, 13, 22, .12, 11);
+        box(0xa99e86, side * 30.5, .08, 19, 22.8, .2, .58);
+        box(0x536f37, side * 30.5, .45, 17.5, 22, .9, 1.6);
+    }
+    for (let z = 8; z < 50; z += 4.5) box(0xaf9987, 0, -.012, z, 30, .024, .1);
+}
+
+// 两侧幕墙使用同一张渐变贴图，斜向高光与窗格一起缩小，避免远景闪烁。
+function curtainWall(parent, dark) {
+    const sheet = document.createElement('canvas');
+    sheet.width = 512;
+    sheet.height = 512;
+    const ctx = sheet.getContext('2d');
+    const glass = ctx.createLinearGradient(0, 0, 0, 512);
+    glass.addColorStop(0, dark ? '#537396' : '#cee0e4');
+    glass.addColorStop(.55, dark ? '#263e5b' : '#598bae');
+    glass.addColorStop(1, dark ? '#172639' : '#28506d');
+    ctx.fillStyle = glass;
+    ctx.fillRect(0, 0, 512, 512);
+    ctx.save();
+    ctx.transform(1, 0, -.86, 1, 0, 0);
+    ctx.fillStyle = '#ffffff29';
+    for (const x of [100, 365, 680]) {
+        ctx.fillRect(x, 0, 70, 512);
+        ctx.fillRect(x + 79, 0, 12, 512);
+    }
+    ctx.restore();
+    ctx.fillStyle = dark ? '#748192' : '#e3dac6';
+    for (let x = 0; x < 512; x += 64) ctx.fillRect(x, 0, x % 256 ? 3 : 12, 512);
+    for (let y = 0; y < 512; y += 96) ctx.fillRect(0, y, 512, y === 384 ? 13 : 3);
+    const map = new THREE.CanvasTexture(sheet);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.wrapS = THREE.RepeatWrapping;
+    const panels = [];
+    for (const side of [-1, 1]) {
+        for (const [start, end] of [[20.3, 29], [41, 67.3]]) {
+            const panel = new THREE.PlaneGeometry(end - start, 21.8);
+            const uv = panel.attributes.uv;
+            for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * (end - start) / 18);
+            panels.push(panel.translate(side * (start + end) / 2, 10.9, -8.38));
+        }
+    }
+    parent.add(new THREE.Mesh(mergeGeometries(panels), new THREE.MeshBasicMaterial({ map })));
+    panels.forEach(panel => panel.dispose());
+}
 
 function teachingEntrance(parent, dark, school) {
     const gate = new THREE.Group();
-    // A-1 南翼中轴与最外侧墙面，坐标来自手机端教学楼轮廓。
-    gate.position.set(520.5, 0, 500.5);
+    gate.position.set(entranceX, 0, entranceZ);
     parent.add(gate);
-    const { place, box, finish } = masonry(gate, dark);
-    const lower = new THREE.Color(dark ? 0xc67632 : 0x1d3543);
-    const upper = new THREE.Color(dark ? 0xffefbb : 0x8bb1c7);
-    const glass = (tint, y) => tint.lerpColors(lower, upper, (y - 1) / 11.5);
-    box(rose, 0, 7, -1.55, 15.8, 14, 3.6);
-    for (let i = 0; i < 5; i++) {
-        const height = 1 - i * .2;
-        box(limestone, 0, height / 2, i ? 3.87 + i * .86 : 2.15, 17 + i * .48, height, i ? .86 : 4.3);
+    const stone = masonry(gate, dark);
+    const { place, box } = stone;
+    curtainWall(gate, dark);
+    entrancePlaza(stone);
+    towerFlags(gate, stone);
+    for (const tower of towers) {
+        towerCrown(stone, tower, -1);
+        towerCrown(stone, tower, 1);
     }
-    // 门扇与扇形高窗共用圆心，放射窗棂止于拱券内沿。
-    const radius = 5;
-    const spring = 7.5;
-    box(glass, 0, 4.25, .34, 10, 6.5, .16);
-    place(new THREE.CircleGeometry(radius, 32, 0, Math.PI), glass, 0, spring, .42);
-    place(new THREE.RingGeometry(radius, 5.95, 32, 1, 0, Math.PI), limestone, 0, spring, .63);
-    for (let i = -3; i <= 3; i++) {
-        const angle = i * Math.PI / 8;
-        const bar = new THREE.BoxGeometry(.105, radius, .12).rotateZ(-angle);
-        place(bar, trim, Math.sin(angle) * 2.5, spring + Math.cos(angle) * 2.5, .52);
+    box(limestone, 0, 22.72, -9, 165, 1.1, 1.6);
+    box(limestone, 0, 25.14, -10.5, 14.35, 1.1, 21.35);
+    box(0xd9c399, 0, 24, -10.5, 14.8, .45, 21.75);
+    const glass = dark ? 0xe4af6d : 0x362b27;
+    box(glass, 0, 3.65, .19, 10, 7.3, .38);
+    place(new THREE.CircleGeometry(5, 32, 0, Math.PI), glass, 0, 7.3, .38);
+    place(new THREE.TorusGeometry(5.51, .55, 10, 36, Math.PI), rose, 0, 7.3, .59);
+    for (const x of [-3.1, 0, 3.1]) {
+        const height = 7.3 + Math.sqrt(25 - x * x);
+        box(trim, x, height / 2, .49, .15, height, .19);
     }
-    for (const x of [-3.3, -1.65, 0, 1.65, 3.3]) box(trim, x, 4.25, .53, .15, 6.5, .2);
-    for (const y of [4.5, 6, spring]) box(trim, 0, y, .54, 10, .16, .2);
+    for (const y of [2.6, 5.2, 7.3, 8.7, 10.1]) {
+        const width = 2 * Math.sqrt(25 - Math.max(0, y - 7.3) ** 2);
+        box(trim, 0, y, .49, width, .13, .18);
+    }
     for (const side of [-1, 1]) {
-        box(limestone, side * 5.47, 4.25, .44, .95, 6.5, .38);
-        box(trim, side * .83, 2.72, .6, 1.58, 3.44, .15);
-        box(glass, side * .83, 3.08, .69, 1.22, 2.22, .06);
-        box(0xf6ca70, side * .25, 2.46, .77, .075, .76, .12);
-        const x = side * 6.95;
-        box(limestone, x, 1.52, 2.55, 1.8, 1.04, 1.8);
-        place(new THREE.CylinderGeometry(.55, .72, 11.1, 16), limestone, x, 7.55, 2.55);
-        box(limestone, x, 13.32, 2.55, 1.8, .48, 1.8);
-        for (const y of [2.1, 12.96]) box(rose, x, y, 2.55, 1.56, .18, 1.56);
-
-        // 两侧塔冠在鸟瞰时勾出入口的轮廓。
-        const tower = side * 13.5;
-        const roof = side < 0 ? 26.35 : 30.5;
-        box(limestone, tower, roof + .3, -6.25, 11.6, .6, 15);
-        place(new THREE.CylinderGeometry(3.8, 4, 1.45, 16), rose, tower, roof + 1.3, -6.25);
-        const dome = new THREE.SphereGeometry(3.85, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2);
-        place(dome, 0x53697a, tower, roof + 2, -6.25);
-        place(new THREE.ConeGeometry(.32, 2.4, 8), trim, tower, roof + 6.9, -6.25);
+        box(rose, side * 5.5, 3.65, .53, 1.07, 7.3, 1.1);
+        box(0x50341b, side * 1.12, 2.34, .6, 2.17, 3.36, .2);
+        box(0xe0b365, side * .18, 2.5, .76, .07, .7, .1);
+        const x = side * 7.15;
+        box(limestone, x, .9, 2.1, 1.5, .75, 1.5);
+        place(new THREE.CylinderGeometry(.5, .58, 11.32, 16), limestone, x, 6.92, 2.1);
+        box(limestone, x, 12.87, 2.1, 1.45, .6, 1.45);
+        place(new THREE.SphereGeometry(.29, 10, 6), 0xffde96, side * 6.34, 7.1, .92);
     }
-    box(limestone, 0, 13, .69, 1.15, 1.6, .5);
-    box(limestone, 0, 14.55, .35, 16.6, 2, 6.9);
-    box(rose, 0, 15.7, .35, 17.4, .34, 7.4);
-    box(limestone, 0, 16, .35, 18, .32, 7.7);
-    plaque(gate, school, 0, 14.55, 3.84, 13.8, 1.78);
-    finish();
+    for (let i = 0; i < 4; i++) {
+        const height = .22 * (4 - i);
+        box(limestone, 0, height / 2, i ? 2.5 + i * .9 : 1.48, 17.2 - i * 1.05, height, i ? .9 : 2.96);
+    }
+    box(limestone, 0, 12.57, .78, 1.25, 1.9, 1.2);
+    box(limestone, 0, 13.87, 1.28, 15.75, 1.42, 3.4);
+    box(rose, 0, 13.23, 1.35, 15.24, .35, 3.5);
+    plaque(gate, school, 0, 13.92, 3.06, 12.5, 1.28, '#a58476');
+    plaque(gate, school, 0, 21.6, .45, 12.5, 1.6, '#ae7a29');
+    stone.finish();
 }
 
 function southEntrance(parent, dark, school, motto) {

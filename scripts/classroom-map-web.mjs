@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { addEntrances } from './classroom-entrances.mjs';
+import { addEntrances, entranceX, entranceZ, teachingExterior } from './classroom-entrances.mjs';
 
 const canvas = document.querySelector('canvas');
 const overview = document.getElementById('overview');
@@ -58,7 +58,7 @@ function facadeTexture(style, floors, groundRatio) {
     const teaching = style === 'teaching';
     const bridge = style === 'bridge';
     const arcade = style === 'arcade' || bridge;
-    const stone = teaching ? '#ebd3a4' : arcade ? '#ecd4bc' : '#d8cbb6';
+    const stone = teaching ? '#f2e1bf' : arcade ? '#ecd4bc' : '#d8cbb6';
     const rect = (color, x, y, w, h) => {
         ctx.fillStyle = color;
         ctx.fillRect(x, y, w, h);
@@ -80,14 +80,22 @@ function facadeTexture(style, floors, groundRatio) {
         }
         rect('#66473154', 5, 0, 3, 96);
         rect('#fff4d98c', 120, 0, 3, 96);
+        if (teaching) {
+            for (let row = 0; row < 6; row++) {
+                const edge = (base ? 12 : 7) + row % 2 * 4;
+                const shade = row % 2 ? '#6d4c3829' : '#fff8de66';
+                rect(shade, 0, row * 16, edge, 15);
+                rect(shade, 128 - edge, row * 16, edge, 15);
+            }
+        }
 
-        const arch = base || crown || arcade;
+        const arch = base || (!teaching && crown) || arcade;
         const wide = base || arcade;
-        const sill = base ? 96 : 77;
-        const top = crown ? 19 : 14;
-        const width = wide ? 78 : 34;
+        const sill = base ? 96 : teaching ? 75 : 77;
+        const top = teaching ? 16 : crown ? 19 : 14;
+        const width = wide ? 72 : 34;
         if (dark && !bridge) rect('#14274894', 0, 0, 128, 96);
-        for (const x of wide ? [25] : [21, 73]) {
+        for (const x of wide ? [28] : [23, 71]) {
             const lit = dark && (wide || (level + x) % 3 === 0);
             const glass = ctx.createLinearGradient(0, top, 0, sill);
             glass.addColorStop(0, lit ? '#ffe5a8' : dark ? '#506681' : '#93b5c8');
@@ -104,10 +112,12 @@ function facadeTexture(style, floors, groundRatio) {
                 ctx.fill();
             }
             opening(-4, dark ? '#9499a8' : '#fff0ce');
-            opening(0, '#594b41');
+            opening(0, teaching && !base ? '#dccfaf' : '#594b41');
             opening(3, glass);
-            rect('#413e39', x + width / 2 - 1, top + 3, 2, sill - top - 3);
-            rect('#413e39', x, top + 21, width, 2);
+            const frame = teaching && !base ? '#eee0c6' : '#413e39';
+            rect(frame, x + width / 2 - 1, top + 3, 2, sill - top - 3);
+            if (teaching && base) rect('#ebdcbc', 59, 7, 10, 14);
+            if (!teaching || !base) rect(frame, x, top + 19, width, 2);
             if (!base) {
                 rect('#76583c88', x - 6, sill, width + 12, 6);
                 rect(dark ? '#989ca9' : '#fff0ce', x - 6, sill, width + 12, 3);
@@ -149,7 +159,7 @@ function addFacades(group, buildings) {
                 generateTopUV: () => [roof, roof, roof],
                 generateSideWallUV(_, vertices, a, b) {
                     const length = Math.hypot(vertices[a * 3] - vertices[b * 3], vertices[a * 3 + 1] - vertices[b * 3 + 1]);
-                    const bays = length < 2.2 ? 0 : Math.max(1, Math.round(length / 4.6));
+                    const bays = length < 2.2 ? 0 : Math.max(1, Math.round(length / (style === 'teaching' ? 7 : 4.6)));
                     return [new THREE.Vector2(0, 0), new THREE.Vector2(bays, 0),
                         new THREE.Vector2(bays, wallTop), new THREE.Vector2(0, wallTop)];
                 },
@@ -302,7 +312,7 @@ async function start() {
         needsRender = true;
     });
 
-    addFacades(teaching, [teachingBuilding]);
+    addFacades(teaching, [teachingExterior(teachingBuilding)]);
     addEntrances(teaching, campus, dark, params);
     addFacades(campus, map.buildings.filter(building => building !== teachingBuilding && facadeStyle(building)));
     for (const building of map.buildings) {
@@ -320,8 +330,9 @@ async function start() {
             if (isBridge) label.label.classList.add('bridge-label');
         }
     }
+    let marker;
     if (target) {
-        const marker = new THREE.Mesh(new THREE.SphereGeometry(2.5, 14, 10), new THREE.MeshBasicMaterial({ color: doorColor }));
+        marker = new THREE.Mesh(new THREE.SphereGeometry(2.5, 14, 10), new THREE.MeshBasicMaterial({ color: doorColor }));
         marker.position.set(target.entry.door[0], 32, target.entry.door[1]);
         teaching.add(marker);
     }
@@ -477,6 +488,8 @@ async function start() {
             group.position.y = 0;
         }
         mode = next;
+        scene.background.set(next === 'gate' ? (dark ? 0x263c58 : 0xb9daf6) : colors.ground);
+        if (marker && !unfold) marker.visible = next === 'overview';
         needsRender = true;
         for (const buildings of [teaching, campus]) {
             buildings.visible = exterior || unfold;
@@ -496,8 +509,8 @@ async function start() {
         status.textContent = address;
         if (next === 'overview') moveCamera(new THREE.Vector3(487, 14, 415), [148, 155, 178]);
         if (next === 'gate') {
-            const distance = Math.max(78, 26 / Math.max(camera.aspect, .32));
-            moveCamera(new THREE.Vector3(520.5, 20, 500.5), [0, 3, distance], false);
+            const distance = Math.max(86, 29 / Math.max(camera.aspect, .32));
+            moveCamera(new THREE.Vector3(entranceX, 21, entranceZ), [0, 3, distance], false);
         }
         if (next === 'levels') {
             showSelectedFloor();
