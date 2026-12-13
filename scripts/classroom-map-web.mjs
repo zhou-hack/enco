@@ -147,7 +147,7 @@ function addFacades(group, buildings) {
     for (const building of buildings) {
         const style = facadeStyle(building);
         for (const block of building.blocks) {
-            const groundRatio = block.y0 || !building.gf ? 1 / block.floors : Math.min(1, building.gf / block.h);
+            const groundRatio = block.y0 > 0 || !building.gf ? 1 / block.floors : Math.min(1, building.gf / block.h);
             const key = `${style}/${block.floors}/${groundRatio}`;
             if (!batches.has(key)) {
                 batches.set(key, { ...facadeTexture(style, block.floors, groundRatio), pieces: [] });
@@ -314,8 +314,13 @@ async function start() {
 
     addFacades(teaching, [teachingExterior(teachingBuilding)]);
     addEntrances(teaching, campus, dark, params);
-    addFacades(campus, map.buildings.filter(building => building !== teachingBuilding && facadeStyle(building)));
-    for (const building of map.buildings) {
+    // 风雨长廊外观贴地，楼层连通判断仍用原始标高。
+    const exteriorBuildings = map.buildings.map(building => building.id === '廊桥' ? {
+        ...building,
+        blocks: building.blocks.map(block => ({ ...block, y0: ground.position.y })),
+    } : building);
+    addFacades(campus, exteriorBuildings.filter(building => building !== teachingBuilding && facadeStyle(building)));
+    for (const building of exteriorBuildings) {
         const isTeaching = building.id === 'A-1';
         const isBridge = building.id === '廊桥';
         if (!facadeStyle(building)) {
