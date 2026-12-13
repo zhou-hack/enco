@@ -58,8 +58,6 @@ internal fun CampusCourseBanner(
         }
     }
     val occurrence = remember(cards, now) { currentOrNextCourse(cards, now) } ?: return
-    val colors = LocalEncoColors.current
-    val palette = CampusCardTone.COURSE.palette()
     val today = now.toLocalDate()
     val day =
         when (occurrence.date) {
@@ -85,35 +83,61 @@ internal fun CampusCourseBanner(
             stringResource(R.string.schedule_clock_range, course.start, course.end)
         }
     val information = listOf(day, time, course.room).filter(String::isNotBlank).joinToString(" · ")
-    val openLabel = stringResource(R.string.campus_course_banner_open)
-    val shape = RoundedCornerShape(20.dp)
+    CourseBanner(
+        title = occurrence.title,
+        information = information,
+        heading = stringResource(if (occurrence.inProgress) R.string.campus_course_banner_current else R.string.campus_course_banner_next),
+        openLabel = stringResource(R.string.campus_course_banner_open),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        onClick = onOpenSchedule,
+    )
+}
+
+@Composable
+internal fun CourseBanner(
+    title: String,
+    information: String,
+    openLabel: String,
+    modifier: Modifier = Modifier,
+    heading: String? = null,
+    onClick: () -> Unit,
+) {
+    val compact = heading == null
+    val colors = LocalEncoColors.current
+    val palette = CampusCardTone.COURSE.palette()
+    val shape = RoundedCornerShape(if (compact) 16.dp else 20.dp)
     Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(bottom = 12.dp)
+        modifier
             .clip(shape)
             .background(palette.surface)
             .border(1.dp, palette.outline, shape)
-            .clickable(role = Role.Button, onClickLabel = openLabel, onClick = onOpenSchedule)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            .clickable(role = Role.Button, onClickLabel = openLabel, onClick = onClick)
+            .padding(horizontal = if (compact) 10.dp else 12.dp, vertical = if (compact) 7.dp else 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(38.dp).background(palette.tint, RoundedCornerShape(12.dp)),
+            Modifier.size(if (compact) 32.dp else 38.dp).background(palette.tint, RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            ControlIcon(ControlSymbol.CALENDAR, Modifier.size(20.dp), palette.ink)
+            ControlIcon(ControlSymbol.CALENDAR, Modifier.size(if (compact) 18.dp else 20.dp), palette.ink)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (heading != null) EncoText(heading, size = 12.sp, color = palette.ink, weight = FontWeight.SemiBold)
             EncoText(
-                stringResource(if (occurrence.inProgress) R.string.campus_course_banner_current else R.string.campus_course_banner_next),
-                size = 12.sp,
-                color = palette.ink,
+                title,
+                size = if (compact) 15.sp else 17.sp,
                 weight = FontWeight.SemiBold,
+                maxLines = if (compact) 1 else 2,
+                overflow = TextOverflow.Ellipsis,
             )
-            EncoText(occurrence.title, size = 17.sp, weight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            EncoText(information, size = 13.sp, color = colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            EncoText(
+                information,
+                size = if (compact) 12.sp else 13.sp,
+                color = colors.muted,
+                maxLines = if (compact) 1 else 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         ControlIcon(ControlSymbol.NEXT, Modifier.size(16.dp), colors.muted)
     }

@@ -2,6 +2,7 @@ package xyz.her3.enco.core.campus
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZonedDateTime
@@ -56,6 +57,23 @@ class CampusReminderTest {
         val moved = upcomingCampusReminders(listOf(original.copy(time = "14:00")), friday, setOf(previous.key)).single()
         assertEquals(previous.alertAt.plusHours(2), moved.alertAt)
         assertTrue(upcomingCampusReminders(emptyList(), friday).isEmpty())
+    }
+
+    @Test
+    fun `reminder keys identify the same course across weeks even with slashes in the id`() {
+        val course = CampusCardContent.Course(6, "00:05", "01:00", "C101")
+        val card = CampusCard("import/42", "机器视觉", content = course)
+        val first = upcomingCampusReminders(listOf(card), friday).single()
+        val next = upcomingCampusReminders(listOf(card), friday, setOf(first.key)).single()
+        assertEquals(card.id, CampusReminder.cardIdFromKey(first.key))
+        assertEquals(card.id, CampusReminder.cardIdFromKey(next.key))
+    }
+
+    @Test
+    fun `incomplete reminder keys have no target`() {
+        assertNull(CampusReminder.cardIdFromKey("course"))
+        assertNull(CampusReminder.cardIdFromKey("/2026-11-21T00:05"))
+        assertNull(CampusReminder.cardIdFromKey("course/"))
     }
 
     private fun event(

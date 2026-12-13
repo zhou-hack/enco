@@ -18,31 +18,43 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import xyz.her3.enco.R
+import xyz.her3.enco.core.campus.CampusCardContent
 import xyz.her3.enco.ui.ControlSymbol
 import xyz.her3.enco.ui.chat.ChatIconButton
-import xyz.her3.enco.ui.theme.EncoText
-import xyz.her3.enco.ui.theme.LocalEncoColors
 import java.io.ByteArrayInputStream
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 @Composable
 internal fun ClassroomMapScreen(
-    title: String?,
-    room: String,
+    title: String,
+    course: CampusCardContent.Course,
     onBack: () -> Unit,
-    onDetails: (() -> Unit)?,
+    onDetails: () -> Unit,
 ) {
-    val colors = LocalEncoColors.current
+    val room = classroomCode(course.room) ?: course.room.trim()
+    val day =
+        if (course.date != null) {
+            LocalDate.parse(course.date).format(DateTimeFormatter.ofPattern(stringResource(R.string.campus_card_date_format)))
+        } else {
+            stringArrayResource(R.array.campus_days).getOrNull(course.weekday - 1).orEmpty()
+        }
+    val time =
+        when {
+            course.start.isBlank() -> stringResource(R.string.schedule_period_unset)
+            course.end.isBlank() -> stringResource(R.string.campus_course_banner_starts, course.start)
+            else -> stringResource(R.string.schedule_clock_range, course.start, course.end)
+        }
     val url =
         Uri
             .parse("https://$MAP_HOST/classroom/index.html")
             .buildUpon()
-            .appendQueryParameter("room", classroomCode(room) ?: room.trim())
+            .appendQueryParameter("room", room)
             .appendQueryParameter("school", stringResource(R.string.campus_gate_name))
             .appendQueryParameter("motto", stringResource(R.string.campus_gate_motto))
             .build()
@@ -54,11 +66,13 @@ internal fun ClassroomMapScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             ChatIconButton(ControlSymbol.BACK, R.string.schedule_location_back, floating = false, onClick = onBack)
-            Column(Modifier.weight(1f)) {
-                EncoText(stringResource(R.string.schedule_location_title), size = 20.sp, weight = FontWeight.Bold)
-                if (!title.isNullOrBlank()) EncoText(title, size = 12.sp, color = colors.muted)
-            }
-            if (onDetails != null) ScheduleAction(R.string.schedule_location_details, onClick = onDetails)
+            CourseBanner(
+                title = title,
+                information = listOf(day, time, room).filter(String::isNotBlank).joinToString(" · "),
+                openLabel = stringResource(R.string.schedule_location_details),
+                modifier = Modifier.weight(1f),
+                onClick = onDetails,
+            )
         }
         AndroidView(
             factory = { context ->

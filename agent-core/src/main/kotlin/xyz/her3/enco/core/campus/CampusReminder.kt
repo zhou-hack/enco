@@ -14,6 +14,10 @@ data class CampusReminder(
 ) {
     val key: String get() = "${card.id}/${start.toLocalDateTime()}"
     val isCourse: Boolean get() = card.content is CampusCardContent.Course
+
+    companion object {
+        fun cardIdFromKey(key: String): String? = key.substringBeforeLast('/', "").takeIf { it.isNotBlank() && !key.endsWith('/') }
+    }
 }
 
 fun upcomingCampusReminders(

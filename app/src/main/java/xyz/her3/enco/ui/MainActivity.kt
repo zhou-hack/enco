@@ -60,6 +60,7 @@ import xyz.her3.enco.core.api.StageKind
 import xyz.her3.enco.core.campus.CampusCard
 import xyz.her3.enco.core.campus.CampusCardContent
 import xyz.her3.enco.core.campus.CampusCardScope
+import xyz.her3.enco.core.campus.CampusReminder
 import xyz.her3.enco.device.a11y.AccessibilityDevice
 import xyz.her3.enco.device.a11y.ScreenCaptureAccessibilityService
 import xyz.her3.enco.device.a11y.ScreenshotAccessibilityRecovery
@@ -112,7 +113,7 @@ class MainActivity : ComponentActivity() {
     private var activityResumed by mutableStateOf(false)
     private var openedResult by mutableStateOf<String?>(null)
     private var openedScreenshot by mutableStateOf(false)
-    private var openedReminder by mutableStateOf<EncoTab?>(null)
+    private var openedReminder by mutableStateOf<ReminderTarget?>(null)
     private val chat by viewModels<ChatViewModel>()
     private val relay by viewModels<RelayViewModel>()
     private val campus by viewModels<CampusBoardViewModel>()
@@ -143,7 +144,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        readLaunchIntent(intent)
+        readLaunchIntent(intent, handleReminder = savedInstanceState == null)
         legacyPhoneControl = phoneControlSettings.legacyMode
         privilegedTransport = phoneControlSettings.privilegedTransport
         recoverAccessibility = phoneControlSettings.recoverAccessibility
@@ -164,7 +165,6 @@ class MainActivity : ComponentActivity() {
                 var detailId by rememberSaveable { mutableStateOf<String?>(null) }
                 var classroomId by rememberSaveable { mutableStateOf<String?>(null) }
                 var demoOutcome by remember { mutableStateOf(DemoReviewOutcome.REVIEW) }
-                var classroomRequest by remember { mutableStateOf<CampusCard?>(null) }
                 var commandOpen by rememberSaveable { mutableStateOf(false) }
                 var campusDraft by rememberSaveable { mutableStateOf("") }
                 var courseDraft by rememberSaveable { mutableStateOf("") }
@@ -195,31 +195,6 @@ class MainActivity : ComponentActivity() {
                     relay.watch(relayState.session?.id)
                 }
                 val board by campus.state.collectAsState()
-                LaunchedEffect(page, classroomRequest) {
-                    val card = classroomRequest ?: return@LaunchedEffect
-                    if (page != Page.COURSE) {
-                        classroomRequest = null
-                        return@LaunchedEffect
-                    }
-                    val room = (card.content as CampusCardContent.Course).room
-                    val found =
-                        withContext(Dispatchers.IO) {
-                            try {
-                                classroomKey(classroomCode(room) ?: room) in mappedClassrooms
-                            } catch (error: java.io.IOException) {
-                                android.util.Log.w("enco.campus", "读取教室索引失败", error)
-                                false
-                            }
-                        }
-                    classroomRequest = null
-                    if (found) {
-                        commandOpen = false
-                        classroomId = card.id
-                        page = Page.CLASSROOM
-                    } else {
-                        Toast.makeText(this@MainActivity, R.string.schedule_location_not_found, Toast.LENGTH_SHORT).show()
-                    }
-                }
                 val detail by campus.detail.collectAsState()
                 val task by PhoneTaskService.status.collectAsState()
                 val pickCampusPhoto =
@@ -241,7 +216,8 @@ class MainActivity : ComponentActivity() {
                     }
                 LaunchedEffect(openedReminder) {
                     openedReminder?.let {
-                        page = if (it == EncoTab.COURSE) Page.COURSE else Page.CAMPUS
+                        classroomId = it.courseId
+                        page = it.page
                         commandOpen = false
                         openedReminder = null
                     }
@@ -497,7 +473,11 @@ class MainActivity : ComponentActivity() {
                                     onUndo = campus::undo,
                                     onRetry = campus::retryLoad,
                                     onOpenCard = openDetail,
-                                    onOpenLocation = { classroomRequest = it },
+                                    onOpenLocation = {
+                                        commandOpen = false
+                                        classroomId = it.id
+                                        page = Page.CLASSROOM
+                                    },
                                     onMoveCourse = campus::moveCourse,
                                     onDeleteCourse = campus::deleteCourse,
                                 )
@@ -537,12 +517,32 @@ class MainActivity : ComponentActivity() {
 
                             Page.CLASSROOM -> {
                                 val card = board.cards.firstOrNull { it.id == classroomId }
-                                ClassroomMapScreen(
-                                    title = card?.title,
-                                    room = (card?.content as? CampusCardContent.Course)?.room.orEmpty(),
-                                    onBack = back,
-                                    onDetails = card?.let { { openDetail(it) } },
-                                )
+                                val course = card?.content as? CampusCardContent.Course
+                                var located by remember(classroomId, course?.room) { mutableStateOf(false) }
+                                LaunchedEffect(classroomId, course?.room, board.loading, board.loadFailed) {
+                                    if (board.loading) return@LaunchedEffect
+                                    val error =
+                                        when {
+                                            board.loadFailed -> R.string.campus_load_failed
+                                            course == null -> R.string.campus_detail_missing
+                                            !canLocateRoom(course.room) -> R.string.schedule_location_not_found
+                                            else -> null
+                                        }
+                                    if (error == null) {
+                                        located = true
+                                    } else {
+                                        Toast.makeText(this@MainActivity, error, Toast.LENGTH_SHORT).show()
+                                        page = Page.COURSE
+                                    }
+                                }
+                                if (located && card != null && course != null) {
+                                    ClassroomMapScreen(
+                                        title = card.title,
+                                        course = course,
+                                        onBack = back,
+                                        onDetails = { openDetail(card) },
+                                    )
+                                }
                             }
 
                             Page.DETAIL -> {
@@ -992,10 +992,37 @@ class MainActivity : ComponentActivity() {
         readLaunchIntent(intent)
     }
 
-    private fun readLaunchIntent(intent: Intent) {
-        when (intent.action) {
-            CampusReminders.ACTION_OPEN_EVENT -> openedReminder = EncoTab.HOME
-            CampusReminders.ACTION_OPEN_COURSE -> openedReminder = EncoTab.COURSE
+    private suspend fun canLocateRoom(room: String): Boolean =
+        withContext(Dispatchers.IO) {
+            try {
+                classroomKey(classroomCode(room) ?: room) in mappedClassrooms
+            } catch (error: java.io.IOException) {
+                Log.w("enco.campus", "读取教室索引失败", error)
+                false
+            }
+        }
+
+    private data class ReminderTarget(
+        val page: Page,
+        val courseId: String? = null,
+    )
+
+    private fun readLaunchIntent(
+        intent: Intent,
+        handleReminder: Boolean = true,
+    ) {
+        if (handleReminder) {
+            when (intent.action) {
+                CampusReminders.ACTION_OPEN_EVENT -> {
+                    openedReminder = ReminderTarget(Page.CAMPUS)
+                }
+
+                CampusReminders.ACTION_OPEN_COURSE -> {
+                    // 通知 URI 的最后一段是已经解码的提醒键，按 ID 回查最新教室。
+                    val id = intent.data?.lastPathSegment?.let { CampusReminder.cardIdFromKey(it) }
+                    openedReminder = if (id == null) ReminderTarget(Page.COURSE) else ReminderTarget(Page.CLASSROOM, id)
+                }
+            }
         }
         if (activityResumed && intent.action == ACTION_SCREENSHOT) acceptScreenshot()
         if (intent.getBooleanExtra(SHOW_DEMO_REVIEW, false)) {
