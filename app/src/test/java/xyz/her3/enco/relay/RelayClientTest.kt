@@ -22,36 +22,62 @@ import org.junit.Test
 import xyz.her3.enco.core.protocol.encoJson
 import java.io.IOException
 import java.net.InetAddress
+import java.net.SocketException
 import java.net.UnknownHostException
 
 class RelayClientTest {
     @Test
-    fun resolvesDefaultAndLegacyPairingAddressesBeforeUsingHttpsOnPort9174() =
+    fun downloadRetriesSocketAbortButRejectsBadContent() {
+        val target = RelayBinding("https://192.0.2.10:9174", "PC", RelayCredential("device", "phone", "test"))
+        val file = RelayFile("test", "report.png", 2)
+        var attempts = 0
+        val api =
+            client { request ->
+                if (++attempts == 1) throw SocketException("aborted")
+                response(request, "ok")
+            }
+        assertEquals("ok", runBlocking { api.download(target, file) }.decodeToString())
+        assertEquals(2, attempts)
+        assertThrows(RelayFileIntegrityException::class.java) {
+            runBlocking { api.download(target, file.copy(sha256 = "0".repeat(64))) }
+        }
+        assertEquals(3, attempts)
+    }
+
+    @Test
+    fun campusPushUsesPairedDeviceAndExplicitNullToClear() =
         runBlocking {
-            val lookedUp = mutableListOf<String>()
-            val addresses = ArrayDeque(listOf("203.0.113.10", "203.0.113.11"))
-            val endpoint =
-                RelayEndpoint(
-                    Dns { host ->
-                        lookedUp += host
-                        listOf(InetAddress.getByName(addresses.removeFirst()))
-                    },
-                )
-            val default = endpoint.resolve("")
-            val legacy = endpoint.resolve("https://47.117.104.125:9174")
-            assertEquals("https://203.0.113.10:9174/", default.toString())
-            assertEquals("https://203.0.113.11:9174/", legacy.toString())
-            assertEquals(listOf("my.her3.xyz", "my.her3.xyz"), lookedUp)
+            val target = RelayBinding("https://192.0.2.10:9174", "PC", RelayCredential("device", "phone", "test"))
+            val api =
+                client { request ->
+                    assertEquals("PUT", request.method)
+                    assertEquals("/api/v1/devices/device/campus", request.url.encodedPath)
+                    assertEquals("Bearer test", request.header("Authorization"))
+                    assertEquals(kotlinx.serialization.json.JsonNull, request.jsonBody().getValue("board"))
+                    response(request, """{"revision":5}""")
+                }
+            api.pushCampus(target, 5, null)
+        }
+
+    @Test
+    fun defaultAndOldBindingsUseIpWithoutDns() =
+        runBlocking {
+            val endpoint = RelayEndpoint(Dns { throw UnknownHostException(it) }, "https://192.0.2.10:9174", "old.example.com")
+            for (address in listOf("", "https://old.example.com:9174", "https://192.0.2.10:9174")) {
+                assertEquals("https://192.0.2.10:9174/", endpoint.resolve(address).toString())
+            }
+            val custom = RelayEndpoint(Dns { listOf(InetAddress.getByName("203.0.113.10")) })
+            assertEquals("https://203.0.113.10:8443/", custom.resolve("https://custom.example:8443").toString())
         }
 
     @Test
     fun validatesPairingBeforeRequestingAnything() {
         val client = RelayClient()
-        val valid = client.parsePairing(qr("https://my.her3.xyz:443"))
-        assertEquals("https://my.her3.xyz:9174/", valid.relayUrl)
-        assertThrows(IllegalArgumentException::class.java) { client.parsePairing(qr("http://my.her3.xyz:9174")) }
-        assertThrows(IllegalArgumentException::class.java) { client.parsePairing(qr("https://user@my.her3.xyz:9174")) }
-        assertThrows(IllegalArgumentException::class.java) { client.parsePairing(qr("https://my.her3.xyz:9174", version = 2)) }
+        val valid = client.parsePairing(qr("https://old.example.com:443"))
+        assertEquals("https://old.example.com/", valid.relayUrl)
+        assertThrows(IllegalArgumentException::class.java) { client.parsePairing(qr("http://old.example.com:9174")) }
+        assertThrows(IllegalArgumentException::class.java) { client.parsePairing(qr("https://user@old.example.com:9174")) }
+        assertThrows(IllegalArgumentException::class.java) { client.parsePairing(qr("https://old.example.com:9174", version = 2)) }
     }
 
     @Test
@@ -71,14 +97,14 @@ class RelayClientTest {
                         }
                     response(request, body)
                 }
-            val qr = client.parsePairing(qr(""))
+            val qr = client.parsePairing(qr("https://192.0.2.10:9174"))
             val binding = client.pair(qr, client.resolvePairing(qr), "测试手机")
             assertTrue(client.online(binding))
             val pending = client.create(binding, "实验报告", "对话", "full", listOf("file-1"))
             assertEquals("pending", pending.status)
             client.respond(binding, pending.taskId, 25, buildJsonObject { put("approved", true) })
             assertEquals(4, captured.size)
-            assertTrue(captured.all { it.url.host == "203.0.113.20" && it.url.port == 9174 && it.url.isHttps })
+            assertTrue(captured.all { it.url.host == "192.0.2.10" && it.url.port == 9174 && it.url.isHttps })
             assertNull(captured.first().header("Authorization"))
             assertTrue(captured.drop(1).all { it.header("Authorization") == "Bearer test" })
             val transfer = captured[2].jsonBody()
@@ -92,7 +118,7 @@ class RelayClientTest {
     @Test
     fun doesNotSendWhenDnsFailsAndReportsAmbiguousSubmissionWithoutRetry() =
         runBlocking {
-            val binding = RelayBinding(DEFAULT_RELAY_ADDRESS, "PC", RelayCredential("pc", "phone", "test"))
+            val binding = RelayBinding("https://custom.example:9174", "PC", RelayCredential("pc", "phone", "test"))
             var requested = false
             val failedDns =
                 RelayClient(

@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -20,12 +22,20 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeFromJsonElement
 import xyz.her3.enco.R
+import xyz.her3.enco.core.protocol.encoJson
+import xyz.her3.enco.relay.RELAY_FILE_LIMIT
 import xyz.her3.enco.relay.RelayEvent
+import xyz.her3.enco.relay.RelayFile
+import xyz.her3.enco.relay.RelayMessage
 import xyz.her3.enco.ui.ControlIcon
 import xyz.her3.enco.ui.ControlSymbol
+import xyz.her3.enco.ui.chat.ChatBubble
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.LocalEncoColors
 import java.util.Locale
@@ -38,20 +48,94 @@ internal data class RelayArtifact(
     val expired: Boolean = false,
 )
 
-/**
- * 从一次任务的事件里找出电脑改过的文件路径。电脑用 edit_file 修改文件，
- * 路径在调用参数的 path 字段里。
- */
-internal fun editedFiles(events: List<RelayEvent>): List<String> =
-    events
-        .filter { it.type == "tool_call" }
-        .mapNotNull { event ->
-            val call = event.payload["call"] as? JsonObject ?: return@mapNotNull null
-            val name = (call["name"] as? JsonPrimitive)?.content ?: return@mapNotNull null
-            if (name != "edit_file") return@mapNotNull null
-            val args = call["arguments"] as? JsonObject ?: return@mapNotNull null
-            (args["path"] as? JsonPrimitive)?.content
-        }.distinct()
+private fun JsonObject.string(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun safeName(name: String): Boolean =
+    name.isNotBlank() && name == name.trim() && !name.startsWith('.') &&
+        name.none { it.isISOControl() || it in "/\\:" || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' }
+
+internal fun RelayMessage.localNames(): List<String> =
+    if (role != "assistant") {
+        emptyList()
+    } else {
+        artifacts
+            .filter { it.string("kind") == "local" }
+            .mapNotNull { it.string("name") }
+            .filter(::safeName)
+            .distinct()
+    }
+
+internal fun RelayMessage.sharedFiles(): List<RelayFile> {
+    if (role != "assistant" || clientMessageId.isNullOrBlank()) return emptyList()
+    return artifacts
+        .mapNotNull { item ->
+            if (item.string("kind") != "file") return@mapNotNull null
+            val file =
+                try {
+                    encoJson.decodeFromJsonElement<RelayFile>(item)
+                } catch (_: SerializationException) {
+                    return@mapNotNull null
+                }
+            file.takeIf {
+                safeName(it.name) && it.size in 0L..RELAY_FILE_LIMIT.toLong() &&
+                    it.id.matches(Regex("[a-f0-9-]{36}")) && it.sha256?.matches(Regex("[a-f0-9]{64}")) == true &&
+                    it.expiresAt != null && it.expiresAt in 1..Long.MAX_VALUE / 1000
+            }
+        }.distinctBy { it.id }
+}
+
+@Composable
+internal fun RelayMessageBubble(
+    message: RelayMessage,
+    busy: Boolean,
+    onFile: RelayFileHandler,
+) {
+    val files = remember(message) { message.sharedFiles() }
+    val now =
+        produceState(System.currentTimeMillis(), files) {
+            for (expiry in files
+                .filterNot { it.expired }
+                .mapNotNull { it.expiresAt }
+                .distinct()
+                .sorted()) {
+                delay((expiry * 1000 - System.currentTimeMillis()).coerceAtLeast(0))
+                value = System.currentTimeMillis()
+            }
+        }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ChatBubble(message.content, user = message.role == "user")
+        RelayArtifacts(
+            files.map { RelayArtifact(it.name, it.size, true, it.expired || (it.expiresAt ?: 0) <= now.value / 1000) },
+            message.localNames(),
+            busy,
+        ) { index, action -> onFile(files[index], action) }
+    }
+}
+
+internal fun editedFiles(events: List<RelayEvent>): List<String> {
+    val calls = mutableSetOf<Pair<String?, String>>()
+    val names = linkedSetOf<String>()
+    for (event in events) {
+        val payload = event.payload
+        val key = payload.string("agent_id") to (payload.string("call_id") ?: continue)
+        when (event.type) {
+            "tool_call" -> {
+                calls.remove(key)
+                if (payload.string("name") == "edit_file") calls.add(key)
+            }
+
+            "tool_result" -> {
+                if (!calls.remove(key)) continue
+                val result = payload["result"] as? JsonObject ?: continue
+                val data = result["data"] as? JsonObject ?: continue
+                if (result["ok"] != JsonPrimitive(true) || data["changed"] != JsonPrimitive(true)) continue
+                val path = data.string("path")?.replace('\\', '/') ?: continue
+                if (path.split('/').all(::safeName)) names.add(path.substringAfterLast('/'))
+            }
+        }
+    }
+    return names.toList()
+}
 
 /**
  * 本次任务的产物。交付文件可以下载；电脑改过的其他文件只列出路径。
@@ -61,7 +145,7 @@ internal fun RelayArtifacts(
     files: List<RelayArtifact>,
     edited: List<String>,
     busy: Boolean,
-    onSave: (Int) -> Unit,
+    onFile: (Int, RelayFileAction) -> Unit,
 ) {
     val colors = LocalEncoColors.current
     if (files.isEmpty() && edited.isEmpty()) return
@@ -85,9 +169,15 @@ internal fun RelayArtifacts(
                     } else {
                         file.size?.let { formatSize(it) } ?: fileType(file.name)
                     },
-                enabled = !busy && !file.expired,
-                action = if (file.expired) null else R.string.relay_download,
-                onAction = { onSave(index) },
+                enabled = file.downloadable && !busy && !file.expired,
+                action =
+                    when {
+                        !file.downloadable || file.expired -> null
+                        isRelayImage(file.name) -> R.string.relay_preview
+                        else -> R.string.relay_open_file
+                    },
+                onAction = { onFile(index, RelayFileAction.OPEN) },
+                onSave = { onFile(index, RelayFileAction.SAVE) },
             )
         }
         edited
@@ -111,6 +201,7 @@ private fun ArtifactRow(
     enabled: Boolean,
     action: Int?,
     onAction: () -> Unit,
+    onSave: () -> Unit = {},
 ) {
     val colors = LocalEncoColors.current
     Row(
@@ -118,6 +209,7 @@ private fun ArtifactRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(colors.inset.copy(alpha = .5f))
+            .then(if (action != null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onAction) else Modifier)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -133,6 +225,12 @@ private fun ArtifactRow(
             EncoText(detail, size = 11.sp, color = colors.muted, maxLines = 1)
         }
         if (action != null) {
+            EncoText(
+                stringResource(R.string.relay_download),
+                Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onSave).padding(vertical = 8.dp),
+                size = 12.sp,
+                color = if (enabled) colors.accent else colors.muted,
+            )
             EncoText(
                 stringResource(action),
                 Modifier

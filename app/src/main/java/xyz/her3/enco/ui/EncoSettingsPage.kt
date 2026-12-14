@@ -45,10 +45,15 @@ internal fun EncoSettingsPage(
     onPhone: () -> Unit,
     /** 已绑定的电脑名称；未绑定时为 null。 */
     computer: String?,
+    campusEnabled: Boolean,
+    campusStatus: Int?,
+    onToggleCampus: () -> Unit,
     onUnbindComputer: () -> Unit,
     onReconnectComputer: () -> Unit,
     onDemo: () -> Unit,
 ) {
+    var confirmCampus by remember(computer, campusEnabled) { mutableStateOf(false) }
+    val campusAction = if (campusEnabled) R.string.relay_campus_disable else R.string.relay_campus_enable
     var confirmUnbind by remember { mutableStateOf(false) }
     val colors = LocalEncoColors.current
     EncoContentPage {
@@ -91,6 +96,12 @@ internal fun EncoSettingsPage(
             )
             if (computer != null) {
                 SettingsEntry(
+                    title = stringResource(campusAction),
+                    detail = stringResource(campusStatus ?: R.string.relay_campus_info),
+                    symbol = ControlSymbol.CALENDAR,
+                    onOpen = { confirmCampus = true },
+                )
+                SettingsEntry(
                     title = stringResource(R.string.settings_computer_unbind),
                     detail = stringResource(R.string.relay_unlink_warning),
                     symbol = ControlSymbol.CLOSE,
@@ -113,6 +124,22 @@ internal fun EncoSettingsPage(
                     symbol = ControlSymbol.SETTINGS,
                     onOpen = onExactReminders,
                 )
+            }
+        }
+    }
+    if (confirmCampus && computer != null) {
+        Dialog(onDismissRequest = { confirmCampus = false }) {
+            Column(
+                Modifier.clip(RoundedCornerShape(22.dp)).background(colors.panel).padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                EncoText(stringResource(R.string.settings_computer_connected, computer), size = 18.sp, weight = FontWeight.SemiBold)
+                EncoText(stringResource(if (campusEnabled) R.string.relay_campus_disable else R.string.relay_campus_info))
+                UnbindAction(campusAction, primary = true, modifier = Modifier.fillMaxWidth()) {
+                    confirmCampus = false
+                    onToggleCampus()
+                }
+                UnbindAction(R.string.relay_cancel, primary = false, modifier = Modifier.fillMaxWidth()) { confirmCampus = false }
             }
         }
     }

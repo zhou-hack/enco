@@ -66,6 +66,8 @@ internal data class RelayDraft(
 
 internal data class RelayState(
     val loading: Boolean = true,
+    val campusEnabled: Boolean = false,
+    val campusStatus: Int? = null,
     val device: String? = null,
     val pair: RelayPairConfirmation? = null,
     val online: Boolean? = null,
@@ -80,6 +82,7 @@ internal data class RelayState(
     val busy: Boolean = false,
     val notice: Int? = null,
     val syncNotice: Int? = null,
+    val preview: RelayPreview? = null,
     val retryConfirmationRequired: Boolean = false,
 ) {
     val interactions: List<RelayInteraction> get() =
@@ -117,7 +120,20 @@ internal class RelayViewModel(
     private var syncedTerminalTasks = emptySet<String>()
     private var eventCursors = emptyMap<String, Long>()
 
+    fun toggleCampus() =
+        act {
+            val target = binding ?: return@act
+            withContext(Dispatchers.IO) { store.setCampus(target.credential.deviceId, !state.value.campusEnabled) }
+        }
+
     init {
+        viewModelScope.launch {
+            store.campusTarget.collect { (_, enabled) -> mutable.update { it.copy(campusEnabled = enabled == true) } }
+        }
+        viewModelScope.launch {
+            xyz.her3.enco.relay.CampusSync.status
+                .collect { status -> mutable.update { it.copy(campusStatus = status) } }
+        }
         act {
             try {
                 binding = store.load()
@@ -222,6 +238,7 @@ internal class RelayViewModel(
                 }
             }
             store.clear()
+            pendingDownload = null
             binding = null
             val now = state.value
             drafts.keys.retainAll(setOf(null))
@@ -372,7 +389,10 @@ internal class RelayViewModel(
                     ?.id ?: return@act
             val id = state.value.session?.id ?: return@act
             val page = client.messages(target, id, before = before)
-            mutable.update { it.copy(messages = (page + it.messages).distinctBy(RelayMessage::id), hasOlder = page.size == 30) }
+            if (!matches(target, id)) return@act
+            mutable.update {
+                it.copy(messages = (page + it.messages).distinctBy(RelayMessage::id).sortedBy(RelayMessage::id), hasOlder = page.size == 30)
+            }
         }
 
     fun respond(
@@ -387,17 +407,86 @@ internal class RelayViewModel(
         }
     }
 
+    // 从系统选择器返回前网络可能已被系统暂停，先校验完整内容再创建文档。
+    private var pendingDownload: Pair<RelayBinding, ByteArray>? = null
+
     fun download(
         file: RelayFile,
-        destination: Uri,
+        action: RelayFileAction,
+        open: (android.content.Intent) -> Unit,
+        chooseDestination: (String) -> Unit,
     ) = act {
         val target = binding ?: return@act
-        val bytes = client.download(target, file)
-        withContext(Dispatchers.IO) {
-            val out = resolver.openOutputStream(destination, "wt") ?: throw IOException("无法写入文件")
-            out.use { it.write(bytes) }
+        val bytes =
+            try {
+                client.download(target, file)
+            } catch (error: RelayHttpException) {
+                if (error.status == 410 && binding === target) {
+                    mutable.update { current ->
+                        current.copy(
+                            messages =
+                                current.messages.map { message ->
+                                    message.copy(
+                                        artifacts =
+                                            message.artifacts.map {
+                                                if (it["file_id"] == JsonPrimitive(file.id)) {
+                                                    JsonObject(it + ("expired" to JsonPrimitive(true)))
+                                                } else {
+                                                    it
+                                                }
+                                            },
+                                    )
+                                },
+                        )
+                    }
+                }
+                throw error
+            }
+        if (binding !== target) return@act
+        if (action == RelayFileAction.OPEN) {
+            if (isRelayImage(file.name)) {
+                val bitmap = withContext(Dispatchers.IO) { decodeRelayImage(bytes) }
+                if (binding !== target) return@act
+                if (bitmap != null) {
+                    mutable.update { it.copy(preview = RelayPreview(file.name, bytes, bitmap)) }
+                    return@act
+                }
+            }
+            val chooser = withContext(Dispatchers.IO) { relayViewer(getApplication(), file.name, bytes) }
+            if (binding === target) open(chooser)
+            return@act
         }
-        mutable.update { it.copy(notice = R.string.relay_saved_file) }
+        pendingDownload = target to bytes
+        try {
+            chooseDestination(file.name)
+        } catch (error: Exception) {
+            pendingDownload = null
+            throw error
+        }
+    }
+
+    fun dismissPreview() {
+        mutable.update { it.copy(preview = null) }
+    }
+
+    fun openPreviewExternally(open: (android.content.Intent) -> Unit) =
+        act {
+            val preview = state.value.preview ?: return@act
+            val chooser = withContext(Dispatchers.IO) { relayViewer(getApplication(), preview.name, preview.bytes) }
+            if (state.value.preview === preview) open(chooser)
+        }
+
+    fun saveDownload(destination: Uri?) {
+        val (target, bytes) = pendingDownload ?: return
+        pendingDownload = null
+        if (destination == null || binding !== target) return
+        act {
+            withContext(Dispatchers.IO) {
+                val out = resolver.openOutputStream(destination, "wt") ?: throw IOException("无法写入文件")
+                out.use { it.write(bytes) }
+            }
+            mutable.update { it.copy(notice = R.string.relay_saved_file) }
+        }
     }
 
     suspend fun watch(sessionId: String?) {
@@ -458,7 +547,7 @@ internal class RelayViewModel(
         mutable.update {
             it.copy(
                 session = session?.copy(latestTaskStatus = tasks.lastOrNull()?.status) ?: it.session,
-                messages = (it.messages + received).distinctBy(RelayMessage::id),
+                messages = (it.messages + received).distinctBy(RelayMessage::id).sortedBy(RelayMessage::id),
                 hasOlder = initialOlder ?: it.hasOlder,
                 tasks = tasks,
                 syncNotice = null,
@@ -522,6 +611,10 @@ private class RelayUiException(
 
 private fun Exception.notice(): Int =
     when (this) {
+        is android.content.ActivityNotFoundException -> {
+            R.string.relay_no_viewer
+        }
+
         is RelayUiException -> {
             notice
         }

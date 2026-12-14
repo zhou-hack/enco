@@ -48,7 +48,12 @@
     <string name="relay_failed_lease">电脑未能及时续租，任务已结束。</string>
     <string name="relay_failed">执行失败</string>
     <string name="relay_file_info">%1$s · %2$d 字节</string>
-    <string name="relay_download">保存文件</string>
+    <string name="relay_download">另存为</string>
+    <string name="relay_preview">预览</string>
+    <string name="relay_external_viewer">用其他应用打开</string>
+    <string name="relay_open_file">打开</string>
+    <string name="relay_open_with">选择打开方式</string>
+    <string name="relay_no_viewer">没有可打开此文件的应用，可选择另存为。</string>
     <string name="relay_expired_file">文件已过期</string>
     <string name="relay_artifacts">本次产物</string>
     <string name="relay_artifact_on_computer">保存在电脑的工作区</string>

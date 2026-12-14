@@ -61,14 +61,12 @@ import kotlinx.serialization.json.put
 import xyz.her3.enco.R
 import xyz.her3.enco.core.protocol.encoJson
 import xyz.her3.enco.relay.RelayEvent
-import xyz.her3.enco.relay.RelayFile
 import xyz.her3.enco.relay.RelayMessage
 import xyz.her3.enco.relay.RelayQuestion
 import xyz.her3.enco.relay.RelayTask
 import xyz.her3.enco.ui.ComposerPhoto
 import xyz.her3.enco.ui.ControlIcon
 import xyz.her3.enco.ui.ControlSymbol
-import xyz.her3.enco.ui.chat.ChatBubble
 import xyz.her3.enco.ui.chat.ChatComposer
 import xyz.her3.enco.ui.chat.ChatExecutionMenu
 import xyz.her3.enco.ui.chat.ChatIconButton
@@ -91,7 +89,6 @@ internal fun RelayScreen(
     val state by model.state.collectAsState()
     var revokeDevice by remember { mutableStateOf<Boolean?>(null) }
     var confirmRetry by remember { mutableStateOf(false) }
-    var pendingFile by remember { mutableStateOf<RelayFile?>(null) }
     val context = LocalContext.current
     var scanning by rememberSaveable { mutableStateOf(false) }
     var cameraNotice by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -120,9 +117,7 @@ internal fun RelayScreen(
         }
     val save =
         rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-            val file = pendingFile
-            pendingFile = null
-            if (file != null && uri != null) model.download(file, uri)
+            model.saveDownload(uri)
         }
     val session = state.session
     LaunchedEffect(active, state.device, session?.id) {
@@ -246,14 +241,15 @@ internal fun RelayScreen(
                     items(flow.asReversed(), key = { it.key }) { item ->
                         when (item) {
                             is FlowItem.Message -> {
-                                ChatBubble(item.message.content, user = item.message.role == "user")
+                                RelayMessageBubble(item.message, state.busy) { file, action ->
+                                    model.download(file, action, { context.startActivity(it) }) { save.launch(it) }
+                                }
                             }
 
                             is FlowItem.Task -> {
                                 // 电脑处理这条消息的过程：状态、进度和结果文件。
-                                RelayTaskProcess(item.task, state.events[item.task.id].orEmpty(), state.busy) { file ->
-                                    pendingFile = file
-                                    save.launch(file.name)
+                                RelayTaskProcess(item.task, state.events[item.task.id].orEmpty(), state.busy) { file, action ->
+                                    model.download(file, action, { context.startActivity(it) }) { save.launch(it) }
                                 }
                                 // 电脑需要手机回答的提问和审批，紧跟着这个过程显示。
                                 state.interactions.filter { it.taskId == item.task.id }.forEach { interaction ->
@@ -345,7 +341,7 @@ internal fun RelayTaskResult(
     task: RelayTask,
     events: List<RelayEvent>,
     busy: Boolean,
-    onSave: (RelayFile) -> Unit,
+    onFile: RelayFileHandler,
 ) {
     if (task.status == "failed") {
         val reason = events.lastOrNull { it.type == "failed" }?.text("reason")
@@ -361,11 +357,11 @@ internal fun RelayTaskResult(
         files = task.files.filter { it.direction == "output" }.map { RelayArtifact(it.name, it.size, true, it.expired) },
         edited = editedFiles(events),
         busy = busy,
-        onSave = { index ->
+        onFile = { index, action ->
             task.files
                 .filter { it.direction == "output" }
                 .getOrNull(index)
-                ?.let(onSave)
+                ?.let { onFile(it, action) }
         },
     )
 }
@@ -604,7 +600,7 @@ internal fun RelayTaskProcess(
     task: RelayTask,
     events: List<RelayEvent>,
     busy: Boolean,
-    onSave: (RelayFile) -> Unit,
+    onFile: RelayFileHandler,
 ) {
     val colors = LocalEncoColors.current
     Column(Modifier.fillMaxWidth().padding(horizontal = 3.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -639,6 +635,6 @@ internal fun RelayTaskProcess(
                 EncoText(listOfNotNull(stringResource(label), text).joinToString(" · "), size = 13.sp, color = colors.muted, maxLines = 2)
             }
         }
-        RelayTaskResult(task, events, busy, onSave)
+        RelayTaskResult(task, events, busy, onFile)
     }
 }

@@ -1,8 +1,16 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
 }
+
+val relayLocal =
+    Properties().apply {
+        val config = rootProject.file("local.properties")
+        if (config.isFile) config.inputStream().use { load(it) }
+    }
 
 android {
     namespace = "xyz.her3.enco"
@@ -12,6 +20,12 @@ android {
         applicationId = "xyz.her3.enco"
         minSdk = 30
         targetSdk = 36
+        val defaultRelay = relayLocal.getProperty("relayDefaultAddress", "")
+        val legacyHost = relayLocal.getProperty("relayLegacyHost", "")
+        require(defaultRelay.matches(Regex("[a-zA-Z0-9.:/\\[\\]-]*")))
+        require(legacyHost.matches(Regex("[a-zA-Z0-9.-]*")))
+        buildConfigField("String", "RELAY_DEFAULT_ADDRESS", "\"$defaultRelay\"")
+        buildConfigField("String", "RELAY_LEGACY_HOST", "\"$legacyHost\"")
         versionCode = 1
         versionName = "0.1.0"
     }

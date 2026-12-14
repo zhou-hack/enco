@@ -490,4 +490,10 @@
         <item>周六</item>
         <item>周日</item>
     </string-array>
+    <string name="relay_campus_enable">开启看板同步</string>
+    <string name="relay_campus_disable">关闭并清空同步副本</string>
+    <string name="relay_campus_info">通过中继把全部课表、节次、日程、待办和其他看板卡片发到这台电脑，供电脑助手查询。排除取件码字段，标题、备注和详情会同步。</string>
+    <string name="relay_campus_sent">看板已上传，电脑联网后更新</string>
+    <string name="relay_campus_pending">看板同步中</string>
+    <string name="relay_campus_retry">看板同步失败，将自动重试</string>
 </resources>

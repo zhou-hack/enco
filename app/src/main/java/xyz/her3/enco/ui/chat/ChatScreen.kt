@@ -65,7 +65,6 @@ import xyz.her3.enco.R
 import xyz.her3.enco.core.agent.TaskPhase
 import xyz.her3.enco.core.campus.CampusCard
 import xyz.her3.enco.device.service.PhoneTaskStatus
-import xyz.her3.enco.relay.RelayFile
 import xyz.her3.enco.relay.RelaySession
 import xyz.her3.enco.ui.ComposerPhoto
 import xyz.her3.enco.ui.ControlIcon
@@ -79,6 +78,7 @@ import xyz.her3.enco.ui.motion.Motion
 import xyz.her3.enco.ui.motion.pressScale
 import xyz.her3.enco.ui.phaseText
 import xyz.her3.enco.ui.relay.RelayConversation
+import xyz.her3.enco.ui.relay.RelayFileHandler
 import xyz.her3.enco.ui.relay.RelayInteraction
 import xyz.her3.enco.ui.relay.RelayState
 import xyz.her3.enco.ui.statusText
@@ -104,7 +104,7 @@ internal fun ChatScreen(
     relayState: RelayState? = null,
     onRelayRespond: (RelayInteraction, kotlinx.serialization.json.JsonObject) -> Unit = { _, _ -> },
     onRelayOlder: () -> Unit = {},
-    onRelaySave: (RelayFile) -> Unit = {},
+    onRelayFile: RelayFileHandler = { _, _ -> },
     onRemoveScreenshot: () -> Unit,
     onNewChat: () -> Unit,
     onOpenChat: (Long) -> Unit,
@@ -172,7 +172,7 @@ internal fun ChatScreen(
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 val computer = relayState?.takeIf { openComputerSession != null }
                 if (computer != null) {
-                    ComputerConversation(computer, onRelayRespond, onRelayOlder, onRelaySave)
+                    ComputerConversation(computer, onRelayRespond, onRelayOlder, onRelayFile)
                 } else if (state.messages.isEmpty() && !showPending) {
                     Column(
                         modifier = Modifier.align(Alignment.Center).padding(bottom = 26.dp),
@@ -743,9 +743,9 @@ private fun ComputerConversation(
     state: RelayState,
     onRespond: (RelayInteraction, kotlinx.serialization.json.JsonObject) -> Unit,
     onOlder: () -> Unit,
-    onSave: (RelayFile) -> Unit,
+    onFile: RelayFileHandler,
 ) {
-    RelayConversation(state = state, modifier = Modifier.fillMaxSize(), onRespond = onRespond, onSave = onSave, onOlder = onOlder)
+    RelayConversation(state = state, modifier = Modifier.fillMaxSize(), onRespond = onRespond, onFile = onFile, onOlder = onOlder)
 }
 
 @Composable

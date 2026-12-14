@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import xyz.her3.enco.campus.CampusCardStore
 import xyz.her3.enco.campus.CampusReminders
 import xyz.her3.enco.device.a11y.ScreenshotAccessibilityRecovery
+import xyz.her3.enco.relay.CampusSync
 
 class EncoApp : Application() {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -19,6 +20,7 @@ class EncoApp : Application() {
     override fun onCreate() {
         super.onCreate()
         ScreenshotAccessibilityRecovery.start(this)
+        appScope.launch { CampusSync.run(this@EncoApp) }
         appScope.launch {
             CampusCardStore(this@EncoApp)
                 .cards

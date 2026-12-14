@@ -54,6 +54,9 @@ internal data class RelayMessage(
     val content: String,
     /** 服务端记录的创建时间（ISO 8601），用来把任务过程排进对话流。 */
     @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("turn_id") val turnId: String? = null,
+    @SerialName("client_message_id") val clientMessageId: String? = null,
+    val artifacts: List<JsonObject> = emptyList(),
 )
 
 @Serializable
@@ -77,6 +80,7 @@ internal data class RelayFile(
     val sha256: String? = null,
     val direction: String? = null,
     val expired: Boolean = false,
+    @SerialName("expires_at") val expiresAt: Long? = null,
 )
 
 @Serializable

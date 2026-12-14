@@ -79,7 +79,6 @@ import xyz.her3.enco.device.stage.PhoneControlSettings
 import xyz.her3.enco.device.stage.PrivilegedTransport
 import xyz.her3.enco.device.stage.WirelessAdbConnection
 import xyz.her3.enco.device.stage.WirelessDebuggingSetup
-import xyz.her3.enco.relay.RelayFile
 import xyz.her3.enco.ui.campus.CampusBoardScreen
 import xyz.her3.enco.ui.campus.CampusBoardViewModel
 import xyz.her3.enco.ui.campus.CampusCardDetailScreen
@@ -96,6 +95,7 @@ import xyz.her3.enco.ui.confirm.PhoneTaskLaunchHelpDialog
 import xyz.her3.enco.ui.confirm.PhoneTaskPermissionDialog
 import xyz.her3.enco.ui.demo.DemoPickScreen
 import xyz.her3.enco.ui.demo.DemoReviewScreen
+import xyz.her3.enco.ui.relay.RelayImagePreview
 import xyz.her3.enco.ui.relay.RelayScreen
 import xyz.her3.enco.ui.relay.RelayViewModel
 import xyz.her3.enco.ui.screen.ScreenControlService
@@ -172,13 +172,14 @@ class MainActivity : ComponentActivity() {
                 var waitingForAppListPermission by rememberSaveable { mutableStateOf<ApprovedTask?>(null) }
                 val state by chat.state.collectAsState()
                 val relayState by relay.state.collectAsState()
-                // 电脑交付的文件：选好保存位置后下载到这里
-                var pendingRelayFile by remember { mutableStateOf<RelayFile?>(null) }
+                relayState.preview?.let { preview ->
+                    RelayImagePreview(preview, relay::dismissPreview) {
+                        relay.openPreviewExternally { startActivity(it) }
+                    }
+                }
                 val relaySave =
                     rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-                        val file = pendingRelayFile
-                        pendingRelayFile = null
-                        if (file != null && uri != null) relay.download(file, uri)
+                        relay.saveDownload(uri)
                     }
                 LaunchedEffect(page, pairingFromChat, relayState.device) {
                     if (page == Page.RELAY && pairingFromChat && relayState.device != null) {
@@ -499,6 +500,9 @@ class MainActivity : ComponentActivity() {
                                         page = Page.PHONE
                                     },
                                     computer = relayState.device,
+                                    campusEnabled = relayState.campusEnabled,
+                                    campusStatus = relayState.campusStatus,
+                                    onToggleCampus = relay::toggleCampus,
                                     onDemo = { page = Page.DEMO_PICK },
                                     onUnbindComputer = { relay.unlink(wholeDevice = false) },
                                     onReconnectComputer = {
@@ -619,9 +623,8 @@ class MainActivity : ComponentActivity() {
                                     relayState = relayState,
                                     onRelayRespond = relay::respond,
                                     onRelayOlder = relay::older,
-                                    onRelaySave = { file ->
-                                        pendingRelayFile = file
-                                        relaySave.launch(file.name)
+                                    onRelayFile = { file, action ->
+                                        relay.download(file, action, { startActivity(it) }) { relaySave.launch(it) }
                                     },
                                     onRemoveScreenshot = chat::removeScreenshot,
                                     onNewChat = {

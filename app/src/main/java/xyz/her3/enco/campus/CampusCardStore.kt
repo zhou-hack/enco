@@ -78,6 +78,7 @@ internal class CampusCardStore(
 ) {
     private val store = context.applicationContext.campusBoard
 
+    val board = store.data.map { decodeCards(it) to decodePeriods(it) }
     val cards = store.data.map(::decodeCards)
     val periods = store.data.map(::decodePeriods)
 

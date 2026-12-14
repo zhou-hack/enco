@@ -1,6 +1,7 @@
 package xyz.her3.enco.relay
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
@@ -14,7 +15,6 @@ import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Dns
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -24,17 +24,17 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okio.BufferedSink
+import xyz.her3.enco.BuildConfig
 import xyz.her3.enco.core.protocol.encoJson
 import java.io.IOException
 import java.net.Proxy
+import java.net.SocketException
 import java.net.UnknownHostException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resumeWithException
 
 internal const val RELAY_FILE_LIMIT = 16 * 1024 * 1024
-internal const val DEFAULT_RELAY_ADDRESS = "https://my.her3.xyz:9174"
-private const val LEGACY_RELAY_ADDRESS = "https://47.117.104.125:9174/"
 private val jsonType = "application/json".toMediaType()
 
 internal class RelayHttpException(
@@ -54,15 +54,23 @@ internal class RelaySubmissionUnknownException(
 
 internal class RelayEndpoint(
     private val dns: Dns = Dns.SYSTEM,
+    private val defaultAddress: String = BuildConfig.RELAY_DEFAULT_ADDRESS,
+    private val legacyHost: String = BuildConfig.RELAY_LEGACY_HOST,
 ) {
     fun advertised(address: String): HttpUrl {
-        val url = requireNotNull(address.ifBlank { DEFAULT_RELAY_ADDRESS }.toHttpUrlOrNull())
+        val url = checked(address.ifBlank { defaultAddress })
+        return if (legacyHost.isNotBlank() && url.host == legacyHost && defaultAddress.isNotBlank()) {
+            checked(defaultAddress)
+        } else {
+            url
+        }
+    }
+
+    private fun checked(address: String): HttpUrl {
+        val url = requireNotNull(address.toHttpUrlOrNull())
         require(url.isHttps && url.username.isEmpty() && url.password.isEmpty())
         require(url.encodedPath == "/" && url.query == null && url.fragment == null)
-        return when {
-            url.host == "my.her3.xyz" || url.toString() == LEGACY_RELAY_ADDRESS -> DEFAULT_RELAY_ADDRESS.toHttpUrl()
-            else -> url
-        }
+        return url
     }
 
     suspend fun resolve(address: String): HttpUrl =
@@ -133,6 +141,20 @@ internal class RelayClient(
     ) {
         val suffix = if (wholeDevice) arrayOf("authorization") else arrayOf("credentials", binding.credential.credentialId)
         readJson(authorized(binding, "devices", binding.credential.deviceId, *suffix, configure = { delete() }))
+    }
+
+    suspend fun pushCampus(
+        binding: RelayBinding,
+        revision: Long,
+        board: JsonObject?,
+    ) {
+        val body =
+            buildJsonObject {
+                put("revision", revision)
+                put("board", board ?: kotlinx.serialization.json.JsonNull)
+            }
+        val response = readJson(authorized(binding, "devices", binding.credential.deviceId, "campus") { put(jsonBody(body)) })
+        check(response["revision"] == JsonPrimitive(revision))
     }
 
     suspend fun online(binding: RelayBinding): Boolean =
@@ -294,8 +316,22 @@ internal class RelayClient(
     suspend fun download(
         binding: RelayBinding,
         file: RelayFile,
+    ): ByteArray {
+        val request = authorized(binding, "files", file.id)
+        return try {
+            downloadOnce(request, file)
+        } catch (_: SocketException) {
+            // 仅对幂等的附件读取重试一次，HTTP 和完整性错误直接交给界面。
+            delay(400)
+            downloadOnce(request, file)
+        }
+    }
+
+    private suspend fun downloadOnce(
+        request: Request,
+        file: RelayFile,
     ): ByteArray =
-        execute(authorized(binding, "files", file.id)) {
+        execute(request) {
             val bytes = body.byteStream().readRelayFile()
             val hashes = listOfNotNull(header("X-Content-SHA256"), file.sha256)
             val actual = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
