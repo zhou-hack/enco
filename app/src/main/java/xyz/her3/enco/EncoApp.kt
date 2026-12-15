@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import xyz.her3.enco.campus.CampusCardStore
 import xyz.her3.enco.campus.CampusReminders
 import xyz.her3.enco.device.a11y.ScreenshotAccessibilityRecovery
+import xyz.her3.enco.relay.ArchiveSync
 import xyz.her3.enco.relay.CampusSync
 
 class EncoApp : Application() {
@@ -21,6 +22,7 @@ class EncoApp : Application() {
         super.onCreate()
         ScreenshotAccessibilityRecovery.start(this)
         appScope.launch { CampusSync.run(this@EncoApp) }
+        appScope.launch { ArchiveSync.run(this@EncoApp) }
         appScope.launch {
             CampusCardStore(this@EncoApp)
                 .cards

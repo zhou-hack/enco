@@ -45,6 +45,53 @@ class RelayClientTest {
     }
 
     @Test
+    fun archiveKeepsVisibleTextAndUpdatesBySession() =
+        runBlocking {
+            val messages =
+                listOf(
+                    xyz.her3.enco.llm
+                        .ChatMessage("system", "private"),
+                    xyz.her3.enco.llm
+                        .ChatMessage("user", "课表"),
+                    xyz.her3.enco.llm
+                        .ChatMessage("tool", "private"),
+                    xyz.her3.enco.llm
+                        .ChatMessage("assistant", "明天", reasoning = "private"),
+                )
+            val chat = checkNotNull(archiveChat("1", messages))
+            val old = chat.copy(id = "2")
+            val merged = mergeChats(listOf(old, chat.copy(messages = emptyList())), listOf(chat))
+            assertEquals(listOf(chat, old), merged)
+            val data =
+                archivePayload(
+                    merged,
+                    "中文",
+                    listOf(
+                        xyz.her3.enco.core.api
+                            .Skill(name = "查询", trigger = "课表"),
+                    ),
+                )
+            assertFalse(data.toString().contains("private"))
+            assertEquals(2, chat.messages.size)
+            val target = RelayBinding("https://192.0.2.10:9174", "PC", RelayCredential("device", "phone", "test"))
+            val api =
+                client { request ->
+                    assertEquals("/api/v1/devices/device/archive", request.url.encodedPath)
+                    assertEquals("Bearer test", request.header("Authorization"))
+                    val body = request.jsonBody()
+                    if (body["revision"] == JsonPrimitive(1)) {
+                        assertEquals(data, body.getValue("archive"))
+                        response(request, """{"revision":1}""")
+                    } else {
+                        assertEquals(kotlinx.serialization.json.JsonNull, body.getValue("archive"))
+                        response(request, """{"revision":2}""")
+                    }
+                }
+            api.pushArchive(target, 1, data)
+            api.pushArchive(target, 2, null)
+        }
+
+    @Test
     fun campusPushUsesPairedDeviceAndExplicitNullToClear() =
         runBlocking {
             val target = RelayBinding("https://192.0.2.10:9174", "PC", RelayCredential("device", "phone", "test"))

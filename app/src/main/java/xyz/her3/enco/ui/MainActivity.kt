@@ -503,6 +503,9 @@ class MainActivity : ComponentActivity() {
                                     campusEnabled = relayState.campusEnabled,
                                     campusStatus = relayState.campusStatus,
                                     onToggleCampus = relay::toggleCampus,
+                                    archiveProfile = relayState.archiveProfile,
+                                    archiveStatus = relayState.archiveStatus,
+                                    onArchive = relay::setArchive,
                                     onDemo = { page = Page.DEMO_PICK },
                                     onUnbindComputer = { relay.unlink(wholeDevice = false) },
                                     onReconnectComputer = {

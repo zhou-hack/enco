@@ -1,6 +1,7 @@
 package xyz.her3.enco.relay
 
 import android.content.Context
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -15,6 +16,13 @@ import xyz.her3.enco.core.protocol.encoJson
 import xyz.her3.enco.security.KeystoreCipher
 
 private val Context.relaySettings by preferencesDataStore("relay_settings")
+
+internal data class ArchiveTarget(
+    val binding: String?,
+    val enabled: Boolean?,
+    val chats: String?,
+    val profile: String?,
+)
 
 internal class RelayBindingStore(
     context: Context,
@@ -31,12 +39,18 @@ internal class RelayBindingStore(
             store.edit {
                 it[record] = KeystoreCipher.encrypt(encoJson.encodeToString(binding), KEY_ALIAS)
                 it.remove(campus)
+                it.remove(archive)
+                it.remove(chats)
+                it.remove(profile)
             }
         }
 
     suspend fun clear() {
         store.edit {
             it.remove(record)
+            it.remove(archive)
+            it.remove(chats)
+            it.remove(profile)
             it.remove(campus)
         }
     }
@@ -77,7 +91,68 @@ internal class RelayBindingStore(
         }
     }
 
+    private fun snapshot(p: Preferences) = ArchiveTarget(p[record], p[archive], p[chats], p[profile])
+
+    val archiveTarget = store.data.map(::snapshot).distinctUntilChanged()
+
+    fun decodeChats(value: String?): List<ArchiveChat> =
+        value?.let { encoJson.decodeFromString<List<ArchiveChat>>(KeystoreCipher.decrypt(it, ARCHIVE_KEY)) }.orEmpty()
+
+    fun decodeProfile(value: String?): String = value?.let { KeystoreCipher.decrypt(it, ARCHIVE_KEY) }.orEmpty()
+
+    suspend fun setArchive(
+        device: String,
+        text: String?,
+    ) {
+        store.edit {
+            check(decodeBinding(checkNotNull(it[record])).credential.deviceId == device)
+            it[archive] = text != null
+            if (text == null) {
+                it.remove(chats)
+                it.remove(profile)
+            } else {
+                it[profile] = KeystoreCipher.encrypt(text, ARCHIVE_KEY)
+            }
+        }
+    }
+
+    suspend fun saveChats(
+        binding: String,
+        current: List<ArchiveChat>,
+    ) {
+        if (current.isEmpty()) return
+        store.edit {
+            if (it[record] != binding || it[archive] != true) return@edit
+            val previous = decodeChats(it[chats])
+            val merged = mergeChats(previous, current)
+            if (merged != previous) it[chats] = KeystoreCipher.encrypt(encoJson.encodeToString(merged), ARCHIVE_KEY)
+        }
+    }
+
+    suspend fun nextArchiveRevision(target: ArchiveTarget): Long {
+        val updated =
+            store.edit {
+                check(snapshot(it) == target)
+                it[archiveRevision] = (it[archiveRevision] ?: 0L) + 1
+            }
+        return checkNotNull(updated[archiveRevision])
+    }
+
+    suspend fun finishArchiveClear(
+        value: String,
+        sent: Long,
+    ) {
+        store.edit {
+            if (it[record] == value && it[archive] == false && it[archiveRevision] == sent) it.remove(archive)
+        }
+    }
+
     private companion object {
+        val archive = booleanPreferencesKey("archive_enabled")
+        val chats = stringPreferencesKey("archive_chats")
+        val profile = stringPreferencesKey("archive_profile")
+        val archiveRevision = longPreferencesKey("archive_revision")
+        const val ARCHIVE_KEY = "enco.relay_archive"
         val revision = longPreferencesKey("campus_revision")
         val campus = booleanPreferencesKey("campus_enabled")
         val record = stringPreferencesKey("binding")

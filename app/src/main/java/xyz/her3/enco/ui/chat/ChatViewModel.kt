@@ -7,12 +7,19 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonNull
@@ -44,6 +51,9 @@ import xyz.her3.enco.llm.ModelConfig
 import xyz.her3.enco.llm.ModelSettingsStore
 import xyz.her3.enco.llm.chatEndpoint
 import xyz.her3.enco.llm.modelApiBase
+import xyz.her3.enco.relay.ArchiveSync
+import xyz.her3.enco.relay.RelayBindingStore
+import xyz.her3.enco.relay.archiveChat
 import xyz.her3.enco.ui.MainActivity
 import xyz.her3.enco.ui.campus.CampusCommandException
 import xyz.her3.enco.ui.campus.CampusCommandResult
@@ -108,7 +118,39 @@ internal class ChatViewModel(
     private val mutableState = MutableStateFlow(ChatState())
     val state = mutableState.asStateFlow()
 
+    private var archiveSession = UUID.randomUUID().toString()
+
     init {
+        viewModelScope.launch {
+            val store = RelayBindingStore(application)
+            store.archiveTarget
+                .map { if (it.enabled == true) it.binding else null }
+                .distinctUntilChanged()
+                .collectLatest { binding ->
+                    if (binding == null) return@collectLatest
+                    state
+                        .map { it.chatId to it.messages }
+                        .distinctUntilChanged()
+                        .map {
+                            // 仅在主线程复制界面可见的消息，排除工具调用、执行轨迹和草稿。
+                            val current = state.value
+                            val chats = savedChats.mapValues { it.value.messages } + (current.chatId to current.messages)
+                            val prefix = archiveSession
+                            withContext(Dispatchers.IO) {
+                                store.saveChats(
+                                    binding,
+                                    chats.entries.reversed().mapNotNull { (id, messages) ->
+                                        archiveChat("$prefix-$id", messages)
+                                    },
+                                )
+                            }
+                        }.retryWhen { _, _ ->
+                            ArchiveSync.status.value = R.string.archive_retry
+                            delay(5000)
+                            true
+                        }.collect {}
+                }
+        }
         viewModelScope.launch {
             try {
                 settings.load()?.let(::setConfig)
@@ -694,6 +736,7 @@ internal class ChatViewModel(
         if (endpointChanged) {
             conversation = emptyList()
             savedChats.clear()
+            archiveSession = UUID.randomUUID().toString()
         }
         config = next
         mutableState.update {

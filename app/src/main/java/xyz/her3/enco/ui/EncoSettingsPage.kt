@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import xyz.her3.enco.R
 import xyz.her3.enco.ui.motion.pressScale
+import xyz.her3.enco.ui.settings.model.ModelField
 import xyz.her3.enco.ui.theme.EncoText
 import xyz.her3.enco.ui.theme.LocalEncoColors
 
@@ -48,10 +49,14 @@ internal fun EncoSettingsPage(
     campusEnabled: Boolean,
     campusStatus: Int?,
     onToggleCampus: () -> Unit,
+    archiveProfile: String?,
+    archiveStatus: Int?,
+    onArchive: (String?) -> Unit,
     onUnbindComputer: () -> Unit,
     onReconnectComputer: () -> Unit,
     onDemo: () -> Unit,
 ) {
+    var confirmArchive by remember(computer, archiveProfile) { mutableStateOf(false) }
     var confirmCampus by remember(computer, campusEnabled) { mutableStateOf(false) }
     val campusAction = if (campusEnabled) R.string.relay_campus_disable else R.string.relay_campus_enable
     var confirmUnbind by remember { mutableStateOf(false) }
@@ -102,6 +107,12 @@ internal fun EncoSettingsPage(
                     onOpen = { confirmCampus = true },
                 )
                 SettingsEntry(
+                    title = stringResource(R.string.archive_title),
+                    detail = stringResource(archiveStatus ?: R.string.archive_off),
+                    symbol = ControlSymbol.CHAT,
+                    onOpen = { confirmArchive = true },
+                )
+                SettingsEntry(
                     title = stringResource(R.string.settings_computer_unbind),
                     detail = stringResource(R.string.relay_unlink_warning),
                     symbol = ControlSymbol.CLOSE,
@@ -124,6 +135,35 @@ internal fun EncoSettingsPage(
                     symbol = ControlSymbol.SETTINGS,
                     onOpen = onExactReminders,
                 )
+            }
+        }
+    }
+    if (confirmArchive && computer != null) {
+        var text by remember { mutableStateOf(archiveProfile.orEmpty()) }
+        Dialog(onDismissRequest = { confirmArchive = false }) {
+            Column(
+                Modifier
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(colors.panel)
+                    .verticalScroll(rememberScrollState())
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                EncoText(stringResource(R.string.settings_computer_connected, computer), size = 18.sp, weight = FontWeight.SemiBold)
+                EncoText(stringResource(R.string.archive_info))
+                ModelField(R.string.archive_profile, text, { text = it }, enabled = true)
+                val action = if (archiveProfile == null) R.string.archive_enable else R.string.archive_save
+                UnbindAction(action, primary = true, modifier = Modifier.fillMaxWidth()) {
+                    confirmArchive = false
+                    onArchive(text.trim())
+                }
+                if (archiveProfile != null) {
+                    UnbindAction(R.string.archive_disable, primary = false, modifier = Modifier.fillMaxWidth()) {
+                        confirmArchive = false
+                        onArchive(null)
+                    }
+                }
+                UnbindAction(R.string.relay_cancel, primary = false, modifier = Modifier.fillMaxWidth()) { confirmArchive = false }
             }
         }
     }

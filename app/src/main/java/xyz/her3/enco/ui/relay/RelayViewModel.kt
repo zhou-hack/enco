@@ -12,6 +12,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -23,6 +25,7 @@ import okhttp3.HttpUrl
 import xyz.her3.enco.R
 import xyz.her3.enco.core.protocol.encoJson
 import xyz.her3.enco.llm.ChatMessage
+import xyz.her3.enco.relay.ArchiveSync
 import xyz.her3.enco.relay.RELAY_FILE_LIMIT
 import xyz.her3.enco.relay.RelayBinding
 import xyz.her3.enco.relay.RelayBindingStore
@@ -66,6 +69,8 @@ internal data class RelayDraft(
 
 internal data class RelayState(
     val loading: Boolean = true,
+    val archiveProfile: String? = null,
+    val archiveStatus: Int? = null,
     val campusEnabled: Boolean = false,
     val campusStatus: Int? = null,
     val device: String? = null,
@@ -126,7 +131,30 @@ internal class RelayViewModel(
             withContext(Dispatchers.IO) { store.setCampus(target.credential.deviceId, !state.value.campusEnabled) }
         }
 
+    fun setArchive(profile: String?) =
+        act {
+            val target = binding ?: return@act
+            withContext(Dispatchers.IO) { store.setArchive(target.credential.deviceId, profile) }
+        }
+
     init {
+        viewModelScope.launch {
+            store.archiveTarget.map { it.profile }.distinctUntilChanged().collect { value ->
+                val profile =
+                    try {
+                        value?.let { withContext(Dispatchers.IO) { store.decodeProfile(it) } }
+                    } catch (cancel: CancellationException) {
+                        throw cancel
+                    } catch (_: Exception) {
+                        ArchiveSync.status.value = R.string.archive_retry
+                        ""
+                    }
+                mutable.update { it.copy(archiveProfile = profile) }
+            }
+        }
+        viewModelScope.launch {
+            ArchiveSync.status.collect { status -> mutable.update { it.copy(archiveStatus = status) } }
+        }
         viewModelScope.launch {
             store.campusTarget.collect { (_, enabled) -> mutable.update { it.copy(campusEnabled = enabled == true) } }
         }

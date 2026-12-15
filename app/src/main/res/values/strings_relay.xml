@@ -90,4 +90,16 @@
     <string name="relay_invalid_request">Relay 拒绝了请求参数，请检查内容。</string>
     <string name="relay_service_error">Relay 返回错误，请稍后查看状态。</string>
     <string name="relay_network_error">Relay 操作失败，请检查网络或文件权限。</string>
+    <string name="archive_title">同步聊天与记忆</string>
+    <string name="archive_off">未开启 · 仅从手机同步到电脑</string>
+    <string name="archive_info">开启后，本机保留当前和后续的聊天正文、个人记忆，经中继同步给电脑查看和检索，包含已保存的示教技能。中继可读取正文。请勿填写密钥或密码。关闭会清除同步副本和此处填写的记忆，离线电脑联网后清除。</string>
+    <string name="archive_profile">个人记忆（选填，如专业、偏好）</string>
+    <string name="archive_enable">开启聊天与记忆同步</string>
+    <string name="archive_save">保存个人记忆</string>
+    <string name="archive_disable">关闭并清除同步副本和个人记忆</string>
+    <string name="archive_pending">聊天与记忆同步中</string>
+    <string name="archive_sent">已上传，电脑联网后更新</string>
+    <string name="archive_retry">同步失败，将自动重试</string>
+    <string name="archive_upgrade">需要升级中继服务，将自动重试</string>
+    <string name="archive_large">聊天与记忆超过 8 MiB，未上传</string>
 </resources>

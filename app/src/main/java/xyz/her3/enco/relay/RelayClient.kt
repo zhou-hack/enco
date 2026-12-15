@@ -157,6 +157,20 @@ internal class RelayClient(
         check(response["revision"] == JsonPrimitive(revision))
     }
 
+    suspend fun pushArchive(
+        binding: RelayBinding,
+        revision: Long,
+        archive: JsonObject?,
+    ) {
+        val body =
+            buildJsonObject {
+                put("revision", revision)
+                put("archive", archive ?: kotlinx.serialization.json.JsonNull)
+            }
+        val response = readJson(authorized(binding, "devices", binding.credential.deviceId, "archive") { put(jsonBody(body)) })
+        check(response["revision"] == JsonPrimitive(revision))
+    }
+
     suspend fun online(binding: RelayBinding): Boolean =
         parse<RelayStatus>(authorized(binding, "devices", binding.credential.deviceId, "status")).online
 

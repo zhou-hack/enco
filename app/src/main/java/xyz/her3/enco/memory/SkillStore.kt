@@ -5,6 +5,7 @@ import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import xyz.her3.enco.core.api.Skill
 import xyz.her3.enco.core.demo.SkillList
@@ -64,9 +65,11 @@ internal class SkillStore(
 
     private fun refresh() {
         mutableSkills.value = list.skills
+        changes.update { it + 1 }
     }
 
-    private companion object {
-        const val KEY = "skills"
+    companion object {
+        val changes = MutableStateFlow(0)
+        private const val KEY = "skills"
     }
 }
