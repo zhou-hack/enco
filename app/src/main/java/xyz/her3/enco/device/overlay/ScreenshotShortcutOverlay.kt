@@ -89,6 +89,7 @@ internal class ScreenshotShortcutOverlay(
     private var snapAnimator: ValueAnimator? = null
     private var capturing = false
     private var virtualTaskRunning = false
+    private var longScreenshotCount by mutableIntStateOf(0)
     private var taskMessage by mutableIntStateOf(R.string.phone_task_idle)
     private var taskId: String? = null
     private var dragging = false
@@ -140,7 +141,7 @@ internal class ScreenshotShortcutOverlay(
         view.setContent {
             EncoTheme {
                 if (taskMessage == R.string.phone_task_idle) {
-                    ScreenshotShortcutBall(onCapture, onAsk)
+                    ScreenshotShortcutBall(onCapture, onAsk, longScreenshotCount)
                 } else {
                     PhoneTaskBall(taskMessage, onStop) { taskId?.let(onOpenResult) }
                 }
@@ -171,6 +172,10 @@ internal class ScreenshotShortcutOverlay(
         capturing = hidden
         if (hidden) cancelGesture()
         refreshVisibility()
+    }
+
+    fun renderLongScreenshot(count: Int) {
+        longScreenshotCount = count
     }
 
     fun renderTask(
@@ -412,15 +417,24 @@ internal class ScreenshotShortcutOverlay(
 private fun ScreenshotShortcutBall(
     onClick: () -> Unit,
     onDoubleClick: () -> Unit,
+    longScreenshotCount: Int,
 ) {
-    val description = stringResource(R.string.screen_capture_shortcut_gestures)
+    val description =
+        if (longScreenshotCount == 0) {
+            stringResource(R.string.screen_capture_shortcut_gestures)
+        } else {
+            stringResource(R.string.screen_capture_long_gestures, longScreenshotCount)
+        }
     Box(
         Modifier
             .size(36.dp)
             .clip(CircleShape)
             .background(colorResource(R.color.launcher_background))
-            .border(1.dp, colorResource(R.color.launcher_indigo).copy(alpha = 0.35f), CircleShape)
-            .combinedClickable(
+            .border(
+                if (longScreenshotCount == 0) 1.dp else 2.dp,
+                colorResource(R.color.launcher_indigo).copy(alpha = if (longScreenshotCount == 0) 0.35f else 0.9f),
+                CircleShape,
+            ).combinedClickable(
                 interactionSource = null,
                 indication = null,
                 role = Role.Button,

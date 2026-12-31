@@ -25,7 +25,14 @@ class ScreenshotCampusExtractor(
         imageUrl: String,
         now: ZonedDateTime,
         periods: List<CoursePeriod>,
+    ): ScreenshotCampusDraft? = recognize(listOf(imageUrl), now, periods)
+
+    suspend fun recognize(
+        imageUrls: List<String>,
+        now: ZonedDateTime,
+        periods: List<CoursePeriod>,
     ): ScreenshotCampusDraft? {
+        if (imageUrls.isEmpty()) return null
         val slots = validatedCoursePeriods(periods) ?: return null
         val input =
             buildJsonObject {
@@ -33,7 +40,7 @@ class ScreenshotCampusExtractor(
                 put("time_zone", now.zone.id)
                 put("periods", encoJson.encodeToJsonElement(slots))
             }.toString()
-        val root = model.recognizeCampusImage(prompt, input, imageUrl) ?: return null
+        val root = model.recognizeCampusImages(prompt, input, imageUrls) ?: return null
         if (root.keys - "tasks" != fields) return null
         val timetable =
             when (val value = root["timetable"]) {

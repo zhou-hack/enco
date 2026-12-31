@@ -30,6 +30,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import xyz.her3.enco.R
 import xyz.her3.enco.campus.CampusCardStore
 import xyz.her3.enco.core.campus.ScreenshotCampusExtractor
@@ -50,6 +51,9 @@ class PhoneTaskOverlayService : Service() {
     private var shortcutHost: Context? = null
     private var captureJob: Job? = null
     private var savingScreenshot: Job? = null
+    private var longScreenshotFrames: MutableList<Bitmap>? = null
+    private var longScreenshotFrameSize: Pair<Int, Int>? = null
+    private var finishLongScreenshotWhenCaptured = false
     private var screenOffRegistered = false
     private val campusCards by lazy { CampusCardStore(this) }
     private val modelSettings by lazy { ModelSettingsStore(this) }
@@ -59,7 +63,10 @@ class PhoneTaskOverlayService : Service() {
             override fun onReceive(
                 context: Context,
                 intent: Intent,
-            ) = dismissScreenshot()
+            ) {
+                dismissScreenshot()
+                cancelLongScreenshot()
+            }
         }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -83,7 +90,10 @@ class PhoneTaskOverlayService : Service() {
         scope.launch {
             PhoneTaskService.status.collect { status ->
                 shortcutOverlay?.renderTask(status, dismissedTaskId)
-                if (status.running) dismissScreenshot()
+                if (status.running) {
+                    dismissScreenshot()
+                    cancelLongScreenshot()
+                }
             }
         }
         return START_NOT_STICKY
@@ -99,7 +109,10 @@ class PhoneTaskOverlayService : Service() {
         try {
             if (shortcutHost !== host) {
                 val previousDock = shortcutOverlay?.dock
-                if (shortcutHost != null) dismissScreenshot()
+                if (shortcutHost != null) {
+                    dismissScreenshot()
+                    cancelLongScreenshot()
+                }
                 shortcutOverlay?.close()
                 campusOverlay =
                     ScreenshotCampusOverlay(
@@ -115,7 +128,7 @@ class PhoneTaskOverlayService : Service() {
                         host,
                         accessibilityWindow = host is ScreenCaptureAccessibilityService,
                         onCapture = { capture(ask = false) },
-                        onAsk = { capture(ask = true) },
+                        onAsk = ::toggleLongScreenshot,
                         onOpenResult = { taskId -> MainActivity.showTaskResult(this, taskId) },
                         onStop = { stopService(Intent(this, PhoneTaskService::class.java)) },
                         onPermissionRevoked = ::updateOverlays,
@@ -134,6 +147,7 @@ class PhoneTaskOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        cancelLongScreenshot()
         scope.cancel()
         if (screenOffRegistered) unregisterReceiver(screenOff)
         shortcutOverlay?.close()
@@ -151,20 +165,22 @@ class PhoneTaskOverlayService : Service() {
 
     private fun capture(ask: Boolean) {
         if (PhoneTaskService.status.value.running || captureJob?.isActive == true || savingScreenshot?.isActive == true) return
+        if (longScreenshotFrames != null) {
+            captureLongScreenshotFrame()
+            return
+        }
         campusOverlay?.close()
         captureJob =
             scope.launch {
                 try {
                     if (ask) {
-                        // 双击只把截图放进聊天输入框，等用户点发送时再遮盖。
                         MainActivity.showScreenshot(this@PhoneTaskOverlayService, ScreenCapture.capture(this@PhoneTaskOverlayService))
                     } else {
-                        // 单击直接发给模型识别，发送前在本机遮盖敏感控件。
-                        val captured = ScreenCapture.captureRedacted(this@PhoneTaskOverlayService)
+                        val captured = ScreenCapture.capture(this@PhoneTaskOverlayService)
                         try {
-                            recognizeScreenshot(captured.bitmap, captured.redactedCount, captured.unchecked)
+                            recognizeScreenshot(captured)
                         } finally {
-                            captured.bitmap.recycle()
+                            captured.recycle()
                         }
                     }
                 } catch (error: CancellationException) {
@@ -184,11 +200,99 @@ class PhoneTaskOverlayService : Service() {
             }
     }
 
-    private suspend fun recognizeScreenshot(
-        image: Bitmap,
-        redactedCount: Int,
-        unchecked: Boolean,
-    ) {
+    private fun toggleLongScreenshot() {
+        if (PhoneTaskService.status.value.running || savingScreenshot?.isActive == true) return
+        if (longScreenshotFrames != null) {
+            finishLongScreenshot()
+            return
+        }
+        if (captureJob?.isActive == true) return
+        longScreenshotFrames = mutableListOf()
+        shortcutOverlay?.renderLongScreenshot(0)
+        Toast.makeText(this, R.string.screen_capture_long_started, Toast.LENGTH_LONG).show()
+        captureLongScreenshotFrame()
+    }
+
+    private fun captureLongScreenshotFrame() {
+        val frames = longScreenshotFrames ?: return
+        if (frames.size >= MAX_LONG_SCREENSHOT_FRAMES) {
+            Toast.makeText(this, R.string.screen_capture_long_limit, Toast.LENGTH_LONG).show()
+            return
+        }
+        if (captureJob?.isActive == true || PhoneTaskService.status.value.running) return
+        captureJob =
+            scope.launch {
+                var capturedFrame: Bitmap? = null
+                try {
+                    val frame = ScreenCapture.capture(this@PhoneTaskOverlayService)
+                    capturedFrame = frame
+                    if (frames !== longScreenshotFrames) return@launch
+                    val sourceSize = frame.width to frame.height
+                    val expectedSize = longScreenshotFrameSize
+                    require(expectedSize == null || expectedSize == sourceSize) { "截取过程中屏幕方向发生变化" }
+                    longScreenshotFrameSize = sourceSize
+                    val scale = 720f / frame.width
+                    if (scale < 1f) {
+                        val reduced = Bitmap.createScaledBitmap(frame, 720, (frame.height * scale).toInt().coerceAtLeast(1), true)
+                        frame.recycle()
+                        capturedFrame = null
+                        frames += reduced
+                    } else {
+                        frames += frame
+                        capturedFrame = null
+                    }
+                    shortcutOverlay?.renderLongScreenshot(frames.size)
+                    Toast.makeText(this@PhoneTaskOverlayService, R.string.screen_capture_long_frame_added, Toast.LENGTH_SHORT).show()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Log.w("enco.device", "长截图分段截取失败：${error.javaClass.simpleName}")
+                    Toast.makeText(this@PhoneTaskOverlayService, R.string.screen_control_failed, Toast.LENGTH_SHORT).show()
+                } finally {
+                    capturedFrame?.recycle()
+                    if (finishLongScreenshotWhenCaptured) {
+                        finishLongScreenshotWhenCaptured = false
+                        scope.launch {
+                            yield()
+                            finishLongScreenshot()
+                        }
+                    }
+                }
+            }
+    }
+
+    private fun finishLongScreenshot() {
+        val frames = longScreenshotFrames ?: return
+        if (captureJob?.isActive == true) {
+            finishLongScreenshotWhenCaptured = true
+            return
+        }
+        longScreenshotFrames = null
+        longScreenshotFrameSize = null
+        shortcutOverlay?.renderLongScreenshot(0)
+        if (frames.isEmpty()) {
+            Toast.makeText(this, R.string.screen_capture_long_empty, Toast.LENGTH_SHORT).show()
+            return
+        }
+        savingScreenshot =
+            scope.launch {
+                var stitched: Bitmap? = null
+                try {
+                    stitched = ScreenCapture.stitchVertical(frames)
+                    recognizeScreenshot(stitched)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Log.w("enco.device", "长截图处理失败：${error.javaClass.simpleName}")
+                    Toast.makeText(this@PhoneTaskOverlayService, R.string.screen_capture_long_failed, Toast.LENGTH_LONG).show()
+                } finally {
+                    stitched?.recycle()
+                    frames.forEach { it.recycle() }
+                }
+            }
+    }
+
+    private suspend fun recognizeScreenshot(image: Bitmap) {
         val now = ZonedDateTime.now()
         if (campusOverlay?.show(ScreenshotCampusState.Loading) != true) return
         val config = modelSettings.load()
@@ -198,13 +302,13 @@ class PhoneTaskOverlayService : Service() {
         }
         val result =
             withTimeoutOrNull(90_000L) {
-                val imageUrl = ScreenCapture.imageDataUrl(image, 2048)
-                ScreenshotCampusExtractor(ChatLlmClient(config, modelClient)).recognize(imageUrl, now, campusCards.periods.first())
+                val imageUrls = ScreenCapture.imageDataUrls(image, 2048)
+                ScreenshotCampusExtractor(ChatLlmClient(config, modelClient)).recognize(imageUrls, now, campusCards.periods.first())
             }
         when {
             result == null -> captureError(false, R.string.screenshot_campus_failed)
             result.isEmpty -> captureError(false, R.string.screenshot_campus_empty)
-            else -> campusOverlay?.show(ScreenshotCampusState.Preview(result, redactedCount = redactedCount, unchecked = unchecked))
+            else -> campusOverlay?.show(ScreenshotCampusState.Preview(result))
         }
     }
 
@@ -219,6 +323,14 @@ class PhoneTaskOverlayService : Service() {
     private fun dismissScreenshot() {
         captureJob?.cancel()
         campusOverlay?.close()
+    }
+
+    private fun cancelLongScreenshot() {
+        finishLongScreenshotWhenCaptured = false
+        longScreenshotFrames?.forEach { it.recycle() }
+        longScreenshotFrames = null
+        longScreenshotFrameSize = null
+        shortcutOverlay?.renderLongScreenshot(0)
     }
 
     private fun confirmScreenshot() {
@@ -242,7 +354,7 @@ class PhoneTaskOverlayService : Service() {
                 when {
                     result == null -> overlay.show(preview.copy(failed = true))
                     result.isEmpty -> overlay.show(ScreenshotCampusState.Notice(R.string.screenshot_campus_duplicates))
-                    else -> overlay.show(ScreenshotCampusState.Saved(result, preview.redactedCount))
+                    else -> overlay.show(ScreenshotCampusState.Saved(result))
                 }
             }
     }
@@ -264,6 +376,7 @@ class PhoneTaskOverlayService : Service() {
     }
 
     companion object {
+        private const val MAX_LONG_SCREENSHOT_FRAMES = 10
         private const val CHANNEL = "phone_task_overlay"
         private const val NOTIFICATION = 3
         private var dismissedTaskId: String? = null

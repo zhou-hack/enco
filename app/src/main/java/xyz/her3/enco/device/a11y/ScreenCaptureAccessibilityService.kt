@@ -186,7 +186,7 @@ class ScreenCaptureAccessibilityService : AccessibilityService() {
                     packageName = window.owner
                     width = window.width
                     height = window.height
-                    nodes = root.readControlNodes()
+                    nodes = root.readMainScreenNodes()
                 },
             )
         }
@@ -254,13 +254,3 @@ internal data class ControlTree(
 internal class AccessibilityCaptureException(
     val code: Int,
 ) : IllegalStateException("无障碍截图失败，系统错误 $code")
-
-internal const val REDACTED_ID = "〔号码已隐藏〕"
-private val privateNumber = Regex("""(?<!\p{Nd})(?:\p{Nd}[ -]?){14,18}[\p{Nd}Xx](?!\p{Nd})""")
-
-internal fun AccessibilityNodeInfo.readControlNodes() =
-    readMainScreenNodes().onEach { node ->
-        node.text = node.text?.replace(privateNumber, REDACTED_ID)
-        node.contentDescription = node.contentDescription?.replace(privateNumber, REDACTED_ID)
-        node.hintText = node.hintText?.replace(privateNumber, REDACTED_ID)
-    }

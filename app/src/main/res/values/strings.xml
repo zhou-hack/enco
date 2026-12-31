@@ -96,7 +96,13 @@
     <string name="phone_task_overlay_completed">任务完成</string>
     <string name="phone_task_open_result">查看任务结果</string>
     <string name="screen_capture_shortcut_title">截图快捷悬浮球</string>
-    <string name="screen_capture_shortcut_gestures">单击截图识别日程，双击截图问 AI</string>
+    <string name="screen_capture_shortcut_gestures">单击截图识别日程，双击开始长截图</string>
+    <string name="screen_capture_long_gestures">长截图中：单击继续截屏，双击完成（%1$d 屏）</string>
+    <string name="screen_capture_long_started">长截图开始。向下滚动页面后单击继续截取，双击结束并识别所有画面中的校园内容。</string>
+    <string name="screen_capture_long_frame_added">已截取这一屏，继续向下滚动并单击。</string>
+    <string name="screen_capture_long_empty">没有截取到画面。</string>
+    <string name="screen_capture_long_limit">长截图最多截取 10 屏，请双击结束。</string>
+    <string name="screen_capture_long_failed">长截图处理失败，请重试。</string>
     <string name="screenshot_campus_title">截图识别</string>
     <string name="screenshot_campus_working">正在识别截图里的课表、日程、快递和待办…</string>
     <string name="screenshot_campus_empty">没有识别到可添加的课程、日程、待取快递或待办。</string>
@@ -118,7 +124,7 @@
     <string name="screenshot_schedule_close">关闭</string>
     <string name="screen_capture_saved">截图已保存到相册。</string>
     <string name="screen_capture_accessibility_title">enco 无障碍服务</string>
-    <string name="screen_capture_accessibility_description">为已授权的手机任务读取主屏控件和截图，并执行点击、输入、滚动和返回。截图问 AI 时，只有你点击发送才会提交图片。</string>
+    <string name="screen_capture_accessibility_description">为已授权的手机任务读取主屏控件和截图，并执行点击、输入、滚动和返回。悬浮球截图识别校园内容，确认后保存到看板。</string>
     <string name="chat_screenshot_busy">请等当前回复或手机任务结束再截图提问。</string>
     <string name="chat_screenshot_title">截图问 AI</string>
     <string name="chat_screenshot_open">打开 enco，针对截图提问</string>
@@ -127,9 +133,7 @@
     <string name="composer_photo_remove">移除图片</string>
     <string name="composer_photo_open_failed">无法读取这张图片，请重新选择。</string>
     <string name="composer_photo_send_notice">发送后由已配置的模型识别，可提问或整理进看板。</string>
-    <string name="privacy_redacted_notice">发送前已在本机遮盖 %1$d 处手机号、证件号或验证码。</string>
     <string name="privacy_photo_unredacted">相册图片无法自动定位敏感内容，发送前请自行确认。</string>
-    <string name="privacy_capture_unchecked">没能读取屏幕上的控件，这张截图没有经过遮盖检查，内容会原样发给模型。</string>
     <string name="demo_entry">示教一个技能</string>
     <string name="demo_entry_hint">你操作一遍，enco 记住步骤，下次照着做</string>
     <string name="demo_pick_title">选择要演示的应用</string>
@@ -266,7 +270,7 @@
     <string name="shizuku_retry">重新连接</string>
     <string name="screen_control_open">打开悬浮截图按钮</string>
     <string name="screen_control_title">手机操控</string>
-    <string name="screen_control_description">单击快捷悬浮球保存截图，双击带截图问 AI。</string>
+    <string name="screen_control_description">单击识别当前屏幕，双击开始或完成长截图。</string>
     <string name="screen_control_setup">连接与权限</string>
     <string name="screen_control_ready">可开始</string>
     <string name="screen_control_setup_needed">待设置</string>

@@ -124,14 +124,25 @@ internal suspend fun LlmClient.recognizeCampusImage(
     prompt: String,
     input: String,
     imageUrl: String,
+): JsonObject? = recognizeCampusImages(prompt, input, listOf(imageUrl))
+
+internal suspend fun LlmClient.recognizeCampusImages(
+    prompt: String,
+    input: String,
+    imageUrls: List<String>,
 ): JsonObject? {
+    if (imageUrls.isEmpty()) return null
     val reply = StringBuilder()
     var tooLong = false
-    stream(listOf(LlmMessage(LlmRole.SYSTEM, prompt), LlmMessage(LlmRole.USER, listOf(LlmPart.Text(input), LlmPart.Image(imageUrl)))))
-        .takeWhile { chunk ->
-            tooLong = chunk.length > 65_536 - reply.length
-            !tooLong
-        }.collect { reply.append(it) }
+    stream(
+        listOf(
+            LlmMessage(LlmRole.SYSTEM, prompt),
+            LlmMessage(LlmRole.USER, listOf(LlmPart.Text(input)) + imageUrls.map { LlmPart.Image(it) }),
+        ),
+    ).takeWhile { chunk ->
+        tooLong = chunk.length > 65_536 - reply.length
+        !tooLong
+    }.collect { reply.append(it) }
     return if (tooLong) null else decodeAgentReply(reply.toString())
 }
 

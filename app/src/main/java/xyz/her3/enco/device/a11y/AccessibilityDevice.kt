@@ -26,6 +26,7 @@ import xyz.her3.enco.core.guard.AppActionDecision
 import xyz.her3.enco.core.guard.AppActionGuard
 import xyz.her3.enco.core.guard.SettingsGuard
 import xyz.her3.enco.device.overlay.PhoneTaskOverlayService
+import xyz.her3.enco.device.readMainScreenNodes
 import xyz.her3.enco.device.stage.PhoneControlDevice
 import xyz.her3.enco.device.stage.toObservation
 import xyz.her3.enco.device.stage.toRawNode
@@ -133,7 +134,6 @@ internal class AccessibilityDevice(
         ) {
             return null
         }
-        // 含敏感内容的画面照常截图，敏感控件所在的区域在 toObservation() 里会被遮盖。
         if (!includeImage) {
             return Snapshot(tree.window, screen)
         }
@@ -149,7 +149,7 @@ internal class AccessibilityDevice(
         val unchanged =
             service.withControlWindow { root, window ->
                 window == tree.window && bitmap.width == window.width && bitmap.height == window.height &&
-                    root.readControlNodes().map { it.toRawNode() } == screen.rawNodes
+                    root.readMainScreenNodes().map { it.toRawNode() } == screen.rawNodes
             } == true
         if (!unchanged) {
             bitmap.recycle()
@@ -434,7 +434,7 @@ internal class AccessibilityDevice(
         block: (AccessibilityNodeInfo) -> T,
     ): T? =
         service.withControlWindow { root, window ->
-            if (snapshot.window != window || snapshot.screen.rawNodes != root.readControlNodes().map { it.toRawNode() }) {
+            if (snapshot.window != window || snapshot.screen.rawNodes != root.readMainScreenNodes().map { it.toRawNode() }) {
                 null
             } else {
                 block(root)

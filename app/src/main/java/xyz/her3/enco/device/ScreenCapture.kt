@@ -7,7 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ImageDecoder
-import android.graphics.Paint
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Environment
 import android.os.PowerManager
@@ -19,32 +19,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import xyz.her3.enco.core.api.RawNode
-import xyz.her3.enco.core.privacy.PrivacyRedactor
 import xyz.her3.enco.device.a11y.ScreenCaptureAccessibilityService
 import xyz.her3.enco.device.overlay.PhoneTaskOverlayService
 import xyz.her3.enco.device.shizuku.ShizukuConnection
 import xyz.her3.enco.device.shizuku.ShizukuStatus
-import xyz.her3.enco.device.stage.PhoneControlSettings
-import xyz.her3.enco.device.stage.toRawNode
 import xyz.her3.enco.ui.MainActivity
 import java.io.ByteArrayOutputStream
 import kotlin.math.roundToInt
 
 internal object ScreenCapture {
     class OwnWindowException : IllegalStateException()
-
-    /**
-     * 一张截图，以及发送之前在本机遮盖了几处敏感内容。
-     *
-     * [redactedCount] 为 0 有两种情况：屏幕上没有敏感内容，或者没能读取控件、无法检查。
-     * 后者 [unchecked] 为 true，调用方应当提示用户这张图没有经过遮盖。
-     */
-    class RedactedCapture(
-        val bitmap: Bitmap,
-        val redactedCount: Int,
-        val unchecked: Boolean = false,
-    )
 
     suspend fun capture(context: Context): Bitmap =
         PhoneTaskOverlayService.withoutOverlay {
@@ -59,50 +43,6 @@ internal object ScreenCapture {
             }
             image
         }
-
-    /**
-     * 截取主屏，并在本机遮盖屏幕上的敏感控件。
-     *
-     * 遮盖位置来自当前窗口的无障碍控件树。无障碍服务不可用时无法定位，
-     * 此时 [redactedCount] 为 0，调用方应当据此提示用户这张图未经遮盖。
-     */
-    suspend fun captureRedacted(context: Context): RedactedCapture {
-        val bitmap = capture(context)
-        val nodes =
-            try {
-                if (PhoneControlSettings(context).redactBeforeSend) readVisibleNodes() else null
-            } catch (error: RuntimeException) {
-                Log.w("enco.device", "读取控件树失败，截图不经遮盖直接使用：${error.javaClass.simpleName}")
-                null
-            }
-        if (nodes == null) return RedactedCapture(bitmap, 0, unchecked = true)
-        val regions = PrivacyRedactor.regions(nodes.first, nodes.second.first, nodes.second.second)
-        if (regions.isEmpty()) return RedactedCapture(bitmap, 0)
-        return withContext(Dispatchers.Default) {
-            val marked = bitmap.copy(Bitmap.Config.ARGB_8888, true)
-            try {
-                val canvas = Canvas(marked)
-                val paint = Paint().apply { color = Color.BLACK }
-                for (region in regions) {
-                    val box = region.pixels(bitmap.width, bitmap.height)
-                    canvas.drawRect(box.left.toFloat(), box.top.toFloat(), box.right.toFloat(), box.bottom.toFloat(), paint)
-                }
-                bitmap.recycle()
-                RedactedCapture(marked, regions.size)
-            } catch (error: RuntimeException) {
-                marked.recycle()
-                throw error
-            }
-        }
-    }
-
-    /** 读取当前主屏窗口的控件和屏幕尺寸；没有无障碍服务或读不到时返回 null。 */
-    private fun readVisibleNodes(): Pair<List<RawNode>, Pair<Int, Int>>? {
-        val service = ScreenCaptureAccessibilityService.service.value ?: return null
-        val tree = service.readControlTree() ?: return null
-        // 控件坐标按屏幕像素记录，归一化时使用窗口记录的屏幕尺寸，而不是截图的尺寸。
-        return tree.frame.nodes.map { it.toRawNode() } to (tree.window.width to tree.window.height)
-    }
 
     private suspend fun captureDisplay(): Bitmap {
         if (ShizukuConnection.status.value == ShizukuStatus.CONNECTED) {
@@ -175,6 +115,103 @@ internal object ScreenCapture {
                 if (image !== bitmap) image.recycle()
             }
         }
+
+    suspend fun imageDataUrls(
+        bitmap: Bitmap,
+        maxSegmentHeight: Int = 2048,
+    ): List<String> =
+        withContext(Dispatchers.Default) {
+            val overlap = 96
+            buildList {
+                var top = 0
+                while (top < bitmap.height) {
+                    val bottom = (top + maxSegmentHeight).coerceAtMost(bitmap.height)
+                    val segment = Bitmap.createBitmap(bitmap, 0, top, bitmap.width, bottom - top)
+                    try {
+                        add(imageDataUrl(segment, maxSegmentHeight))
+                    } finally {
+                        segment.recycle()
+                    }
+                    if (bottom == bitmap.height) break
+                    top = bottom - overlap
+                }
+            }
+        }
+
+    suspend fun stitchVertical(frames: List<Bitmap>): Bitmap =
+        withContext(Dispatchers.Default) {
+            require(frames.isNotEmpty()) { "长截图没有可拼接的画面" }
+            val width = frames.first().width
+            require(frames.all { it.width == width }) { "长截图期间屏幕方向发生变化" }
+            val overlaps = mutableListOf<Int>()
+            var resultHeight = frames.first().height
+            for (index in 1 until frames.size) {
+                val overlap = findVerticalOverlap(frames[index - 1], frames[index])
+                overlaps += overlap
+                resultHeight += frames[index].height - overlap
+            }
+            val stitched = Bitmap.createBitmap(width, resultHeight, Bitmap.Config.ARGB_8888)
+            try {
+                val canvas = Canvas(stitched)
+                var top = 0
+                frames.forEachIndexed { index, frame ->
+                    val overlap = if (index == 0) 0 else overlaps[index - 1]
+                    canvas.drawBitmap(
+                        frame,
+                        Rect(0, overlap, frame.width, frame.height),
+                        Rect(0, top, width, top + frame.height - overlap),
+                        null,
+                    )
+                    top += frame.height - overlap
+                }
+                stitched
+            } catch (error: RuntimeException) {
+                stitched.recycle()
+                throw error
+            }
+        }
+
+    private fun findVerticalOverlap(
+        previous: Bitmap,
+        next: Bitmap,
+    ): Int {
+        val sampleWidth = 96
+        val sampleHeight = (previous.height * sampleWidth.toFloat() / previous.width).roundToInt().coerceAtLeast(1)
+        val previousSample = Bitmap.createScaledBitmap(previous, sampleWidth, sampleHeight, true)
+        val nextSample = Bitmap.createScaledBitmap(next, sampleWidth, sampleHeight, true)
+        try {
+            val minOverlap = (sampleHeight * 0.10f).roundToInt().coerceAtLeast(1)
+            val maxOverlap = (sampleHeight * 0.75f).roundToInt().coerceAtMost(sampleHeight - 1)
+            var bestOverlap = 0
+            var bestScore = Float.MAX_VALUE
+            for (overlap in minOverlap..maxOverlap) {
+                var difference = 0L
+                var samples = 0
+                var row = 0
+                while (row < overlap) {
+                    for (column in 0 until sampleWidth step 2) {
+                        val oldPixel = previousSample.getPixel(column, sampleHeight - overlap + row)
+                        val newPixel = nextSample.getPixel(column, row)
+                        difference += kotlin.math.abs(Color.red(oldPixel) - Color.red(newPixel))
+                        difference += kotlin.math.abs(Color.green(oldPixel) - Color.green(newPixel))
+                        difference += kotlin.math.abs(Color.blue(oldPixel) - Color.blue(newPixel))
+                        samples += 3
+                    }
+                    row += 2
+                }
+                val score = difference.toFloat() / (samples * 255f)
+                if (score < bestScore) {
+                    bestScore = score
+                    bestOverlap = overlap
+                }
+            }
+            if (bestScore > 0.18f || bestOverlap == 0) return 0
+            return (bestOverlap * previous.height.toFloat() / sampleHeight).roundToInt().coerceIn(1, previous.height - 1)
+        } finally {
+            previousSample.recycle()
+            nextSample.recycle()
+        }
+    }
 
     suspend fun loadPhoto(
         context: Context,

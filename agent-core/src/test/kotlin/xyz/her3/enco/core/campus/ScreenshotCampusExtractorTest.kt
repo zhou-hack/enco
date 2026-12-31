@@ -48,6 +48,24 @@ class ScreenshotCampusExtractorTest {
         }
 
     @Test
+    fun `长截图分段图片按顺序进入同一识别请求`() =
+        runBlocking {
+            val images = listOf("top-image", "middle-image", "bottom-image")
+            val model = FakeLlmClient("""{"timetable":null,"events":[],"parcels":[],"tasks":[]}""")
+
+            checkNotNull(ScreenshotCampusExtractor(model).recognize(images, now, defaultCoursePeriods))
+
+            val parts =
+                model.requests
+                    .single()
+                    .last()
+                    .parts
+            assertEquals(4, parts.size)
+            assertTrue((parts.first() as LlmPart.Text).text.contains("2026-11-23"))
+            assertEquals(images, parts.drop(1).map { (it as LlmPart.Image).url })
+        }
+
+    @Test
     fun `保留日期明确的日程并丢弃无效项目`() =
         runBlocking {
             val draft =

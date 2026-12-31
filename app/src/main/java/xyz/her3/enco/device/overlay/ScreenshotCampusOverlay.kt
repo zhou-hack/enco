@@ -43,10 +43,6 @@ internal sealed interface ScreenshotCampusState {
         val draft: ScreenshotCampusDraft,
         val saving: Boolean = false,
         val failed: Boolean = false,
-        /** 发给模型之前，在本机遮盖的敏感内容处数。 */
-        val redactedCount: Int = 0,
-        /** 没能读取屏幕控件，这张截图未经遮盖检查。 */
-        val unchecked: Boolean = false,
     ) : ScreenshotCampusState
 
     data class Notice(
@@ -55,7 +51,6 @@ internal sealed interface ScreenshotCampusState {
 
     data class Saved(
         val result: ScreenshotImportResult,
-        val redactedCount: Int = 0,
     ) : ScreenshotCampusState
 }
 
@@ -224,12 +219,6 @@ private fun ScreenshotCampusPanel(
                     EncoText(stringResource(R.string.screenshot_campus_unreadable, state.draft.unreadable), color = colors.warning)
                 }
                 if (state.failed) EncoText(stringResource(R.string.screenshot_schedule_save_failed), color = colors.error)
-                if (state.redactedCount > 0) {
-                    EncoText(stringResource(R.string.privacy_redacted_notice, state.redactedCount), color = colors.muted)
-                }
-                if (state.unchecked) {
-                    EncoText(stringResource(R.string.privacy_capture_unchecked), color = colors.warning)
-                }
             }
 
             is ScreenshotCampusState.Saved -> {
